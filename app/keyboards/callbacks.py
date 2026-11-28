@@ -94,3 +94,9 @@ class HiCb(CallbackData, prefix="hi"):
     a: str
     k: str = ""
     i: int = 0
+
+
+class AiPg(CallbackData, prefix="ap"):
+    """📄 AI ro'yxati: a = pg | more | pdf | csv | noop, p = sahifa (0 dan)."""
+    a: str
+    p: int = 0

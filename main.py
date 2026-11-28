@@ -12,6 +12,7 @@ from app.middlewares.access import AccessMiddleware
 from app.services.access import check_admins_reachable
 from app.services import cache_bus
 from app.services.ai_agent import AIAgent
+from app.services.supplier_debts import SupplierDebtService
 from app.storage.audit import AuditLog
 from app.services.attendance import AttendanceService
 from app.services.flows import FlowsService
@@ -105,13 +106,21 @@ async def main() -> None:
     await check_admins_reachable(bot, settings.admin_ids)
 
     # repo, store, sheets, settings handlerlarga nomi bo'yicha avtomatik uzatiladi
+    # 💳 Do'konlarga qarzlar: «Долги магазинам» + «Баланс магазинов» (yo'q bo'lsa yaratiladi) + SQLite
+    debts = SupplierDebtService(sheets, db, settings.timezone)
+    try:
+        await debts.ensure_sheets()
+    except Exception:
+        logging.exception("Qarz varaqlarini tayyorlab bo'lmadi (keyingi yozishda qayta urinadi)")
+    warehouse.debts = debts
+
     # 🤖 AI yordamchi (Gemini): GEMINI_API_KEY bo'lmasa — o'chiq, bot avvalgidek ishlaydi
     ai_agent = None
     if settings.gemini_api_key:
         try:
             ai_agent = AIAgent(settings.gemini_api_key, settings.gemini_model, settings.timezone, warehouse=warehouse,
                                flows=flows, shop=shop, attendance=attendance, pending=pending,
-                               fallback_model=settings.gemini_fallback_model)
+                               fallback_model=settings.gemini_fallback_model, debts=debts, att_store=att_store)
             logging.info("AI yordamchi yoqildi: %s (zaxira: %s)", settings.gemini_model, settings.gemini_fallback_model)
         except Exception:
             logging.exception("AI yordamchini ishga tushirib bo'lmadi (bot usiz ishlaydi)")
@@ -120,7 +129,8 @@ async def main() -> None:
 
     dp = Dispatcher(repo=repo, store=store, sheets=sheets, settings=settings, attendance=attendance,
                     shop=shop, pending=pending, att_store=att_store, flows=flows,
-                    warehouse=warehouse, report_cache=report_cache, ai_agent=ai_agent, audit=AuditLog(db))
+                    warehouse=warehouse, report_cache=report_cache, ai_agent=ai_agent, audit=AuditLog(db),
+                    debts=debts)
 
     # outer_middleware: handler topilmasa ham ishlaydi, shuning uchun
     # ruxsatsiz odam hech qaysi xabar bilan o'tib keta olmaydi
@@ -154,6 +164,7 @@ async def main() -> None:
     # 📊 Jonli Dashboard: polling bilan bir jarayonda (aiohttp). Port band bo'lsa ham bot ishlayveradi
     dashboard = DashboardService(shop=shop, flows=flows, attendance=attendance, warehouse=warehouse,
                                  tz=settings.timezone)
+    dashboard.debts = debts                          # 💳 do'konlarga qarz KPI
     # 3 qatlamli kesh: har qanday yozishdan keyin ombor, «Прочие расходы» va Dashboard birga tozalanadi
     cache_bus.register(warehouse.reset_caches)
     cache_bus.register(warehouse.other.reset_cache)

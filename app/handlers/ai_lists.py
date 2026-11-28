@@ -1,0 +1,72 @@
+"""📄 AI ro'yxatlari: [⏪] [⬅️] [📄 1 / N] [➡️] [⏩] sahifalash va [📄 PDF] [📊 CSV] eksport; 📄 Batafsil.
+
+Ro'yxat `app/services/ai_lists.py` keshida (foydalanuvchi bo'yicha, 30 daqiqa). Yangi xabar yaratilmaydi — o'sha
+xabar tahrirlanadi."""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from typing import Dict, Optional
+
+from aiogram import F, Router
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+
+from app.keyboards.callbacks import AiPg
+from app.models import User
+from app.services import ai_lists
+
+logger = logging.getLogger(__name__)
+router = Router(name="ai_lists")
+
+
+def more_kb(t: Dict[str, str], dashboard: bool) -> Optional[InlineKeyboardMarkup]:
+    """Tahliliy javob ostidagi tugmalar: [📊 Jonli Dashboard] [📄 Batafsil]."""
+    from app.keyboards.webapp import dashboard_rows
+    rows = dashboard_rows(t) if dashboard else []
+    row = [InlineKeyboardButton(text=t["ai_btn_more"], callback_data=AiPg(a="more", p=0).pack())]
+    if rows:
+        rows[0] = rows[0] + row
+    else:
+        rows = [row]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def dashboard_kb(t: Dict[str, str]) -> Optional[InlineKeyboardMarkup]:
+    from aiogram.types import WebAppInfo
+    from app.keyboards.webapp import dashboard_url, webapp_enabled
+    if not webapp_enabled():
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text=t["ai_btn_dashboard"], web_app=WebAppInfo(url=dashboard_url(t.get("lang_code", "uz"))))]])
+
+
+@router.callback_query(AiPg.filter())
+async def on_page(callback: CallbackQuery, callback_data: AiPg, t: Dict[str, str], user: User,
+                  settings=None) -> None:
+    lst = ai_lists.get(user.id)
+    if lst is None:
+        await callback.answer(t["ai_draft_expired"], show_alert=True)
+        return
+    if callback_data.a == "noop":
+        await callback.answer()
+        return
+    if callback_data.a in ("pdf", "csv"):
+        await callback.answer("⏳")
+        tz = getattr(settings, "timezone", None)
+        data = ai_lists.to_csv(lst) if callback_data.a == "csv" else ai_lists.to_pdf(lst, tz)
+        stamp = datetime.now(tz).strftime("%Y-%m-%d") if tz else datetime.now().strftime("%Y-%m-%d")
+        name = f"{lst.filename}_{stamp}.{callback_data.a}"
+        await callback.message.answer_document(BufferedInputFile(data, filename=name),
+                                               caption=t["ai_file_caption"].format(name=name))
+        return
+    await callback.answer()
+    page = callback_data.p
+    text = ai_lists.page_text(lst, page)
+    kb = ai_lists.pager_kb(t, lst, page)
+    if callback_data.a == "more":                      # 📄 Batafsil — yangi xabar
+        await callback.message.answer(text, reply_markup=kb)
+        return
+    try:
+        await callback.message.edit_text(text, reply_markup=kb)
+    except Exception:
+        await callback.message.answer(text, reply_markup=kb)

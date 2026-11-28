@@ -65,7 +65,8 @@ def role_help_text(t: Dict[str, str], role: Optional[Role]) -> str:
     """Faqat faol rolga ruxsat etilgan amallar (yuqori rollarning yashirin imkoniyatlari aytilmaydi)."""
     role = role or Role.WORKER
     text = t[f"caps_{role.value}"]
-    if role == Role.ADMIN:                          # 🤖 AI yordamchi faqat adminda
+    from app.services.ai_agent import ai_allowed
+    if ai_allowed(role):                            # 🤖 AI yordamchi: USE_AI (Admin, Boss)
         text += "\n\n" + t["caps_ai_tail"]
     return text
 

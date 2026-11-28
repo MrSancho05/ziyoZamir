@@ -7,12 +7,14 @@ from typing import List, Optional
 from aiogram import Router
 from aiogram.enums import ChatAction
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
 from app.core.permissions import Role
 from app.keyboards import warehouse as wkb
 from app.keyboards.reply import main_menu_kb
 from app.handlers.ai_confirm import confirm_kb
+from app.handlers.ai_lists import dashboard_kb, more_kb
+from app.services import ai_lists
 from app.models import User
 from app.locales.texts import get_texts
 from app.services.ai_agent import AgentBusy, AgentCooldown, AgentDenied, ai_allowed, is_trivial
@@ -171,9 +173,31 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         if not reply.drafts:
             return
     else:
+        if markup is None and reply.analytic and not reply.list_paged:
+            # 📊 Jonli Dashboard + 📄 Batafsil (to'liq ro'yxat bo'lsa)
+            if reply.list is not None:
+                ai_lists.store(user.id, reply.list)
+                markup = more_kb(t, dashboard=ai_dashboard_allowed(user.role))
+            elif ai_dashboard_allowed(user.role):
+                markup = dashboard_kb(t)
         await message.answer(reply.text, reply_markup=markup)
+    if reply.list is not None and reply.list_paged:
+        ai_lists.store(user.id, reply.list)        # uzun ro'yxat: sahifalab + PDF / CSV
+        await message.answer(ai_lists.page_text(reply.list, 0), reply_markup=ai_lists.pager_kb(t, reply.list, 0))
+    for data, name in reply.files:                 # 📄 PDF / 📊 CSV — darhol fayl
+        await message.answer_document(BufferedInputFile(data, filename=name),
+                                      caption=t["ai_file_caption"].format(name=name))
+    if reply.dashboard:
+        kb = dashboard_kb(t)
+        if kb is not None:
+            await message.answer(t["ai_dash_card"], reply_markup=kb)
     for draft in reply.drafts:                     # ✍️ yozish faqat tasdiqlangandan keyin
         await message.answer(draft.card, reply_markup=confirm_kb(t, draft.id))
+
+
+def ai_dashboard_allowed(role) -> bool:
+    from app.services.webapp_menu import DASHBOARD_ROLES
+    return role in DASHBOARD_ROLES
 
 
 @router.message()
@@ -183,7 +207,7 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
 
     Faol jarayon (FSM holati) bo'lmasa:
     - mahsulot nomi (aniq / qism-so'z) — sklad / admin / boss uchun darhol mahsulot kartasi;
-    - savol, gap, xato yozilgan nom, ovozli xabar, rasm — 🤖 AI yordamchi (FAQAT Admin, GEMINI_API_KEY bo'lsa).
+    - savol, gap, xato yozilgan nom, ovozli xabar, rasm — 🤖 AI yordamchi (USE_AI: Admin va Boss, GEMINI_API_KEY bo'lsa).
     Qolganlarga: tushuntirib, menyuni hozirgi rolga moslab yangilaymiz."""
     if user is None:
         return

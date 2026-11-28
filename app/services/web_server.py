@@ -94,6 +94,8 @@ class RawData:
     out_prev: float = 0.0
     in_total: float = 0.0
     stock_value: Optional[float] = None
+    debt_total: Optional[float] = None                 # 💳 do'konlarga jami qarz
+    debt_stores: int = 0
     low: List[Dict[str, Any]] = field(default_factory=list)
     units: Dict[str, str] = field(default_factory=dict)
     cats: Dict[str, str] = field(default_factory=dict)          # tovar (casefold) -> kategoriya
@@ -114,6 +116,7 @@ class DashboardService:
         self._tz = tz
         self._ttl = ttl
         self._cache: Dict[Tuple, RawData] = {}
+        self.debts = None                                  # 💳 SupplierDebtService (main.py)
         self._locks: Dict[Tuple, asyncio.Lock] = {}
 
     def clear(self) -> None:
@@ -146,6 +149,8 @@ class DashboardService:
         try:
             catalog = await self._wh.catalog()                          # 60 s katalog keshi
             d.stock_value = await self._wh.stock_value(fresh=False)
+            if self.debts is not None:
+                d.debt_total, d.debt_stores = await self.debts.total_debt()
             d.units = {p.name.casefold(): p.unit for p in catalog}
             d.cats = {p.name.casefold(): p.category for p in catalog}
             d.low = [{"name": p.name, "stock": _n(p.stock), "min": _n(p.min_stock), "unit": p.unit,
@@ -283,6 +288,8 @@ class DashboardService:
                           "prev": round(d.other_prev) if d.other_prev is not None else None,
                           "delta": delta(other_total, d.other_prev), "count": len(d.other_rows)},
                 "attendance": d.att,
+                "debt": {"value": round(d.debt_total) if d.debt_total is not None else None,
+                         "stores": d.debt_stores},
             },
             "series": {"labels": labels, "shop": [round(b[0]) for b in (buckets[k] for k in order)],
                        "outflow": [round(b[1]) for b in (buckets[k] for k in order)],

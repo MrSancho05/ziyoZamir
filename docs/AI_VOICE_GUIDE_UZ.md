@@ -1,7 +1,7 @@
 # Ziyo Zamir MCHJ — AI yordamchi (matn va 🎙 ovoz): Admin uchun yo'riqnoma
 
-> **AI yordamchi FAQAT Admin uchun yoqilgan** — faol roli Admin bo'lganda. Boss, Sklad nazoratchisi, Usta va
-> Ishchi uchun AI o'chiq: ular menyu tugmalari bilan ishlaydi, Gemini chaqirilmaydi (0 token).
+> **AI yordamchi Admin va Boss uchun yoqilgan** (`permissions.py` → `USE_AI`) — faol rol bo'yicha. Boss faqat
+> o'qiydi va do'kon qarzlarini yopadi. Sklad nazoratchisi, Usta va Ishchi uchun AI o'chiq (0 token).
 > Admin **🎭 Rolni sinash** bilan boshqa rolga o'tsa — o'sha rolning menyusi ko'rinadi va AI ham o'chadi;
 > **🔙 Adminga qaytish** yoki `/admin` bosilgach AI yana ishlaydi.
 
@@ -50,6 +50,55 @@ kerak bo'lsa yozuv tayyorlaydi.
 - **Google Sheets ning o'zida** ham himoya bor: «Расход» → Количество va «Приход» → Количество ustunlariga
   qo'lda qoldiqni manfiy qiladigan son kiritilsa, jadval uni **rad etadi**. «Остатки и Расходы» → «Остаток на
   складе» (formulali ustun) qo'lda o'zgartirilmoqchi bo'lsa — ogohlantirish chiqadi.
+
+## 📊 Jonli Dashboard, 📄 PDF / CSV, uzun ro'yxatlar
+
+| Misol | Natija |
+|---|---|
+| «Jonli dashboardni och», «Grafiklarni ko'rsat», «Открой живой дашборд» | **📊 Jonli Dashboardni ochish** tugmasi (1 bosish) |
+| «Tanqis mahsulotlarni PDF qilib tashla» | 📄 PDF fayl |
+| «Ombor qoldiqlarini CSV da ber» | 📊 CSV fayl (Excel) |
+| «Do'konlar qarzi PDF hisobotini yubor» | 📄 PDF |
+| «Top mahsulotlar oxirgi 30 kun» | 🏆 ABCD reyting |
+
+Tahliliy javoblar ostida **📊 Jonli Dashboard** va **📄 Batafsil** tugmalari chiqadi. 10 tadan ortiq qatorli ro'yxat
+sahifalarga bo'linadi: **⏪ Boshiga · ⬅️ Orqaga · 📄 1 / N · Oldinga ➡️ · Oxiriga ⏩** va **📄 PDF · 📊 CSV**.
+
+## 📝 Yo'qlama (Admin)
+
+| Misol | Natija |
+|---|---|
+| «Bugun hamma keldi, faqat Sardor kelmadi» | 🟢 hammasi, 🔴 Sardor |
+| «Olmos sababli kelmadi, qolganlar ishda» | 🟡 Olmos, 🟢 qolganlar |
+| «Kecha hamma ishda edi» | Kechagi kun — 🟢 hammasi |
+| «… va Bossga yubor» | Saqlangach Bossga (kuniga faqat 1 marta) |
+
+Ismlar ishchilar ro'yxatidan taxminiy topiladi; karta ✅ bilan tasdiqlanadi. Shanba — faqat kelganlar belgilanadi.
+
+## 💳 Do'konlarga qarz (nasiya)
+
+Ikki varaq avtomatik: **«Долги магазинам»** (jurnal) va **«Баланс магазинов»** (har do'kon — 1 qator, formulalar bilan).
+
+| Misol | Kim | Natija |
+|---|---|---|
+| «Akfa do'konidan 3 mln 200 mingga qarzga furnitura olindi» | Admin | Qarz +3 200 000, Bossga xabar |
+| 📥 Kirim savatida **💳 Qarzga olindi?** → ✅ | Admin / Sklad | Har do'kon bo'yicha qarzga yoziladi |
+| «Qaysi do'konlardan qancha qarzimiz bor?» | Boss / Admin | Do'konlar bo'yicha (+ PDF / CSV) |
+| «Akfa do'konidan qancha qarz qolgan?» | Boss / Admin | Shu do'kon |
+| «Akfa do'koniga 1 mln to'landi» | Boss / Admin | Qarz kamayadi |
+| «Akfa do'konining qarzi yopildi» | Boss / Admin | Qarz → 0 so'm |
+| «Barcha do'konlar qarzini nolga tushir» | Boss / Admin | Hammasi → 0 |
+
+Har bir yozuv karta (✅) orqali; Boss va Admin xabar oladi; Jonli Dashboardda **💳 Do'konlarga qarz** ko'rsatkichi.
+
+## 🧾 Boshqa xarajatlar va 🏷 kategoriya
+
+| Misol | Natija |
+|---|---|
+| «Benzinga 150 ming ketdi» | ⛽ Yoqilg'i / Benzin, izoh avtomatik |
+| «Svetga 400 ming to'ladik» | 🏢 Xona / Ofis (kommunal) |
+| «Usta tushligiga 80 ming» | 📌 Boshqa: «Ustalar tushligi» |
+| «Yangi kategoriya qo'sh: Bo'yoq va laklar» | 🏷 karta → menyular, hisobotlar, dashboardda |
 
 ## 📥 Kirim (Приход)
 

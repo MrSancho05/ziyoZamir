@@ -231,6 +231,7 @@
       cur: "so'm", vsPrev: "oldingi davrga", noPrev: "taqqoslash yo'q", inflow: "Kirim",
       trend: "Xarajat va sarf dinamikasi", lgShop: "Do'kon", lgOut: "Material sarfi",
       other: "Boshqa xarajatlar", otherTitle: "🧾 Boshqa xarajatlar (ombordan tashqari)",
+      debt: "Do'konlarga qarz", debtStores: "ta do'kon",
       cats: "Kategoriya bo'yicha sarf", total: "Jami", attTitle: "Zavod davomati",
       came: "keldi", absent: "sababsiz", excused: "sababli", noAtt: "Bu davrda yo'qlama olinmagan",
       top: "Eng ko'p sarflangan", def: "Tanqis tovarlar", stockLbl: "Qoldiq", norm: "Normativ",
@@ -245,6 +246,7 @@
       cur: "сум", vsPrev: "к прошлому периоду", noPrev: "нет сравнения", inflow: "Приход",
       trend: "Динамика расходов", lgShop: "Магазин", lgOut: "Материалы",
       other: "Прочие расходы", otherTitle: "🧾 Прочие расходы (вне склада)",
+      debt: "Долг магазинам", debtStores: "магаз.",
       cats: "Расход по категориям", total: "Итого", attTitle: "Посещаемость завода",
       came: "пришли", absent: "без причины", excused: "по причине", noAtt: "За период посещаемость не отмечалась",
       top: "Больше всего расходуется", def: "Дефицит товаров", stockLbl: "Остаток", norm: "Норматив",
@@ -395,6 +397,7 @@
     { id: "cons", ico: "🔧", name: L.cons, glow: "rgba(219,39,119,.30)" },
     { id: "att", ico: "👥", name: L.att, glow: "rgba(52,211,153,.35)" },
     { id: "other", ico: "🧾", name: L.other, glow: "rgba(251,191,36,.35)", wide: true },
+    { id: "debt", ico: "💳", name: L.debt, glow: "rgba(248,113,113,.35)", wide: true },
   ];
   $("kpis").innerHTML = KPI.map((k, i) => `
     <div class="kpi glass rise${k.wide ? " wide" : ""}" style="--glow:${k.glow};animation-delay:${.15 + i * .06}s">
@@ -425,6 +428,10 @@
     const o = k.other || {};
     countUp($("kv-other"), o.value, money); deltaChip($("kc-other"), o.delta);
     if (o.value != null) $("kc-other").textContent += ` · ${o.count || 0} ${L.items}`;
+    const db = k.debt || {};
+    countUp($("kv-debt"), db.value, money);
+    const dc = $("kc-debt"); dc.className = "chip " + (db.value > 0 ? "warn" : "good");
+    dc.textContent = db.value == null ? "—" : `🏪 ${db.stores || 0} ${L.debtStores}`;
   }
 
   // ---------- grafiklar ----------

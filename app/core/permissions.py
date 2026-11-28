@@ -21,6 +21,9 @@ class Permission(str, Enum):
     VIEW_TOP_PRODUCTS = "view_top_products"   # "Top mahsulotlar": FAQAT admin
     MANAGE_WAREHOUSE = "manage_warehouse"     # Kirim / Chiqim / Mahsulotlar: FAQAT admin va sklad nazoratchisi
     MAKE_OUTFLOW = "make_outflow"             # 📤 Chiqim: admin, sklad nazoratchisi va usta
+    USE_AI = "use_ai"                         # 🤖 AI yordamchi (matn / ovoz): admin va boss
+    VIEW_DEBTS = "view_debts"                 # 💳 do'konlarga qarzlar: ko'rish
+    MANAGE_DEBTS = "manage_debts"             # 💳 qarzni to'lash / yopish
 
 
 # Rollar tartibi (ro'yxatlarda shu tartibda ko'rsatiladi)
@@ -40,12 +43,18 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.VIEW_TOP_PRODUCTS,
         Permission.MANAGE_WAREHOUSE,
         Permission.MAKE_OUTFLOW,
+        Permission.USE_AI,
+        Permission.VIEW_DEBTS,
+        Permission.MANAGE_DEBTS,
     }),
     Role.BOSS: frozenset({
         Permission.VIEW_DEFICIT,
         Permission.DOWNLOAD_REPORTS,
         Permission.VIEW_ATTENDANCE,
         Permission.VIEW_EXPENSES,
+        Permission.USE_AI,
+        Permission.VIEW_DEBTS,
+        Permission.MANAGE_DEBTS,
     }),
     Role.STOREKEEPER: frozenset({
         Permission.VIEW_DEFICIT,

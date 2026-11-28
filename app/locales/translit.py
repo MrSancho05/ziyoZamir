@@ -20,8 +20,15 @@ _SINGLE = {"a": "а", "b": "б", "d": "д", "e": "е", "f": "ф", "g": "г", "h"
 _VOWELS = set("aeiou")
 
 
+_PREFIX = (("dashboard", "дашборд"),)
+
+
 def _word_to_cyr(word: str) -> str:
     low = word.lower()
+    for lat, cyr in _PREFIX:                               # «Dashboardni» -> «Дашбордни»
+        if low.startswith(lat):
+            head = cyr[0].upper() + cyr[1:] if word[0].isupper() else cyr
+            return head + _word_to_cyr(word[len(lat):])
     if low in _KEEP or (len(word) >= 2 and word.isupper() and len(word) <= 4):
         return word                                       # brend / qisqartma (PDF, CSV, AI)
     w = word

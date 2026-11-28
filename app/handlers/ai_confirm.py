@@ -35,6 +35,8 @@ KIND_PERMISSION = {
     "inflow": W, "outflow": Permission.MAKE_OUTFLOW, "product": W, "adjust": W, "price": W, "other": W,
     "del_in": W, "del_out": W, "edit_in": W, "edit_out": W, "del_other": W, "edit_other": W,
     "rename": W, "del_product": W, "dir_add": W, "dir_del": W, "shop": E, "clear_shop": E,
+    "attendance": Permission.MARK_ATTENDANCE, "debt_purchase": W, "debt_pay": Permission.MANAGE_DEBTS,
+    "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
 }
 
 
@@ -114,12 +116,112 @@ def _day(iso: str) -> Optional[date]:
         return None
 
 
+async def _debt_alert(bot, repo, key: str, user: User, store: str, desc: str, amount: float, day: date,
+                      debt: float) -> None:
+    from app.services.boss_reports import send_to_bosses
+
+    def build(bt: Dict[str, str], lang: str) -> str:
+        return bt[key].format(store=escape(store), desc=escape(desc), amount=_n(amount), date=day.strftime("%d.%m.%Y"),
+                              debt=_n(debt), who=escape(user.full_name))
+    if bot is None or repo is None:
+        return
+    try:
+        await send_to_bosses(bot, repo, build)               # Boss + Admin nusxasi
+    except Exception:
+        logger.exception("Qarz xabarini yuborib bo'lmadi")
+
+
+async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, attendance, att_store, settings,
+                              bot, repo) -> str:
+    """Yo'qlama: Google Sheets + SQLite, yuborilgan kun — ishchilarga xabar; Bossga kuniga faqat 1 marta."""
+    from app.services.attendance import SheetChangedError
+    from app.services.attendance_grid import is_saturday
+    from app.services.boss_reports import attendance_day_text, send_to_bosses
+    from app.services.worker_notify import notify_workers
+    p = draft.payload
+    day = date.fromisoformat(p["iso"])
+    data = await attendance.peek_day(day)
+    if data is None or list(data[0]) != list(p["names"]):
+        raise DraftFailed(t["att_sheet_changed"])
+    names, cur = list(data[0]), list(data[1])
+    new = list(p["marks"])
+    changes = {i: m for i, m in enumerate(new) if m != cur[i]}
+    if changes:
+        try:
+            await attendance.set_marks(day, names, changes)
+        except SheetChangedError:
+            raise DraftFailed(t["att_sheet_changed"])
+        if att_store is not None:
+            try:
+                await att_store.record_marks(day, [(names[i], m) for i, m in changes.items()], user.id,
+                                             int(datetime.now(settings.timezone).timestamp()))
+            except Exception:
+                logger.exception("Yo'qlamani bazaga yozib bo'lmadi")
+    out = t["ai_done_attendance"].format(n=len(changes))
+    if att_store is None:
+        return out
+    if await att_store.is_sent(day):
+        if changes and bot is not None and repo is not None:
+            idx = sorted(changes)
+            await notify_workers(bot, repo, att_store, day, [names[i] for i in idx], [new[i] for i in idx])
+        return out
+    if p.get("send") and bot is not None and repo is not None:
+        async with att_store.send_lock:                     # kuniga faqat BIR marta (qo'lda yoki avtomatik)
+            if await att_store.is_sent(day):
+                return out
+            unmarked = new.count(None)
+            if unmarked and not is_saturday(day):
+                return out + "\n" + t["ai_att_not_all"].format(count=unmarked)
+            delivered = await send_to_bosses(bot, repo, lambda bt, lang: attendance_day_text(
+                bt, day, names, new, user.full_name))
+            if delivered:
+                await att_store.mark_sent(day, int(datetime.now(settings.timezone).timestamp()), auto=False, by=user.id)
+                await notify_workers(bot, repo, att_store, day, names, new)
+                out += " " + t["ai_done_att_sent"].format(count=delivered)
+    return out
+
+
 async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows, shop, pending,
-                  settings: Settings, bot: Optional[Bot], repo: Optional[UserRepository]) -> str:
+                  settings: Settings, bot: Optional[Bot], repo: Optional[UserRepository], attendance=None,
+                  att_store=None, debts=None) -> str:
     """Qoralamani bajaradi; natija matni. Xato — DraftFailed(matn)."""
     p = draft.payload
     kind = draft.kind
     today = datetime.now(settings.timezone).date()
+    if kind == "attendance":
+        if attendance is None:
+            raise DraftFailed(t["ai_fail_generic"])
+        return await _execute_attendance(draft, t, user, attendance, att_store, settings, bot, repo)
+    if kind in ("debt_purchase", "debt_pay", "debt_settle_all"):
+        if debts is None:
+            raise DraftFailed(t["ai_fail_generic"])
+        day = date.fromisoformat(p["iso"])
+        if kind == "debt_purchase":
+            bal = await debts.purchase(day, p["store"], p["description"], float(p["amount"]), user.full_name)
+            await _debt_alert(bot, repo, "debt_alert_purchase", user, bal.store, p["description"], float(p["amount"]),
+                              day, bal.debt)
+            return t["ai_done_debt_purchase"].format(debt=_n(bal.debt))
+        if kind == "debt_pay":
+            cur = await debts.balance(p["store"])
+            amount = min(float(p["amount"]), cur.debt)
+            if amount <= 0:
+                raise DraftFailed(t["ai_fail_moved"])
+            bal = await debts.pay(day, p["store"], amount, user.full_name)
+            await _debt_alert(bot, repo, "debt_alert_paid", user, bal.store, "", amount, day, bal.debt)
+            return t["ai_done_debt_pay"].format(debt=_n(bal.debt))
+        n = 0
+        for store, _old in p["stores"]:
+            cur = await debts.balance(store)
+            if cur.debt > 0:
+                bal = await debts.pay(day, store, cur.debt, user.full_name)
+                await _debt_alert(bot, repo, "debt_alert_paid", user, bal.store, "", cur.debt, day, bal.debt)
+                n += 1
+        return t["ai_done_debt_all"].format(n=n)
+    if kind == "category_add":
+        if not await warehouse.add_category(p["name"]):
+            raise DraftFailed(t["ai_fail_exists"].format(name=escape(p["name"])))
+        cache_bus.invalidate_all()
+        return t["ai_done_category"]
     product = None
     if kind in ("inflow", "outflow", "adjust"):
         product = await warehouse.product(p["name"], force=True)
@@ -314,7 +416,7 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
 async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, str], user: User,
                    warehouse=None, flows=None, shop=None, pending=None, settings: Optional[Settings] = None,
                    bot: Optional[Bot] = None, repo: Optional[UserRepository] = None, ai_agent=None,
-                   audit=None) -> None:
+                   audit=None, attendance=None, att_store=None, debts=None) -> None:
     store = getattr(ai_agent, "drafts", None) or DRAFTS
     draft = store.get(callback_data.d)
     if draft is None:
@@ -346,7 +448,8 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
         pass
     ok = False
     try:
-        detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo)
+        detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
+                               attendance=attendance, att_store=att_store, debts=debts)
         result = t["ai_done"].format(detail=detail)
         ok = True
     except DraftFailed as e:

@@ -134,11 +134,15 @@ def purpose_kb(t: Dict[str, str], recent: Sequence[str]) -> InlineKeyboardMarkup
     return grid(buttons, [[_b(t["wh_btn_skip"], "skip")], cancel_row(t)])
 
 
-def cart_kb(t: Dict[str, str], has_items: bool) -> InlineKeyboardMarkup:
+def cart_kb(t: Dict[str, str], has_items: bool, credit: Optional[bool] = None) -> InlineKeyboardMarkup:
+    """credit — faqat 📥 Kirim: [💳 Qarzga olindi?] (bosilsa ✅ — saqlashda do'kon qarziga yoziladi)."""
     buttons = [_b(t["wh_btn_more"], "more")]
     if has_items:
         buttons.append(_b(t["wh_btn_remove"], "rm"))
-    nav = [[_b(t["wh_btn_save"], "save")]] if has_items else []
+    nav = []
+    if has_items and credit is not None:
+        nav.append([_b(t["wh_btn_credit_on" if credit else "wh_btn_credit_off"], "crd")])
+    nav += [[_b(t["wh_btn_save"], "save")]] if has_items else []
     nav.append(cancel_row(t, back=has_items))     # orqaga: oxirgi qo'shilgan tovarni qayta tahrirlash
     return grid(buttons, nav)
 

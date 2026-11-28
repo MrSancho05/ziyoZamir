@@ -207,7 +207,21 @@ async def _show_cart(target: Message, t: Dict[str, str], state: FSMContext, edit
     # savat ko'rinib turganda keyingi mahsulot nomini darhol yozish mumkin
     await state.set_state(WhSt.search)
     await state.update_data(view="cart", cur=None)
-    await _show(target, _cart_text(t, data.get("flow", FLOW_IN), cart), kb.cart_kb(t, bool(cart)), edit)
+    flow = data.get("flow", FLOW_IN)
+    credit = bool(data.get("credit")) if flow == FLOW_IN and not data.get("lite") else None
+    await _show(target, _cart_text(t, flow, cart), kb.cart_kb(t, bool(cart), credit), edit)
+
+
+@router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "crd"))
+async def toggle_credit(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) -> None:
+    """📥 Kirim: 💳 Qarzga olindi — saqlanganda har bir do'kon bo'yicha «Долги магазинам» ga yoziladi."""
+    data = await state.get_data()
+    if data.get("flow") != FLOW_IN:
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await state.update_data(credit=not data.get("credit"))
+    await callback.answer()
+    await _show_cart(callback.message, t, state, edit=True)
 
 
 async def _show_categories(target: Message, t: Dict[str, str], state: FSMContext,
@@ -801,9 +815,12 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
         return
 
     summary = _cart_text(t, flow, cart)
+    credit = flow == FLOW_IN and bool(data.get("credit"))
     await state.clear()
     await _show(callback.message, f"{t['wh_saved'].format(count=len(cart), tab=escape(tab))}\n\n{summary}",
                 None, True)
+    if credit:
+        await _record_credit(callback.message, t, user, warehouse, cart, settings, bot, repo)
 
     # kunlik kirim/chiqim hisobi (flows_store) yangilanadi: shu kunning qatorlari qayta yoziladi
     try:
@@ -818,6 +835,39 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
         low = []
     if low:
         await _send_low_alert(bot, repo, user, low)
+
+
+async def _record_credit(target: Message, t: Dict[str, str], user: User, warehouse: WarehouseService,
+                         cart: List[Dict[str, Any]], settings: Settings, bot: Bot, repo: UserRepository) -> None:
+    """💳 Qarzga olingan kirim: narxi bor tovarlar do'kon bo'yicha jamlanib qarzga yoziladi + Boss xabari."""
+    debts = getattr(warehouse, "debts", None)
+    if debts is None:
+        return
+    from app.handlers.ai_confirm import _debt_alert
+    by_store: Dict[str, List[Dict[str, Any]]] = {}
+    unpriced = False
+    for it in cart:
+        if it.get("price"):
+            by_store.setdefault(it["who"], []).append(it)
+        else:
+            unpriced = True
+    day = datetime.now(settings.timezone).date()
+    lines = []
+    for store, items in by_store.items():
+        amount = round(sum(it["qty"] * it["price"] for it in items), 2)
+        desc = ", ".join(f"{it['name']} {_n(it['qty'])} {it['unit']}" for it in items)[:200]
+        try:
+            bal = await debts.purchase(day, store, desc, amount, user.full_name)
+        except Exception:
+            logger.exception("Qarzga xaridni yozib bo'lmadi")
+            await target.answer(t["wh_save_error"])
+            continue
+        await _debt_alert(bot, repo, "debt_alert_purchase", user, bal.store, desc, amount, day, bal.debt)
+        lines.append(f"🏪 {escape(bal.store)} +{_n(amount)} → {_n(bal.debt)}")
+    if lines:
+        await target.answer(t["wh_credit_saved"].format(lines="\n" + "\n".join(lines)))
+    if unpriced:
+        await target.answer(t["wh_credit_unpriced"])
 
 
 async def _send_low_alert(bot: Bot, repo: UserRepository, user: User, low: List[Product]) -> None:

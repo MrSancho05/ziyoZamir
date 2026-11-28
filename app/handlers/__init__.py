@@ -3,6 +3,7 @@ from aiogram import Router
 from app.handlers import (
     admin,
     ai_confirm,
+    ai_lists,
     attendance,
     analytics,
     deficit,
@@ -38,5 +39,6 @@ router.include_routers(
     download.router,
     history.router,     # 🗂 Yozuvlarni tahrirlash / o'chirish (menyu)
     ai_confirm.router,  # ✍️ qoralamalar (AI va 🗂 menyu): ✅ Tasdiqlash / ❌ Bekor qilish
+    ai_lists.router,    # 📄 AI ro'yxatlari: sahifalash, PDF / CSV, 📄 Batafsil
     fallback.router,  # doim eng oxirida
 )

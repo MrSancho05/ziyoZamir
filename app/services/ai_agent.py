@@ -44,14 +44,14 @@ COOLDOWN = 3.0               # soniya: bitta foydalanuvchi so'rovlari orasida
 HISTORY_TURNS = 4            # suhbat xotirasi: oxirgi 4 ta xabar (2 savol + 2 javob)
 HISTORY_TTL = 600.0          # 10 daqiqa jim turilsa xotira o'chadi
 MAX_DRAFTS_PER_ASK = 6
-MAX_OUTPUT_TOKENS = 450
+MAX_OUTPUT_TOKENS = 2048          # uzun ro'yxatlar baribir sahifalanadi (modelga 10 tadan ko'p berilmaydi)
 TEMPERATURE = 0.2            # faqat 1.x / 2.x modellarga: Gemini 3+ da temperature eskirgan (e'tiborsiz)
 PRIMARY_SKIP = 60.0          # asosiy model 429 bersa — shuncha soniya to'g'ridan-to'g'ri zaxiraga
 FALLBACK_CODES = (429, 503, 404)
 MAX_ANSWER = 3800
 MAX_RANGE_DAYS = 366
 
-AI_ROLES = (Role.ADMIN,)          # AI faqat faol roli Admin bo'lganda (🎭 boshqa rolda — o'chiq)
+AI_ROLES = (Role.ADMIN, Role.BOSS)    # faqat permissions.py dagi USE_AI (🎭 boshqa rolda — o'sha rol bo'yicha)
 
 
 class AgentBusy(Exception):
@@ -67,7 +67,8 @@ class AgentDenied(Exception):
 
 
 def ai_allowed(role: Optional[Role]) -> bool:
-    return role in AI_ROLES
+    """AI faqat USE_AI ruxsati bor faol rolda (Admin, Boss). Ishchi / Usta / Sklad — 0 token."""
+    return has_permission(role, Permission.USE_AI)
 
 
 def is_trivial(text: str) -> bool:
@@ -140,6 +141,26 @@ def _neg(lang: str, name: str, stock: Any, unit: str, qty: Any) -> str:
                                                      unit=localize_unit(unit, lang), qty=_n(qty))
 
 
+_OTHER_KEYWORDS = (
+    ("Топливо / Бензин", ("benzin", "yoqilg", "yoqilgi", "propan", "metan", "dizel", "solyarka", "бензин", "топлив",
+                          "газ для", "заправ")),
+    ("Транспорт / Грузы", ("transport", "yuk", "taksi", "dostavka", "yetkaz", "kira", "fura", "damas", "транспорт",
+                           "доставк", "груз", "такси")),
+    ("Ремонт", ("tamir", "ta'mir", "remont", "sozla", "ремонт", "почин", "запчаст", "ehtiyot qism")),
+    ("Офис / Помещение", ("svet", "elektr", "tok", "gaz", "suv", "ijara", "arenda", "ofis", "internet", "telefon",
+                          "kommunal", "свет", "электр", "вода", "аренд", "офис", "интернет", "коммун")),
+)
+
+
+def _guess_other_category(text: str) -> str:
+    """Matndan 🧾 Boshqa xarajat kategoriyasi («Benzinga 150 ming» -> Топливо / Бензин). Topilmasa — Прочее."""
+    low = str(text or "").lower().replace("‘", "'").replace("’", "'").replace("ʻ", "'")
+    for cat, words in _OTHER_KEYWORDS:
+        if any(w in low for w in words):
+            return cat
+    return "Прочее"
+
+
 def _plain(text: str) -> str:
     return re.sub(r"<[^>]+>", "", text)
 
@@ -168,6 +189,11 @@ class Ctx:
     name: str = ""
     drafts: List[Draft] = field(default_factory=list)
     new_lang: Optional[str] = None
+    files: List[Tuple[bytes, str]] = field(default_factory=list)     # 📄 PDF / CSV (BufferedInputFile)
+    list: Any = None                                                # ai_lists.ListResult (Batafsil / sahifalar)
+    list_paged: bool = False
+    dashboard: bool = False                                         # 📊 Jonli Dashboard tugmasi
+    analytic: bool = False
 
 
 @dataclass
@@ -194,15 +220,22 @@ class AgentReply:
     text: str
     drafts: List[Draft] = field(default_factory=list)
     new_lang: Optional[str] = None
+    files: List[Tuple[bytes, str]] = field(default_factory=list)
+    list: Any = None
+    list_paged: bool = False
+    dashboard: bool = False
+    analytic: bool = False
 
 
 class AIAgent:
     def __init__(self, api_key: str, model: str, tz, warehouse=None, flows=None, shop=None, attendance=None,
-                 pending=None, client: Any = None, fallback_model: Optional[str] = None) -> None:
+                 pending=None, client: Any = None, fallback_model: Optional[str] = None, debts=None,
+                 att_store=None) -> None:
         self.model = model                                  # asosiy model
         self.fallback_model = fallback_model if fallback_model and fallback_model != model else None
         self._tz = tz
         self._wh, self._flows, self._shop, self._att, self._pending = warehouse, flows, shop, attendance, pending
+        self._debts, self._att_store = debts, att_store
         self._client = client
         if self._client is None and api_key:
             from google import genai                       # faqat kalit bo'lsa yuklanadi
@@ -328,12 +361,59 @@ class AIAgent:
                  {"amount": {"type": S, "description": "Summa, foydalanuvchi yozganidek"}, "date": day,
                   "reason": {"type": S, "description": "Tuzatish sababi (Bossga yuborilgan kun uchun)"}},
                  ["amount"], _writer(Permission.MARK_EXPENSES), self._w_shop, True),
-            Tool("draft_other_expense", "🧾 Boshqa xarajat (Прочие расходы) qoralamasi. Kategoriyalar: Топливо / "
-                 "Бензин, Офис / Помещение, Транспорт / Грузы, Ремонт, Прочее. Qisqa yozuv: 450 = 450 000.",
+            Tool("draft_other_expense", "🧾 Boshqa xarajat (Прочие расходы) qoralamasi. Kategoriyani O'ZINGIZ "
+                 "aniqlang: Топливо / Бензин (benzin, yoqilg'i), Офис / Помещение (svet, gaz, suv, ijara, internet), "
+                 "Транспорт / Грузы (yuk, taksi, dostavka), Ремонт (ta'mir), Прочее (boshqa — tushlik va h.k.). "
+                 "Qisqa yozuv: 450 = 450 000.",
                  {"amount": {"type": S, "description": "Summa, foydalanuvchi yozganidek"},
-                  "category": {"type": S, "description": "Kategoriya"},
-                  "description": {"type": S, "description": "Nima uchun"}, "date": day},
+                  "category": {"type": S, "description": "Kategoriya (yuqoridagi 5 tadan biri)"},
+                  "description": {"type": S, "description": "TO'LIQ izoh (foydalanuvchi tilida), masalan «Damas uchun "
+                                                            "benzin quyildi», «Ustalar tushligi (6 kishi)», «Sex "
+                                                            "elektr energiyasi uchun to'lov»"}, "date": day},
                  ["amount", "description"], _writer(Permission.MANAGE_WAREHOUSE), self._w_other, True),
+            Tool("top_products", "🏆 Eng ko'p aylanadigan mahsulotlar (ABCD reyting: chiqim miqdori, chiqim va kirim "
+                 "soni bo'yicha). days: oxirgi necha kun (7, 30, 90; bo'sh — barcha vaqt).",
+                 {"days": {"type": N, "description": "Oxirgi necha kun (ixtiyoriy)"}}, [],
+                 _perm(Permission.VIEW_TOP_PRODUCTS), self._t_top),
+            Tool("open_live_dashboard", "📊 Jonli Dashboard (Telegram Mini App) tugmasini yuborish. Foydalanuvchi "
+                 "«dashboardni och», «grafiklarni ko'rsat», «открой дашборд» desa — darhol chaqiring.", {}, [],
+                 lambda r: ai_allowed(r) and r in (Role.ADMIN, Role.BOSS, Role.STOREKEEPER), self._t_dashboard),
+            Tool("export_file", "📄 Hisobotni PDF yoki CSV fayl qilib yuborish. report: deficit (tanqis), all_stock "
+                 "(barcha qoldiqlar), unpriced (narxsiz kirimlar), debts (do'konlarga qarz), other_expenses, "
+                 "shop_expenses, attendance, payroll, new_products, top_products yoki last_list (oxirgi ro'yxat).",
+                 {"report": {"type": S, "description": "Hisobot turi (yuqoridagilardan biri)"},
+                  "file_format": {"type": S, "description": "pdf yoki csv"},
+                  "start_date": {"type": S, "description": "Davr boshi YYYY-MM-DD (xarajat / davomat uchun)"},
+                  "end_date": {"type": S, "description": "Davr oxiri YYYY-MM-DD"}},
+                 ["report", "file_format"], _perm(Permission.DOWNLOAD_REPORTS), self._t_export),
+            Tool("debts_summary", "💳 Do'konlarga qarzlar: har do'kon bo'yicha jami xarid, to'langan, qolgan qarz. "
+                 "store berilsa — faqat shu do'kon.", {"store": {"type": S, "description": "Do'kon nomi (ixtiyoriy)"}},
+                 [], _perm(Permission.VIEW_DEBTS), self._t_debts),
+            Tool("draft_store_purchase", "💳 Do'kondan QARZGA (nasiya) xarid qoralamasi: do'kon qarzi oshadi va Bossga "
+                 "xabar boradi. Masalan «Akfa do'konidan 3 mln 200 mingga qarzga furnitura olindi».",
+                 {"store": {"type": S, "description": "Do'kon nomi"},
+                  "amount": {"type": S, "description": "Summa so'mda (3 200 000)"},
+                  "description": {"type": S, "description": "Nima olingani (qisqa)"}, "date": day},
+                 ["store", "amount"], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_purchase, True),
+            Tool("draft_store_payment", "💳 Do'kon qarziga to'lov qoralamasi. amount bo'lmasa yoki «yopildi» — butun "
+                 "qarz yopiladi (0 so'm).",
+                 {"store": {"type": S, "description": "Do'kon nomi"},
+                  "amount": {"type": S, "description": "To'langan summa yoki full"}, "date": day},
+                 ["store"], _writer(Permission.MANAGE_DEBTS), self._w_debt_payment, True),
+            Tool("draft_settle_all_debts", "💳 BARCHA do'konlar qarzini 0 ga tushirish qoralamasi.", {}, [],
+                 _writer(Permission.MANAGE_DEBTS), self._w_debt_settle_all, True),
+            Tool("draft_attendance", "📝 Yo'qlama qoralamasi (Google Sheets dagi ishchilar ro'yxati bo'yicha). "
+                 "«Bugun hamma keldi, faqat Sardor kelmadi» -> everyone_present=yes, absent=Sardor. Ismlar vergul bilan.",
+                 {"date": day,
+                  "everyone_present": {"type": S, "description": "yes — qolgan hamma keldi"},
+                  "present": {"type": S, "description": "Kelganlar (vergul bilan)"},
+                  "absent": {"type": S, "description": "Sababsiz kelmaganlar (vergul bilan)"},
+                  "excused": {"type": S, "description": "Sababli kelmaganlar (vergul bilan)"},
+                  "send_to_boss": {"type": S, "description": "yes — saqlangach Bossga yuborish (kuniga 1 marta)"}},
+                 [], _writer(Permission.MARK_ATTENDANCE), self._w_attendance, True),
+            Tool("create_product_category", "🏷 Yangi mahsulot kategoriyasi qoralamasi (menyular, avto-kategoriya, "
+                 "hisobotlar va dashboardda darhol ko'rinadi).", {"name": {"type": S, "description": "Kategoriya nomi"}},
+                 ["name"], _writer(Permission.MANAGE_WAREHOUSE), self._w_category, True),
             Tool("draft_directory", "👷 Usta yoki 📏 o'lchov birligini Справочник ga qo'shish / o'chirish.",
                  {"kind": {"type": S, "description": "master yoki unit"},
                   "action": {"type": S, "description": "add yoki delete"},
@@ -904,7 +984,9 @@ class AIAgent:
             return {"error": "description required"}
         k = normalize(category or "")
         cat = next((c for c, uz, ru in OTHER if k and (k in normalize(c) or k in normalize(uz) or k in normalize(ru))),
-                   "Прочее")
+                   None) or _guess_other_category(f"{category} {desc}")
+        if len(desc.split()) < 3:                      # «benzin» -> «Yoqilg'i: benzin xarajati»
+            desc = f"{_plain(other_label(cat, ctx.lang)).split(' ', 1)[-1]}: {desc}"
         today = self.today()
         day = _parse_day(date, today)
         if day > today:
@@ -936,6 +1018,332 @@ class AIAgent:
         card = t["ai_d_dir_add" if add else "ai_d_dir_del"].format(kind=label, value=html.escape(hit or val))
         return self._draft(ctx, "dir_add" if add else "dir_del", {"dk": dk, "value": hit or val}, card)
 
+    # ================= v15: dashboard, fayllar, yo'qlama, do'kon qarzlari, kategoriya =================
+    async def _t_dashboard(self, ctx: Ctx) -> Any:
+        from app.keyboards.webapp import webapp_enabled
+        if not webapp_enabled():
+            return {"error": "dashboard_not_configured", "message": get_texts(ctx.lang)["ai_dash_off"]}
+        ctx.dashboard = True
+        return {"status": "dashboard_button_sent", "note": "Say in one short sentence that the button is below."}
+
+    # ---- to'liq ro'yxatlar (sahifalash va eksport uchun) ----
+    def _list_for(self, tool: str, result: Dict[str, Any], lang: str):
+        """Vosita natijasi -> ai_lists.ListResult (10 tadan ortiq bo'lsa foydalanuvchiga sahifalab ko'rsatiladi)."""
+        from app.services import ai_lists
+        t = get_texts(lang)
+        cur = t["es_cur"]
+        title = t.get(f"ai_list_{tool}", tool)
+        if tool in ("low_stock_products", "products_in_category", "search_products", "all_stock"):
+            items = result.get("items") or result.get("matches") or []
+            return ai_lists.from_rows(
+                title, [t["col_name"], t["col_stock"], t["col_norm"], t["ai_col_unit"]],
+                [[i.get("display_name") or i["name"], i["stock"], i["min_norm"], i.get("display_unit") or i["unit"]]
+                 for i in items],
+                lambda r: f"{'⚠️ ' if float(r[1] or 0) <= float(r[2] or 0) and float(r[2] or 0) > 0 else ''}"
+                          f"<b>{html.escape(str(r[0]))}</b> — {_n(r[1])} {html.escape(str(r[3]))} "
+                          f"(min {_n(r[2])})", "qoldiqlar")
+        if tool == "unpriced_inflows":
+            return ai_lists.from_rows(
+                title, [t["ai_col_date"], t["col_name"], t["ai_col_qty"], t["ai_col_supplier"]],
+                [[i["date"], i.get("display_name") or i["name"], f"{_n(i['qty'])} {i['unit']}", i["supplier"]]
+                 for i in result.get("items", [])],
+                lambda r: f"{html.escape(str(r[0]))} · <b>{html.escape(str(r[1]))}</b> — {html.escape(str(r[2]))} · "
+                          f"🏪 {html.escape(str(r[3]))}", "narxsiz")
+        if tool == "debts_summary":
+            return ai_lists.from_rows(
+                title, [t["ai_col_store"], t["ai_col_bought"], t["ai_col_paid"], t["ai_col_debt"], t["ai_col_date"]],
+                [[s["store"], s["purchased"], s["paid"], s["debt"], s["last"]] for s in result.get("stores", [])],
+                lambda r: f"🏪 <b>{html.escape(str(r[0]))}</b> — {t['ai_col_debt']}: <b>{_n(r[3])}</b> {cur} "
+                          f"({t['ai_col_bought']} {_n(r[1])}, {t['ai_col_paid']} {_n(r[2])})", "qarzlar")
+        if tool == "other_expenses":
+            return ai_lists.from_rows(
+                title, [t["ai_col_date"], t["ai_col_cat"], t["ai_col_desc"], t["ai_col_sum"]],
+                [[r["date"], r["category"], r["description"], r["sum"]] for r in result.get("rows", [])],
+                lambda r: f"{html.escape(str(r[0]))} · {html.escape(str(r[2]))} — <b>{_n(r[3])}</b> {cur}",
+                "boshqa_xarajatlar")
+        if tool == "shop_expenses":
+            per = result.get("per_day_sum") or {}
+            return ai_lists.from_rows(title, [t["ai_col_date"], t["ai_col_sum"]], [[d, v] for d, v in per.items()],
+                                      lambda r: f"{html.escape(str(r[0]))} — <b>{_n(r[1])}</b> {cur}", "dokon")
+        if tool == "attendance_summary":
+            return ai_lists.from_rows(
+                title, [t["ai_col_worker"], "✅", "❌", "🟡"],
+                [[w["name"], w["came"], w["absent"], w["excused"]] for w in result.get("workers", [])],
+                lambda r: f"<b>{html.escape(str(r[0]))}</b> — ✅ {r[1]} · ❌ {r[2]} · 🟡 {r[3]}", "davomat")
+        if tool == "payroll_summary":
+            return ai_lists.from_rows(
+                title, [t["ai_col_worker"], t["ai_col_salary"], t["ai_col_deduct"], t["ai_col_payable"]],
+                [[w["name"], w["salary"], w["deduction"], w["payable"]] for w in result.get("workers", [])],
+                lambda r: f"<b>{html.escape(str(r[0]))}</b> — {_n(r[3])} {cur} "
+                          f"({t['ai_col_salary']} {_n(r[1])}, −{_n(r[2])})", "maosh")
+        if tool == "new_products_log":
+            return ai_lists.from_rows(
+                title, [t["ai_col_date"], t["col_name"], t["ai_col_cat"], t["ai_col_unit"]],
+                [[i["date"], localize_product_name(i["name"], lang), i["category"], i["unit"]]
+                 for i in result.get("items", [])],
+                lambda r: f"{html.escape(str(r[0]))} · <b>{html.escape(str(r[1]))}</b> · {html.escape(str(r[2]))}",
+                "yangi_mahsulotlar")
+        if tool == "top_products":
+            return ai_lists.from_rows(
+                title, ["#", t["ai_col_class"], t["col_name"], t["ai_col_out"], t["ai_col_ops"]],
+                [[i["rank"], i["class"], i["display_name"], i["out_qty"], i["out_count"] + i["in_count"]]
+                 for i in result.get("items", [])],
+                lambda r: f"<b>{html.escape(str(r[1]))}</b> · {html.escape(str(r[2]))} — 📤 {_n(r[3])} "
+                          f"({r[4]})", "top_mahsulotlar")
+        if tool == "find_entries":
+            return ai_lists.from_rows(
+                title, ["row", t["ai_col_date"], t["col_name"], t["ai_col_qty"], t["ai_col_supplier"]],
+                [[e.get("row"), e.get("date"), e.get("display_name") or e.get("name") or e.get("description"),
+                  e.get("qty", e.get("amount")), e.get("party", e.get("category", ""))]
+                 for e in result.get("entries", [])],
+                lambda r: f"#{r[0]} · {html.escape(str(r[1]))} · <b>{html.escape(str(r[2]))}</b> — {_n(r[3])} · "
+                          f"{html.escape(str(r[4]))}", "yozuvlar")
+        return None
+
+    _LIST_KEYS = ("items", "matches", "stores", "rows", "workers", "entries")
+    _ANALYTIC = {"top_products", "stock_value", "low_stock_products", "products_in_category", "warehouse_movements", "shop_expenses",
+                 "other_expenses", "attendance_summary", "payroll_summary", "debts_summary", "unpriced_inflows",
+                 "new_products_log"}
+
+    def _paginate(self, tool: str, result: Any, ctx: Ctx) -> Any:
+        """10 tadan ortiq qator: to'liq ro'yxat foydalanuvchiga sahifalab, modelga — faqat birinchi 10 ta."""
+        if not isinstance(result, dict):
+            return result
+        if tool in self._ANALYTIC:
+            ctx.analytic = True
+        key = next((k for k in self._LIST_KEYS if isinstance(result.get(k), list)), None)
+        if key is None:
+            return result
+        if tool == "shop_expenses":
+            key = None
+        items = result.get(key) if key else None
+        long_shop = tool == "shop_expenses" and len(result.get("per_day_sum") or {}) > 10
+        if not long_shop and (items is None or len(items) <= 10):
+            if items is not None and len(items) > 5:
+                lst = self._list_for(tool, result, ctx.lang)       # 📄 Batafsil / PDF / CSV uchun
+                if lst is not None:
+                    ctx.list = lst
+            return result
+        lst = self._list_for(tool, result, ctx.lang)
+        if lst is None:
+            return result
+        ctx.list, ctx.list_paged = lst, True
+        trimmed = dict(result)
+        if key:
+            trimmed[key] = items[:10]
+            trimmed["total_items"] = len(items)
+        else:
+            trimmed["per_day_sum"] = dict(list((result.get("per_day_sum") or {}).items())[:10])
+        trimmed["note"] = ("FULL LIST is shown to the user below as a paginated message with PDF/CSV buttons. "
+                           "Do NOT enumerate the items; give only a 1-3 line summary (count, totals, top 3).")
+        return trimmed
+
+    async def _all_stock(self, ctx: Ctx) -> Dict[str, Any]:
+        catalog = await self._wh.catalog(force=True)
+        return {"items": [self._product_row(p, ctx.lang) for p in sorted(catalog, key=lambda p: p.name.casefold())]}
+
+    async def _t_export(self, ctx: Ctx, report: str = "", file_format: str = "pdf", start_date: str = "",
+                        end_date: str = "") -> Any:
+        from app.services import ai_lists
+        t = get_texts(ctx.lang)
+        rep = (report or "").strip().lower()
+        fmt = "csv" if "csv" in (file_format or "").lower() else "pdf"
+        args = {"start_date": start_date, "end_date": end_date}
+        src = {
+            "deficit": ("low_stock_products", lambda: self._t_low(ctx)),
+            "all_stock": ("all_stock", lambda: self._all_stock(ctx)),
+            "unpriced": ("unpriced_inflows", lambda: self._t_unpriced(ctx)),
+            "debts": ("debts_summary", lambda: self._t_debts(ctx)),
+            "other_expenses": ("other_expenses", lambda: self._t_other(ctx, **args)),
+            "shop_expenses": ("shop_expenses", lambda: self._t_shop(ctx, **args)),
+            "attendance": ("attendance_summary", lambda: self._t_att(ctx, **args)),
+            "payroll": ("payroll_summary", lambda: self._t_payroll(ctx)),
+            "new_products": ("new_products_log", lambda: self._t_new(ctx, **args)),
+            "top_products": ("top_products", lambda: self._t_top(ctx)),
+        }
+        perm = {"top_products": Permission.VIEW_TOP_PRODUCTS, "other_expenses": Permission.VIEW_EXPENSES, "shop_expenses": Permission.VIEW_EXPENSES,
+                "attendance": Permission.VIEW_ATTENDANCE, "payroll": Permission.VIEW_ATTENDANCE,
+                "debts": Permission.VIEW_DEBTS}
+        if rep in ("last", "last_list", "current"):
+            lst = ai_lists.get(ctx.user_id)
+            if lst is None:
+                return {"error": "no list to export yet"}
+        elif rep in src:
+            if rep in perm and not has_permission(ctx.role, perm[rep]):
+                return {"error": "not allowed for this role"}
+            tool, fn = src[rep]
+            lst = self._list_for(tool, await fn(), ctx.lang)
+            if lst is None:
+                return {"error": "nothing to export"}
+        else:
+            return {"error": "report must be one of: " + ", ".join(list(src) + ["last_list"])}
+        stamp = self.today().strftime("%Y-%m-%d")
+        data = ai_lists.to_csv(lst) if fmt == "csv" else ai_lists.to_pdf(lst, self._tz)
+        ctx.files.append((data, f"{lst.filename}_{stamp}.{fmt}"))
+        return {"status": "file_attached", "format": fmt, "rows": len(lst.rows),
+                "note": t["ai_file_note"]}
+
+    # ---- 📝 yo'qlama ----
+    @staticmethod
+    def _split_names(text: str) -> List[str]:
+        return [x.strip() for x in re.split(r"[,;\n]| va | и ", str(text or "")) if x.strip()]
+
+    @staticmethod
+    def _match_worker(name: str, names: Sequence[str]) -> Optional[int]:
+        q = normalize(name).replace(" ", "")
+        if not q:
+            return None
+        exact = [i for i, n in enumerate(names) if normalize(n).replace(" ", "") == q]
+        if len(exact) == 1:
+            return exact[0]
+        first = normalize(name).split(" ")[0]
+        part = [i for i, n in enumerate(names) if q in normalize(n).replace(" ", "")
+                or (first and normalize(n).split(" ")[0] == first)]
+        if len(part) == 1:
+            return part[0]
+        if part:
+            return None                               # bir nechta o'xshash — AI aniqlashtirib so'raydi
+        hits = search_products(name, list(names), limit=1)
+        return names.index(hits[0]) if hits else None
+
+    async def _w_attendance(self, ctx: Ctx, date: str = "", everyone_present: str = "", present: str = "",
+                            absent: str = "", excused: str = "", send_to_boss: str = "") -> Any:
+        from app.services.attendance_grid import EXCUSED, MINUS, PLUS, is_markable_day, is_saturday
+        t = get_texts(ctx.lang)
+        today = self.today()
+        day = _parse_day(date, today)
+        if day > today:
+            return {"error": "future date"}
+        if not is_markable_day(day):
+            return {"error": "Sunday is a day off — attendance is not marked"}
+        data = await self._att.load_day(day) if day == today else await self._att.peek_day(day)
+        if data is None:
+            return {"error": "attendance block for this month not found"}
+        names, marks = list(data[0]), list(data[1])
+        if not names:
+            return {"error": "no workers in the attendance sheet"}
+        sat = is_saturday(day)
+        new = list(marks)
+        if str(everyone_present).strip().lower() in ("yes", "true", "1", "ha", "да", "hamma", "all"):
+            new = [PLUS] * len(names)
+        unknown: List[str] = []
+        for raw, mark in ((present, PLUS), (absent, None if sat else MINUS), (excused, None if sat else EXCUSED)):
+            for nm in self._split_names(raw):
+                i = self._match_worker(nm, names)
+                if i is None:
+                    unknown.append(nm)
+                else:
+                    new[i] = mark
+        if unknown:
+            return {"error": "unknown worker names", "unknown": unknown, "workers": names}
+        if new == marks and not str(send_to_boss).strip().lower() in ("yes", "true", "1", "ha", "да"):
+            return {"error": "nothing changes", "current": [{"name": n, "mark": m} for n, m in zip(names, marks)]}
+        icon = {PLUS: "🟢", MINUS: "🔴", EXCUSED: "🟡", None: "⚪"}
+        lines = [f"{icon.get(m, '⚪')} {html.escape(n)}" for n, m in zip(names, new)]
+        send = str(send_to_boss).strip().lower() in ("yes", "true", "1", "ha", "да")
+        sent = bool(self._att_store is not None and await self._att_store.is_sent(day))
+        card = t["ai_d_attendance"].format(date=day.strftime("%d.%m.%Y"), lines="\n".join(lines),
+                                           came=new.count(PLUS), absent=new.count(MINUS), excused=new.count(EXCUSED),
+                                           empty=new.count(None))
+        if sent:
+            card += "\n" + t["ai_att_already_sent"]
+        elif send:
+            card += "\n" + t["ai_att_will_send"]
+        return self._draft(ctx, "attendance", {"iso": day.isoformat(), "names": names, "marks": new,
+                                               "send": send and not sent}, card)
+
+    # ---- 💳 do'kon qarzlari ----
+    async def _t_debts(self, ctx: Ctx, store: str = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        balances = await self._debts.balances(include_closed=bool(store))
+        if store:
+            q = normalize(store).replace(" ", "")
+            balances = [b for b in balances if q in normalize(b.store).replace(" ", "")] or balances
+        total = sum(b.debt for b in balances if b.debt > 0)
+        return {"total_debt_sum": _r(total), "stores_with_debt": len([b for b in balances if b.debt > 0]),
+                "stores": [{"store": b.store, "purchased": _r(b.purchased), "paid": _r(b.paid), "debt": _r(b.debt),
+                            "last": b.last_day} for b in balances]}
+
+    async def _w_debt_purchase(self, ctx: Ctx, store: str = "", amount: Any = None, description: str = "",
+                               date: str = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        t = get_texts(ctx.lang)
+        value = _money(amount)
+        if not value or value <= 0:
+            return {"error": "amount not understood (e.g. 3 200 000)"}
+        store = _clean(store, 60)
+        if not store:
+            return {"error": "store name required"}
+        day = _parse_day(date, self.today())
+        canon = await self._debts.canonical_store(store)
+        cur = await self._debts.balance(canon)
+        desc = _clean(description, 200) or t["ai_debt_default_desc"]
+        card = t["ai_d_debt_purchase"].format(store=html.escape(canon), desc=html.escape(desc), amount=_n(value),
+                                              date=day.strftime("%d.%m.%Y"), old=_n(cur.debt),
+                                              new=_n(cur.debt + value))
+        return self._draft(ctx, "debt_purchase", {"store": canon, "amount": value, "description": desc,
+                                                  "iso": day.isoformat()}, card)
+
+    async def _w_debt_payment(self, ctx: Ctx, store: str = "", amount: Any = None, date: str = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        t = get_texts(ctx.lang)
+        canon = await self._debts.canonical_store(_clean(store, 60))
+        cur = await self._debts.balance(canon)
+        if cur.debt <= 0:
+            return {"error": "this store has no debt", "store": canon}
+        raw = str(amount or "").strip().lower()
+        full = not raw or raw in ("full", "all", "hammasi", "to'liq", "toliq", "yopildi", "0", "полностью", "весь")
+        value = cur.debt if full else _money(amount)
+        if not value or value <= 0:
+            return {"error": "amount not understood"}
+        if value > cur.debt + 0.01:
+            return {"error": "payment is larger than the debt", "debt": _r(cur.debt)}
+        day = _parse_day(date, self.today())
+        card = t["ai_d_debt_pay"].format(store=html.escape(canon), amount=_n(value), old=_n(cur.debt),
+                                         new=_n(cur.debt - value), date=day.strftime("%d.%m.%Y"))
+        return self._draft(ctx, "debt_pay", {"store": canon, "amount": value, "iso": day.isoformat()}, card)
+
+    async def _w_debt_settle_all(self, ctx: Ctx) -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        t = get_texts(ctx.lang)
+        open_ = await self._debts.balances()
+        if not open_:
+            return {"error": "no open debts"}
+        lines = [f"🏪 {html.escape(b.store)}: {_n(b.debt)} → 0" for b in open_]
+        card = t["ai_d_debt_all"].format(lines="\n".join(lines), total=_n(sum(b.debt for b in open_)))
+        return self._draft(ctx, "debt_settle_all", {"stores": [[b.store, b.debt] for b in open_],
+                                                    "iso": self.today().isoformat()}, card)
+
+    # ---- 🏆 top mahsulotlar ----
+    async def _t_top(self, ctx: Ctx, days: Any = None) -> Any:
+        from app.services.top_products import build_report
+        if self._flows is None:
+            return {"error": "not configured"}
+        d = int(_num(days) or 0) or None
+        tables = await self._flows.tables()
+        rep = build_report(tables.get("inflow"), tables.get("outflow"), self.today(), d)
+        return {"period_days": d or "all", "items": [
+            {"rank": s.rank, "class": s.cls, "name": s.name, "display_name": localize_product_name(s.name, ctx.lang),
+             "out_qty": _r(s.out_qty), "out_count": s.out_cnt, "in_count": s.in_cnt, "no_inflow": s.no_inflow,
+             "overstock": s.overstock} for s in rep.items[:100]]}
+
+    # ---- 🏷 yangi kategoriya ----
+    async def _w_category(self, ctx: Ctx, name: str = "") -> Any:
+        t = get_texts(ctx.lang)
+        name = _clean(name, 60)
+        if len(name) < 2:
+            return {"error": "category name required"}
+        cats = await self._wh.all_categories()
+        dup = next((c for c in cats if c.casefold() == name.casefold()
+                    or cat_label(c, ctx.lang).split(" ", 1)[-1].casefold() == name.casefold()), None)
+        if dup:
+            return {"error": "already_exists", "category": dup}
+        return self._draft(ctx, "category_add", {"name": name}, t["ai_d_category"].format(name=html.escape(name, quote=False)))
+
     async def run_tool(self, name: str, args: Dict[str, Any], ctx: Ctx, trusted: bool = False) -> Any:
         """trusted=True — faqat 🗂 menyu (router o'zi MANAGE_WAREHOUSE ni tekshiradi): Gemini chaqirilmaydi,
         faqat qoralama yasaladi; bajarish baribir ai_confirm dagi ruxsat tekshiruvidan o'tadi."""
@@ -948,6 +1356,7 @@ class AIAgent:
         except Exception as e:
             logger.exception("AI vositasi xatosi: %s", name)
             return {"error": type(e).__name__}
+        result = self._paginate(name, result, ctx)
         text = json.dumps(result, ensure_ascii=False, default=str)
         return result if len(text) < 12000 else {"truncated": text[:12000]}
 
@@ -958,13 +1367,21 @@ class AIAgent:
         refusal = t["ai_offtopic"]
         language = {"ru": "Russian", "cyrl": "Uzbek in CYRILLIC script (Ўзбек кирилл ёзуви)"}.get(
             lang, "Uzbek in LATIN script (o'zbek lotin)")
-        caps = _plain(t.get("caps_admin", ""))
-        rights = ("The user is the Admin. They MAY create, edit and delete records (today or past dates), but ONLY "
-                  "via draft_* tools; nothing is saved until they press ✅ Tasdiqlash on each card. Never claim "
-                  "something is saved. To edit or delete: call find_entries first, then use the exact `row`. If "
-                  "several rows match, list them briefly (date, qty, party) and ask which one. For compound commands "
-                  "call several tools in a row (one draft per item). If a tool returns an error (missing supplier / "
-                  "recipient / reason, ambiguous product, not enough stock), ask ONE short question.")
+        caps = _plain(t.get(f"caps_{role.value}" if role else "caps_admin", "") or t.get("caps_admin", ""))
+        common = ("Nothing is saved until the user presses ✅ Tasdiqlash on each card created by a draft_* / create_* "
+                  "tool; never claim something is saved. If a tool returns an error (missing data, ambiguous name, "
+                  "not enough stock), ask ONE short question. For PDF/CSV requests call export_file. For "
+                  "'dashboard / grafik / Jonli Dashboard' call open_live_dashboard.")
+        if role == Role.BOSS:
+            rights = ("ROLE = BOSS: read-only analytics (stock, valuations, deficits, unpriced items, new products, "
+                      "store and other expenses, attendance, payroll, store debts) plus store-debt payments "
+                      "(draft_store_payment, draft_settle_all_debts). If asked to record inflow, outflow, expenses, "
+                      "attendance or catalog changes, politely say that the Admin or the Storekeeper does it. " + common)
+        else:
+            rights = ("ROLE = ADMIN: may create, edit and delete records (today or past dates), attendance, catalog, "
+                      "categories, store credit purchases and debt payments. To edit or delete: call find_entries "
+                      "first, then use the exact `row`; if several rows match, ask which one. For compound commands "
+                      "call several tools in a row (one draft per item). " + common)
         return (
             "You are the voice & text assistant of the «Ziyo Zamir MCHJ» furniture factory Telegram bot. "
             f"Today: {today.isoformat()} ({today.strftime('%A')}), timezone Asia/Tashkent. "
@@ -972,7 +1389,8 @@ class AIAgent:
             "language, reply in that language.\n"
             "DOMAIN LOCK: answer ONLY about this factory's work: warehouse stock, inflows/outflows (Приход/Расход), "
             "product catalog and prices, store expenses (Do'kon xarajati), other operational expenses (Прочие "
-            "расходы), staff attendance and payroll, changing the bot language, and how to use this bot. For ANYTHING "
+            "расходы), supplier store debts, staff attendance and payroll, reports / PDF / CSV, the Live Dashboard, "
+            "changing the bot language, and how to use this bot. For ANYTHING "
             "else (general chat, weather, news, jokes, coding, recipes, personal advice, politics, translations, math "
             f"homework, etc.) do not answer it and reply with exactly this one sentence and nothing more: {refusal}\n"
             "HELP: if the user asks what they can do, asks for help ('yordam', 'nima qila olaman', 'qanday "
@@ -983,7 +1401,8 @@ class AIAgent:
             "verbatim.\n"
             "Get every number ONLY from the tools; never invent data; if not found, say so. Money in so'm with "
             "space thousands (1 250 000). Resolve 'today', 'yesterday', 'this week', 'last month' from today. Be brief: "
-            "at most 6 short lines or bullets, plain text, **bold** allowed.\n" + rights)
+            "at most 8 short lines, plain text, **bold** allowed. NEVER list more than 10 items in text — long lists "
+            "are shown to the user automatically with page buttons.\n" + rights)
 
     def _declarations(self, role: Optional[Role]):
         from google.genai import types
@@ -1101,4 +1520,5 @@ class AIAgent:
         note = (text or "").strip() or ("[voice]" if audio else "[photo]")
         history.append(types.Content(role="user", parts=[types.Part(text=note[:500])]))
         history.append(types.Content(role="model", parts=[types.Part(text=answer[:800])]))
-        return AgentReply(to_telegram_html(answer), ctx.drafts, ctx.new_lang)
+        return AgentReply(to_telegram_html(answer), ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
+                          ctx.dashboard, ctx.analytic)
