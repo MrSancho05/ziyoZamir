@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from app.models import DeficitItem
 from app.services.categories import label as cat_label
+from app.services.i18n_names import localize_product_name
 from app.services.reports.pdf import FONT, FONT_BOLD, _pdf_safe
 
 
@@ -35,7 +36,8 @@ def build_rows(items: Sequence[DeficitItem], catalog: Iterable, lang: str) -> Li
     for it in items:
         p = by_name.get(it.name.strip().casefold())
         category = cat_label(p.category, lang) if p is not None and p.category else "—"
-        rows.append(ReportRow(name=it.name, category=_pdf_safe(category) or category, unit=getattr(p, "unit", "") or "—",
+        # to'liq nom foydalanuvchi yozuvida (uz lotin / ўзбек кирилл / рус) — kesilmaydi
+        rows.append(ReportRow(name=localize_product_name(it.name, lang), category=_pdf_safe(category) or category, unit=getattr(p, "unit", "") or "—",
                               stock=it.stock, min_stock=it.norm))
     # eng ko'p yetishmaydigani birinchi
     rows.sort(key=lambda r: (-r.short, r.name.casefold()))

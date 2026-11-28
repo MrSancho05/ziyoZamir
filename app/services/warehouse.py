@@ -19,6 +19,7 @@ Ustunlar hech qachon o'rtaga qo'shilmaydi: yetishmagan ustun jadval OXIRIGA qo's
 from __future__ import annotations
 
 import json
+import asyncio
 import logging
 import re
 import time
@@ -49,6 +50,10 @@ UNIT_KIND, MASTER, PRODUCT, RESPONSIBLE = "unit", "master", "product", "responsi
 DIR_HEADERS = ("Ед. изм.", "Мастера", "Наименование товара", "Ответственные")
 DIR_NEEDLES = {UNIT_KIND: ("Ед. изм.", "ед. изм", "ед.изм"), MASTER: ("Мастера", "мастер"),
                PRODUCT: ("Наименование товара", "наименование"), RESPONSIBLE: ("Ответственные", "ответствен")}
+# Справочник: mahsulot nomining o'zbekcha ustunlari (Table4 o'ng tomonida). «Наименование товара» (rus, kanonik)
+# o'zgarmaydi — Приход / Расход / Остатки и Расходы dagi SUMIFS formulalari buzilmaydi.
+DIR_UZ_HEADER = "Наименование (UZ Lotin)"
+DIR_CYRL_HEADER = "Наименование (UZ Кирилл)"
 DEFAULT_UNITS = ("шт", "кг", "м", "литр", "компл", "пачка", "рулон", "лист", "кв. м", "баллон", "банка", "мешок",
                  "ведро", "пара", "каробка")
 RESET_FLAG = ".spravochnik_cleaned_v1"
@@ -351,6 +356,9 @@ class WarehouseService:
         if force or not self._catalog or time.monotonic() - self._catalog_ts > CACHE_TTL:
             self._catalog = await self._sheets.run(self._read_catalog)
             self._catalog_ts = time.monotonic()
+            tracker = getattr(self, "deficit_tracker", None)
+            if tracker is not None:
+                tracker.observe(self._catalog)          # ⚠️ tanqisga YANGI kirganlar -> sklad nazoratchisiga PDF
         return self._catalog
 
     async def product(self, name: str, force: bool = False) -> Optional[Product]:
@@ -445,7 +453,109 @@ class WarehouseService:
                     out[kind].append(v)
         # 📤 Chiqim oluvchilari: Мастера (+ Ответственные). Do'konlar Справочник da saqlanmaydi — Приход tarixidan
         out[RECIPIENT] = merge_categories(out[MASTER], out[RESPONSIBLE])
+        # 🌐 uz / кирилл nomlar — har bir foydalanuvchiga o'z yozuvida ko'rsatiladi
+        pcol = self._dir_kind_col(values[h], PRODUCT)
+        uzc, cyc = _find_col(values[h], DIR_UZ_HEADER), _find_col(values[h], DIR_CYRL_HEADER)
+        if pcol is not None and (uzc is not None or cyc is not None):
+            from app.services.i18n_names import set_name_overrides
+            mapping: Dict[str, Dict[str, str]] = {}
+            for row in values[h + 1:]:
+                name = str(_cell(row, pcol)).strip()
+                if not name:
+                    continue
+                uz, cy = str(_cell(row, uzc)).strip(), str(_cell(row, cyc)).strip()
+                if uz or cy:
+                    mapping[name] = {k: v for k, v in (("uz", uz), ("cyrl", cy)) if v}
+            set_name_overrides(mapping)
         return out
+
+    # ---------- 🌐 Справочник: Наименование (UZ Lotin) / (UZ Кирилл) ----------
+    def _dir_lang_cols_sync(self, ws, values: List[List[Any]]) -> Tuple[int, int, int, int]:
+        """(sarlavha qatori, mahsulot ustuni, uz ustuni, кирилл ustuni). Ustunlar yo'q bo'lsa jadval o'ng tomoniga
+        qo'shiladi va Table4 kengaytiriladi."""
+        h = self._dir_header_index(values)
+        header = list(values[h]) if values else list(DIR_HEADERS)
+        pcol = self._dir_kind_col(header, PRODUCT)
+        if pcol is None:
+            raise NotFoundError("Наименование товара")
+        uzc, cyc = _find_col(header, DIR_UZ_HEADER), _find_col(header, DIR_CYRL_HEADER)
+        if uzc is None or cyc is None:
+            width = len(header)
+            while width > 0 and not str(header[width - 1]).strip():
+                width -= 1
+            add = []
+            if uzc is None:
+                uzc = width + len(add)
+                add.append(DIR_UZ_HEADER)
+            if cyc is None:
+                cyc = width + len(add)
+                add.append(DIR_CYRL_HEADER)
+            if ws.col_count < width + len(add):
+                ws.add_cols(width + len(add) - ws.col_count)
+            ws.update([add], rowcol_to_a1(h + 1, width + 1), value_input_option=ValueInputOption.raw)
+            self._expand_table(ws, h, max(len(values), h + 1), width=width + len(add))
+        return h, pcol, uzc, cyc
+
+    def _dir_lang_sync(self) -> int:
+        """Bir martalik / idempotent: ustunlar yaratiladi, BO'SH kataklar avtomatik nom bilan to'ldiriladi
+        (qo'lda tahrirlangan nomlarga tegilmaydi). Natija: to'ldirilgan kataklar soni."""
+        from app.services.i18n_names import auto_names
+        try:
+            ws = self._ws(self.directory_tab)
+        except WorksheetNotFound:
+            return 0
+        values = ws.get_all_values()
+        if not values:
+            return 0
+        h, pcol, uzc, cyc = self._dir_lang_cols_sync(ws, values)
+        data = []
+        last = h + 1
+        for ri, row in enumerate(values[h + 1:], start=h + 1):
+            name = str(_cell(row, pcol)).strip()
+            if not name:
+                continue
+            last = ri + 1
+            uz, cy = auto_names(name)
+            if not str(_cell(row, uzc)).strip():
+                data.append({"range": rowcol_to_a1(ri + 1, uzc + 1), "values": [[uz]]})
+            if not str(_cell(row, cyc)).strip():
+                data.append({"range": rowcol_to_a1(ri + 1, cyc + 1), "values": [[cy]]})
+        if data:
+            ws.batch_update(data, value_input_option=ValueInputOption.raw)
+            self._expand_table(ws, h, last)
+        return len(data)
+
+    def _dir_set_names_sync(self, name: str, uz: Optional[str] = None, cyrl: Optional[str] = None,
+                            auto: bool = True) -> bool:
+        """Справочник dagi shu mahsulot qatoriga uz / кирилл nom yoziladi. auto=True — berilmagani avtomatik."""
+        from app.services.i18n_names import auto_names
+        ws = self._ws(self.directory_tab)
+        values = ws.get_all_values()
+        h, pcol, uzc, cyc = self._dir_lang_cols_sync(ws, values)
+        row_i = next((ri for ri, row in enumerate(values) if ri > h and _key(_cell(row, pcol)) == _key(name)), None)
+        if row_i is None:
+            return False
+        a_uz, a_cy = auto_names(name) if auto else (None, None)
+        data = []
+        for col, val in ((uzc, uz if uz is not None else a_uz), (cyc, cyrl if cyrl is not None else a_cy)):
+            if val is not None:
+                data.append({"range": rowcol_to_a1(row_i + 1, col + 1), "values": [[val]]})
+        if data:
+            ws.batch_update(data, value_input_option=ValueInputOption.raw)
+        return bool(data)
+
+    async def set_localized_name(self, name: str, lang: str, value: str) -> None:
+        """✏️ Bitta tildagi nomni alohida o'zgartirish. ru — kanonik nom (barcha varaqlarda, rename_product);
+        uz / cyrl — faqat Справочник dagi o'z ustuni."""
+        if lang == "ru":
+            await self.rename_product(name, value)
+            return
+        ok = await self._sheets.run(self._dir_set_names_sync, name,
+                                    value if lang == "uz" else None, value if lang == "cyrl" else None, False)
+        if not ok:
+            raise NotFoundError(name)
+        self._directory_ts = 0.0
+        await self.directory(PRODUCT)                       # nomlar xaritasi darhol yangilanadi
 
     async def directory(self, kind: str) -> List[str]:
         if time.monotonic() - self._directory_ts > CACHE_TTL:
@@ -509,12 +619,17 @@ class WarehouseService:
         if col is None:
             return 0
         rows = [i for i, row in enumerate(values) if i > h and _key(_cell(row, col)) == _key(value)]
+        cols = [col]
+        if kind == PRODUCT:                         # 🌐 uz / кирилл nom ham shu qator bilan birga suriladi
+            cols += [c for c in (_find_col(values[h], DIR_UZ_HEADER), _find_col(values[h], DIR_CYRL_HEADER))
+                     if c is not None]
         requests = [{"deleteRange": {"range": {"sheetId": ws.id, "startRowIndex": r, "endRowIndex": r + 1,
-                                               "startColumnIndex": col, "endColumnIndex": col + 1},
-                                     "shiftDimension": "ROWS"}} for r in sorted(rows, reverse=True)]
+                                               "startColumnIndex": c, "endColumnIndex": c + 1},
+                                     "shiftDimension": "ROWS"}} for r in sorted(rows, reverse=True) for c in cols]
+        n_rows = len(rows)
         if requests:
             self._sheets.spreadsheet.batch_update({"requests": requests})
-        return len(requests)
+        return n_rows
 
     async def add_directory_value(self, kind: str, value: str) -> bool:
         ok = await self._sheets.run(self._dir_append_sync, kind, value)
@@ -1237,6 +1352,12 @@ class WarehouseService:
         except Exception:
             logger.warning("Manfiy qoldiq himoyasini qo'yib bo'lmadi", exc_info=True)
         try:
+            filled = await self._sheets.run(self._dir_lang_sync)          # 🌐 Справочник uz / кирилл ustunlari
+            if filled:
+                logger.info("Справочник: %s ta uz / кирилл nom to'ldirildi", filled)
+        except Exception:
+            logger.warning("Справочник uz / кирилл ustunlarini yaratib bo'lmadi", exc_info=True)
+        try:
             moved = await self._sheets.run(self._kromka_migrate_sync)
             if moved:
                 done.append(f"{self.inventory_tab}: {moved} ta kromka -> {KROMKA_CATEGORY}")
@@ -1280,6 +1401,7 @@ class WarehouseService:
         row = self._add_products_rows(header, [(name, category, unit, pack, min_stock)])[0]
         try:
             self._dir_append_sync(PRODUCT, name)   # Справочник «Наименование товара» ga ham (Table4 ichida)
+            self._dir_set_names_sync(name)         # + «Наименование (UZ Lotin)» / «(UZ Кирилл)» avtomatik
         except Exception:
             logger.warning("Yangi mahsulotni Справочник ga yozib bo'lmadi", exc_info=True)
         return row
@@ -1349,9 +1471,19 @@ class WarehouseService:
                 logger.warning("Birlikni Справочник ga yozib bo'lmadi", exc_info=True)
         self.invalidate()
 
-    async def add_product(self, name: str, category: str, unit: str, pack: float, min_stock: float) -> int:
+    async def add_product(self, name: str, category: str, unit: str, pack: float, min_stock: float,
+                          by: str = "") -> int:
         row = await self._sheets.run(self._add_product_sync, name, category, unit, pack, min_stock)
         self.invalidate()
+        listener = getattr(self, "on_new_product", None)
+        if listener is not None:                        # 🆕 sklad nazoratchisiga yangi_mahsulotlar.pdf
+            try:
+                catalog = await self.catalog(force=True)
+                product = next((p for p in catalog if _key(p.name) == _key(name)), None)
+                if product is not None:
+                    asyncio.get_running_loop().create_task(listener(product, catalog, by))
+            except Exception:
+                logger.warning("Yangi mahsulot xabarini tayyorlab bo'lmadi", exc_info=True)
         return row
 
     def _rename_sync(self, old: str, new: str) -> Dict[str, int]:
@@ -1390,6 +1522,10 @@ class WarehouseService:
 
     async def rename_product(self, old: str, new: str) -> Dict[str, int]:
         res = await self._sheets.run(self._rename_sync, old, new)
+        try:
+            await self._sheets.run(self._dir_set_names_sync, new)     # 🌐 yangi nomning uz / кирилл ko'rinishi
+        except Exception:
+            logger.warning("Справочник uz / кирилл nomini yangilab bo'lmadi", exc_info=True)
         self.invalidate()
         return res
 
@@ -1454,6 +1590,10 @@ class WarehouseService:
         except WorksheetNotFound:
             return []
         return self._parse_entries(kind, values)[2] if values else []
+
+    async def all_entries(self, kind: str) -> List[FlowEntry]:
+        """📊 Dashboard: Приход / Расход ning barcha qatorlari (usta bo'yicha sarf uchun)."""
+        return await self._sheets.run(self._entries_sync, kind)
 
     async def flow_entries(self, kind: str, name: str = "", day: Optional[date] = None,
                            limit: int = 15) -> List[FlowEntry]:

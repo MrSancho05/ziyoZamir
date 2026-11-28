@@ -12,7 +12,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import date
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from gspread.exceptions import WorksheetNotFound
 from gspread.utils import ValueInputOption, rowcol_to_a1
@@ -193,6 +193,30 @@ class SupplierDebtService:
             if _key(b.store) == _key(store):
                 return b
         return StoreBalance(store, 0.0, 0.0, "")
+
+    async def history(self, limit_per_store: int = 40) -> Dict[str, List[Dict[str, Any]]]:
+        """📊 Dashboard drill-down: har bir do'konning yozuvlari (eng yangisi birinchi)."""
+        await self.ensure()
+        rows = await self._db.fetchall(
+            "SELECT day, store, description, purchase, paid, who FROM supplier_debts ORDER BY day DESC, id DESC")
+        out: Dict[str, List[Dict[str, Any]]] = {}
+        names: Dict[str, str] = {}
+        for r in rows:
+            k = _key(r["store"])
+            name = names.setdefault(k, r["store"])
+            lst = out.setdefault(name, [])
+            if len(lst) < limit_per_store:
+                lst.append({"date": r["day"], "desc": r["description"] or "", "purchase": float(r["purchase"] or 0),
+                            "paid": float(r["paid"] or 0), "who": r["who"] or ""})
+        return out
+
+    async def period_totals(self, start: date, end: date) -> Tuple[float, float]:
+        """(davrda qarzga olingan, davrda to'langan)."""
+        await self.ensure()
+        r = await self._db.fetchone(
+            "SELECT SUM(purchase) AS p, SUM(paid) AS d FROM supplier_debts WHERE day BETWEEN ? AND ?",
+            (start.isoformat(), end.isoformat()))
+        return (float(r["p"] or 0), float(r["d"] or 0)) if r else (0.0, 0.0)
 
     async def total_debt(self) -> Tuple[float, int]:
         open_ = await self.balances()

@@ -6,7 +6,9 @@
   Bitta qabul qiluvchidagi xato boshqalarga xalaqit bermaydi, yetib bormaganlariga keyinroq qayta uriniladi.
 """
 import logging
-from typing import Any, Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Callable, Iterator
 
 from aiogram import Bot
 
@@ -18,6 +20,24 @@ from app.storage.report_log import ReportLog
 from app.storage.users import UserRepository
 
 logger = logging.getLogger(__name__)
+
+
+# 🔕 «Bossga yuborilmasin»: shu kontekstda (bitta tasdiqlangan amal) Boss va Admin nusxasi yuborilmaydi.
+# asyncio.create_task kontekstni nusxalaydi — fon vazifalari ham jim qoladi.
+_BOSS_MUTED: ContextVar[bool] = ContextVar("boss_muted", default=False)
+
+
+def boss_muted() -> bool:
+    return _BOSS_MUTED.get()
+
+
+@contextmanager
+def mute_boss(on: bool = True) -> Iterator[None]:
+    token = _BOSS_MUTED.set(bool(on))
+    try:
+        yield
+    finally:
+        _BOSS_MUTED.reset(token)
 
 
 def _unique(users: list[User]) -> list[User]:
@@ -36,7 +56,10 @@ async def staff_recipients(repo: UserRepository) -> list[User]:
 
 
 async def boss_circle(repo: UserRepository) -> tuple[list[User], list[User]]:
-    """(bosslar, admin nusxa oluvchilar). Boss ro'yxatida allaqachon bor admin qayta qo'shilmaydi."""
+    """(bosslar, admin nusxa oluvchilar). Boss ro'yxatida allaqachon bor admin qayta qo'shilmaydi.
+    🔕 mute_boss() ichida — ([], [])."""
+    if boss_muted():
+        return [], []
     bosses = _unique(await repo.list_by_role(Role.BOSS))
     boss_ids = {b.id for b in bosses}
     mirrors = [a for a in _unique(await repo.list_by_role(Role.ADMIN)) if a.id not in boss_ids]

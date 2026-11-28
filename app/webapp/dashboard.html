@@ -152,6 +152,31 @@
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   .gate { text-align: center; padding: 40px 20px; margin-top: 40px; }
   .gate div { font-size: 46px; margin-bottom: 8px; }
+  /* --- 💰 biznes balansi, 💳 do'konlar qarzi --- */
+  .eq { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 4px; }
+  .eq div { padding: 10px 8px; border-radius: 14px; background: var(--faint); border: 1px solid var(--stroke); min-width: 0; }
+  .eq small { display: block; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .eq b { display: block; font-size: 15px; font-weight: 800; margin-top: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .eq .net b { color: var(--good); } .eq .neg b { color: var(--bad); }
+  .stores { display: grid; gap: 8px; margin: 8px 0 8px; }
+  .store { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 12px 13px; border-radius: 16px; cursor: pointer;
+    background: var(--faint); border: 1px solid var(--stroke); transition: transform .15s, border-color .25s; text-align: left; color: inherit; font: inherit; width: 100%; }
+  .store:active { transform: scale(.98); } .store.open-debt { border-color: rgba(251,113,133,.45); }
+  .store .nm { font-weight: 650; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .store .dv { font-weight: 800; font-size: 14px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .store .meta { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; }
+  .shade { position: fixed; inset: 0; z-index: 8; background: rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .3s; }
+  .shade.show { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 78vh; overflow-y: auto; margin: 0 auto; max-width: 760px;
+    border-radius: 24px 24px 0 0; padding: 10px 16px calc(20px + env(safe-area-inset-bottom)); transform: translateY(105%);
+    transition: transform .42s cubic-bezier(.2,.9,.25,1); background: var(--bg2); border: 1px solid var(--stroke); }
+  .sheet.show { transform: none; }
+  .sheet .grab { width: 42px; height: 5px; border-radius: 9px; background: var(--stroke); margin: 2px auto 12px; }
+  .sheet h3 { margin: 0 0 4px; font-size: 17px; } .sheet .sub2 { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
+  .tx { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 2px; border-top: 1px solid var(--faint); }
+  .tx .d { color: var(--muted); font-size: 11.5px; } .tx .s { font-size: 13.5px; overflow-wrap: anywhere; }
+  .tx .p { font-weight: 800; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tx .p.buy { color: var(--bad); } .tx .p.pay { color: var(--good); }
   @media (max-width: 360px) { .kpi .k-val { font-size: 19px; } .tabs button { font-size: 12px; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .rise { opacity: 1; transform: none; } }
 </style>
@@ -180,6 +205,22 @@
 
   <section class="kpis" id="kpis"></section>
 
+  <div class="card glass rise" style="animation-delay:.30s">
+    <h2><span id="t-cap">💰 Biznes balansi va pul oqimi</span><span class="hint" id="cap-hint"></span></h2>
+    <div class="eq" id="eq"></div>
+    <div class="legend"><span><i style="background:var(--accent)"></i><span id="t-lg-shop2">Do'kon</span></span>
+      <span><i style="background:var(--warn)"></i><span id="t-lg-other2">Boshqa</span></span>
+      <span><i style="background:var(--accent2)"></i><span id="t-lg-in2">Ombor xaridlari</span></span></div>
+    <div class="chart sm" id="c-flow"></div>
+  </div>
+
+  <div class="card glass rise" style="animation-delay:.33s">
+    <h2><span id="t-debts">💳 Do'konlar qarzi</span><span class="hint" id="debt-hint"></span></h2>
+    <div class="eq" id="debt-eq"></div>
+    <div class="chart sm" id="c-debt"></div>
+    <div class="stores" id="stores"></div>
+  </div>
+
   <div class="card glass rise" style="animation-delay:.35s">
     <h2><span id="t-trend">Xarajat va sarf dinamikasi</span><span class="hint" id="t-trend-hint"></span></h2>
     <div class="legend"><span><i style="background:var(--accent)"></i><span id="t-lg-shop">Do'kon</span></span>
@@ -207,6 +248,16 @@
     <div class="rows" id="top"></div>
   </div>
 
+  <div class="card glass rise" style="animation-delay:.58s">
+    <h2><span id="t-top5">🏅 Top-5 materiallar</span><span class="hint" id="top5-hint"></span></h2>
+    <div class="chart sm" id="c-top5"></div>
+  </div>
+
+  <div class="card glass rise" style="animation-delay:.60s">
+    <h2><span id="t-masters">👷 Ustalar bo'yicha sarf</span><span class="hint" id="masters-hint"></span></h2>
+    <div class="chart sm" id="c-masters"></div>
+  </div>
+
   <div class="card glass rise" style="animation-delay:.63s">
     <h2><span id="t-def">Tanqis tovarlar</span><span class="hint" id="def-count"></span></h2>
     <div class="deficit" id="deficit"></div>
@@ -215,14 +266,16 @@
   <footer id="foot">Ziyo Zamir MCHJ · Asia/Tashkent</footer>
 </div>
 <div class="toast glass" id="toast"></div>
+<div class="shade" id="shade"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheet-body"></div></div>
 
 <script>
 (() => {
   "use strict";
   const tg = window.Telegram && window.Telegram.WebApp;
   const qs = new URLSearchParams(location.search);
-  const LANG = (qs.get("lang") || (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || "uz")
-                 .startsWith("ru") ? "ru" : "uz";
+  const RAW_LANG = (qs.get("lang") || (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || "uz");
+  const LANG = RAW_LANG === "cyrl" ? "cyrl" : RAW_LANG.startsWith("ru") ? "ru" : "uz";
 
   const I18N = {
     uz: { title: "Jonli Dashboard", tabs: ["Kunlik", "Haftalik", "Oylik", "Mavsumiy", "Yillik"],
@@ -239,7 +292,11 @@
       updated: "Yangilandi", gateTitle: "Faqat Telegram orqali", gateText: "Dashboard'ni botdagi «📊 Jonli Dashboard» tugmasi orqali oching.", noAccess: "Ruxsat yo'q",
       forbidden: "Bu bo'lim faqat Boss va Admin uchun.", err: "Ma'lumotni olib bo'lmadi. Qayta urinib ko'ring.",
       partial: "Ba'zi ma'lumotlarni o'qib bo'lmadi", ms: "ms", sub: "Ziyo Zamir MCHJ · ijroiya paneli",
-      mln: "mln", mlrd: "mlrd", ming: "ming", days: "kun", items: "ta" },
+      mln: "mln", mlrd: "mlrd", ming: "ming", days: "kun", items: "ta",
+      cap: "💰 Biznes balansi va pul oqimi", net: "Sof kapital", outTotal: "Jami chiqim", lgOther: "Boshqa", lgIn: "Ombor xaridlari",
+      debts: "💳 Do'konlar qarzi", debtNow: "Joriy qarz", credit: "Davrda qarzga", paid: "Davrda to'landi",
+      bought: "olingan", payd: "to'langan", last: "oxirgi", history: "Operatsiyalar tarixi", noDebts: "Do'konlarga qarz yo'q",
+      top5: "🏅 Top-5 materiallar", byValue: "qiymat bo'yicha", masters: "👷 Ustalar bo'yicha sarf", ops: "amal", closed: "Yopilgan" },
     ru: { title: "Живой дашборд", tabs: ["День", "Неделя", "Месяц", "Сезон", "Год"],
       seasons: ["❄️ Зима", "🌸 Весна", "☀️ Лето", "🍂 Осень"], prev: "Назад", next: "Вперёд",
       shop: "Расход магазина", stock: "Стоимость склада", cons: "Расход материалов", att: "Посещаемость",
@@ -254,7 +311,11 @@
       updated: "Обновлено", gateTitle: "Только через Telegram", gateText: "Откройте дашборд кнопкой «📊 Jonli Dashboard» в боте.", noAccess: "Нет доступа",
       forbidden: "Раздел доступен только Боссу и Админу.", err: "Не удалось загрузить данные. Попробуйте ещё раз.",
       partial: "Часть данных не удалось прочитать", ms: "мс", sub: "Ziyo Zamir MCHJ · панель руководителя",
-      mln: "млн", mlrd: "млрд", ming: "тыс", days: "дн", items: "шт" },
+      mln: "млн", mlrd: "млрд", ming: "тыс", days: "дн", items: "шт",
+      cap: "💰 Баланс бизнеса и денежный поток", net: "Чистый капитал", outTotal: "Всего расходов", lgOther: "Прочие", lgIn: "Закупки склада",
+      debts: "💳 Долги магазинам", debtNow: "Текущий долг", credit: "В долг за период", paid: "Оплачено за период",
+      bought: "куплено", payd: "оплачено", last: "посл.", history: "История операций", noDebts: "Долгов магазинам нет",
+      top5: "🏅 Топ-5 материалов", byValue: "по стоимости", masters: "👷 Расход по мастерам", ops: "оп.", closed: "Закрыт" },
   };
   // Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (bot bilan bir xil qoidalar)
   function toCyrl(s) {
@@ -358,6 +419,8 @@
   $("t-title").textContent = L.title; document.title = L.title; $("t-sub").textContent = L.sub;
   $("t-prev").textContent = L.prev; $("t-next").textContent = L.next;
   $("t-trend").textContent = L.trend; $("t-lg-shop").textContent = L.lgShop; $("t-lg-out").textContent = L.lgOut;
+  $("t-cap").textContent = L.cap; $("t-lg-shop2").textContent = L.lgShop; $("t-lg-other2").textContent = L.lgOther;
+  $("t-lg-in2").textContent = L.lgIn; $("t-debts").textContent = L.debts; $("t-top5").textContent = L.top5; $("t-masters").textContent = L.masters;
   $("t-cats").textContent = L.cats; $("t-other").textContent = L.otherTitle; $("t-att").textContent = L.attTitle; $("t-top").textContent = L.top; $("t-def").textContent = L.def;
 
   const tabs = $("tabs"), pill = $("pill"), seasonsEl = $("seasons");
@@ -565,6 +628,117 @@
       </div>`).join("");
     growBars(el);
   }
+  // ---------- 💰 biznes balansi va pul oqimi ----------
+  const emptyChart = c => { c.clear(); c.setOption({ graphic: [{ type: "text", left: "center", top: "middle", style: { text: L.noData, fill: css("--muted"), font: "14px sans-serif" } }] }); };
+  function renderCapital(d) {
+    const cap = d.capital || {};
+    const net = cap.net;
+    $("eq").innerHTML = `<div><small>📦 ${esc(L.stock)}</small><b>${compact(cap.stock_value)}</b></div>
+      <div class="neg"><small>💳 ${esc(L.debtNow)}</small><b>−${compact(cap.debt)}</b></div>
+      <div class="${net != null && net < 0 ? "neg" : "net"}"><small>💰 ${esc(L.net)}</small><b>${compact(net)}</b></div>`;
+    $("cap-hint").textContent = `${L.outTotal}: ${compact(cap.outflow_total)} ${L.cur}`;
+    const c = chart("c-flow"); if (!c) return;
+    c.__render = () => renderCapital(d);
+    const s = d.series;
+    if (!(s.shop.some(v => v) || s.other.some(v => v) || (s.inflow || []).some(v => v))) { emptyChart(c); return; }
+    const bar = (name, data, color) => ({ name, type: "bar", stack: "out", data, barMaxWidth: 22, emphasis: { focus: "series" },
+      itemStyle: { color, borderRadius: 3 } });
+    c.setOption({
+      animationDuration: 1100, animationEasing: "cubicOut", animationDelay: i => i * 25,
+      grid: { left: 6, right: 8, top: 16, bottom: 4, containLabel: true },
+      tooltip: { ...tooltipBase(), trigger: "axis", confine: true, valueFormatter: v => `${fmt(v)} ${L.cur}` },
+      xAxis: { type: "category", data: s.labels, axisLine: { lineStyle: { color: css("--stroke") } }, axisTick: { show: false },
+        axisLabel: { ...baseText(), fontSize: 10.5, hideOverlap: true, formatter: v => v.split(" ")[0] } },
+      yAxis: { type: "value", splitNumber: 4, splitLine: { lineStyle: { color: css("--faint") } }, axisLabel: { ...baseText(), fontSize: 10.5, formatter: v => compact(v) } },
+      series: [bar(L.lgShop, s.shop, css("--accent")), bar(L.lgOther, s.other, css("--warn")), bar(L.lgIn, s.inflow || [], css("--accent2"))],
+    }, true);
+  }
+
+  // ---------- 💳 do'konlar qarzi + drill-down ----------
+  function renderDebts(d) {
+    const db = d.debts || {};
+    const stores = db.stores || [];
+    $("debt-eq").innerHTML = `<div class="neg"><small>💳 ${esc(L.debtNow)}</small><b>${compact(db.total)}</b></div>
+      <div><small>➕ ${esc(L.credit)}</small><b>${compact(db.period_credit)}</b></div>
+      <div class="net"><small>✅ ${esc(L.paid)}</small><b>${compact(db.period_paid)}</b></div>`;
+    $("debt-hint").textContent = db.stores_count ? `🏪 ${db.stores_count} ${L.debtStores}` : "";
+    const c = chart("c-debt");
+    const open = stores.filter(s => s.debt > 0);
+    if (c) {
+      c.__render = () => renderDebts(d);
+      if (!open.length) { c.clear(); c.setOption({ graphic: [{ type: "text", left: "center", top: "middle", style: { text: L.noDebts, fill: css("--muted"), font: "14px sans-serif" } }] }); }
+      else {
+        const rows = open.slice(0, 8).reverse(), bad = css("--bad");
+        c.setOption({
+          animationDuration: 1100, animationEasing: "cubicOut",
+          grid: { left: 6, right: 54, top: 8, bottom: 4, containLabel: true },
+          tooltip: { ...tooltipBase(), trigger: "item", valueFormatter: v => `${fmt(v)} ${L.cur}` },
+          xAxis: { type: "value", show: false },
+          yAxis: { type: "category", data: rows.map(x => x.name), axisLine: { show: false }, axisTick: { show: false },
+            axisLabel: { ...baseText(), fontSize: 11.5, width: 120, overflow: "truncate" } },
+          series: [{ type: "bar", data: rows.map(x => x.debt), barMaxWidth: 18,
+            itemStyle: { borderRadius: [4, 9, 9, 4], color: new echarts.graphic.LinearGradient(1, 0, 0, 0, [{ offset: 0, color: bad }, { offset: 1, color: bad + "44" }]) },
+            label: { show: true, position: "right", color: css("--text"), fontSize: 11, formatter: p => compact(p.value) } }],
+        }, true);
+        c.off("click"); c.on("click", p => { haptic(); openStore(p.name); });
+      }
+    }
+    const f = s => (s || "").split("-").reverse().join(".");
+    $("stores").innerHTML = stores.map((s, i) => `
+      <button class="store rise ${s.debt > 0 ? "open-debt" : ""}" style="animation-delay:${.04 * i}s" data-store="${esc(s.name)}">
+        <div class="nm">🏪 ${esc(s.name)}</div><div class="dv">${s.debt > 0 ? compact(s.debt) + " " + L.cur : "✅ " + L.closed}</div>
+        <div class="meta">${L.bought}: ${compact(s.purchased)} · ${L.payd}: ${compact(s.paid)} · ${L.last}: ${f(s.last)}</div>
+      </button>`).join("");
+    $("stores").querySelectorAll(".store").forEach(b => b.onclick = () => { haptic(); openStore(b.dataset.store); });
+  }
+  function openStore(name) {
+    const d = state.data; if (!d || !d.debts) return;
+    const s = (d.debts.stores || []).find(x => x.name === name); if (!s) return;
+    const tx = (d.debts.history || {})[name] || [];
+    const f = x => (x || "").split("-").reverse().join(".");
+    $("sheet-body").innerHTML = `<h3>🏪 ${esc(name)}</h3>
+      <div class="sub2">${esc(L.debtNow)}: <b>${fmt(s.debt)} ${L.cur}</b> · ${L.bought} ${compact(s.purchased)} · ${L.payd} ${compact(s.paid)}</div>
+      <div class="sub2">${esc(L.history)}</div>` + (tx.length ? tx.map(t => `
+      <div class="tx"><div><div class="d">📅 ${f(t.date)}${t.who ? " · 👤 " + esc(t.who) : ""}</div><div class="s">${esc(t.desc || "—")}</div></div>
+        <div class="p ${t.purchase ? "buy" : "pay"}">${t.purchase ? "+" + fmt(t.purchase) : "−" + fmt(t.paid)}</div></div>`).join("")
+      : `<div class="empty">${L.noData}</div>`);
+    $("shade").classList.add("show"); $("sheet").classList.add("show"); $("sheet").scrollTop = 0;
+  }
+  function closeSheet() { $("shade").classList.remove("show"); $("sheet").classList.remove("show"); }
+  $("shade").onclick = closeSheet;
+  let sy = null;
+  $("sheet").addEventListener("touchstart", e => { sy = $("sheet").scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  $("sheet").addEventListener("touchend", e => { if (sy != null && e.changedTouches[0].clientY - sy > 70) closeSheet(); sy = null; });
+
+  // ---------- 🏅 Top-5 materiallar, 👷 ustalar ----------
+  function hbar(id, rows, color, label, redraw) {
+    const c = chart(id); if (!c) return;
+    c.__render = redraw;
+    if (!rows.length) { emptyChart(c); return; }
+    const data = rows.slice().reverse();
+    c.setOption({
+      animationDuration: 1100, animationEasing: "cubicOut",
+      grid: { left: 6, right: 70, top: 8, bottom: 4, containLabel: true },
+      tooltip: { ...tooltipBase(), trigger: "item", formatter: p => `${esc(data[p.dataIndex].name)}<br>${fmt(p.value)} ${L.cur} · ${label(data[p.dataIndex])}` },
+      xAxis: { type: "value", show: false },
+      yAxis: { type: "category", data: data.map(x => x.name), axisLine: { show: false }, axisTick: { show: false },
+        axisLabel: { ...baseText(), fontSize: 11.5, width: 130, overflow: "truncate" } },
+      series: [{ type: "bar", data: data.map(x => x.value), barMaxWidth: 18,
+        itemStyle: { borderRadius: [4, 9, 9, 4], color: new echarts.graphic.LinearGradient(1, 0, 0, 0, [{ offset: 0, color }, { offset: 1, color: color + "44" }]) },
+        label: { show: true, position: "right", color: css("--text"), fontSize: 11, formatter: p => `${compact(p.value)} · ${label(data[p.dataIndex])}` } }],
+    }, true);
+  }
+  function renderTop5(d) {
+    const rows = d.top5 || [];
+    $("top5-hint").textContent = rows.length ? L.byValue : "";
+    hbar("c-top5", rows, css("--accent"), x => `${fmt(x.qty)} ${x.unit || L.items}`, () => renderTop5(d));
+  }
+  function renderMasters(d) {
+    const rows = (d.masters || []).filter(x => x.value > 0);
+    $("masters-hint").textContent = rows.length ? `${rows.length}` : "";
+    hbar("c-masters", rows, css("--accent2"), x => `${x.count} ${L.ops}`, () => renderMasters(d));
+  }
+
   function growBars(root) { requestAnimationFrame(() => setTimeout(() => root.querySelectorAll(".bar b").forEach(b => { b.style.width = b.dataset.w + "%"; }), 60)); }
 
   // ---------- yuklash ----------
@@ -608,7 +782,8 @@
     $("range").textContent = d.range.start === d.range.end ? (d.label.match(/\(([^)]*)\)/) || [, ""])[1]
       : `${f(d.range.start).slice(0, 5)} — ${f(d.range.end)} · ${days} ${L.days}`;
     $("next").disabled = !d.can_next; $("prev").disabled = !d.can_prev;
-    renderKpis(d); renderTrend(d); renderOther(d); renderDonut(d); renderGauge(d); renderTop(d); renderDeficit(d);
+    renderKpis(d); renderCapital(d); renderDebts(d); renderTrend(d); renderOther(d); renderDonut(d); renderGauge(d);
+    renderTop(d); renderTop5(d); renderMasters(d); renderDeficit(d);
     $("foot").textContent = `${L.updated}: ${d.generated_at} · ${d.ms} ${L.ms} · Asia/Tashkent`;
   }
 

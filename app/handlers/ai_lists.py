@@ -66,7 +66,5 @@ async def on_page(callback: CallbackQuery, callback_data: AiPg, t: Dict[str, str
     if callback_data.a == "more":                      # 📄 Batafsil — yangi xabar
         await callback.message.answer(text, reply_markup=kb)
         return
-    try:
-        await callback.message.edit_text(text, reply_markup=kb)
-    except Exception:
-        await callback.message.answer(text, reply_markup=kb)
+    from app.utils.pagination import safe_edit
+    await safe_edit(callback.message, text, kb)          # DOIM joyida tahrir — dublikat xabar yo'q

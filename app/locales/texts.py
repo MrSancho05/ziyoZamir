@@ -1777,6 +1777,8 @@ _V12_TEXTS = {
         "ai_done_rename": "Nomi barcha varaqlarda o'zgartirildi.",
         "ai_done_del_product": "Mahsulot o'chirildi.",
         "ai_done_dir": "Справочник yangilandi.",
+        "ai_d_rename_lang": "✏️ <b>{lang} nomni o'zgartirish — tasdiqlang</b>\n{old} → <b>{new}</b>\n<i>Asosiy nom «{canon}» va formulalar o'zgarmaydi (Справочник).</i>",
+        "ai_done_rename_lang": "Справочник da «{name}» yozildi.",
         "ai_fail_last_product": "⚠️ Bajarilmadi: oxirgi mahsulotni o'chirib bo'lmaydi (formulalar namunasi).",
         "ai_lang_done": "✅ Til o'zbek tiliga o'zgartirildi 🇺🇿",
         "wh_pm_history": "🗂 Yozuvlarni tahrirlash",
@@ -1841,6 +1843,8 @@ _V12_TEXTS = {
         "ai_done_rename": "Название изменено на всех листах.",
         "ai_done_del_product": "Товар удалён.",
         "ai_done_dir": "Справочник обновлён.",
+        "ai_d_rename_lang": "✏️ <b>Изменить название ({lang}) — подтвердите</b>\n{old} → <b>{new}</b>\n<i>Основное название «{canon}» и формулы не меняются (Справочник).</i>",
+        "ai_done_rename_lang": "В Справочник записано «{name}».",
         "ai_fail_last_product": "⚠️ Не выполнено: последний товар удалить нельзя (образец формул).",
         "ai_lang_done": "✅ Язык изменён на русский 🇷🇺",
         "wh_pm_history": "🗂 Исправить записи",
@@ -2046,6 +2050,46 @@ _V15_TEXTS = {
 for _lang, _texts in _V15_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# ---------------- v16: 🔕 Bossga yuborilmasin, 🧠 tahlil pufagi, 📦 sklad PDF xabarlari ----------------
+_V16_TEXTS = {
+    "uz": {
+        "ai_busy": "⏳ So'rov hozir chuqur tahlil qilinmoqda. Bir ozdan keyin qayta yozing.",
+        "ai_dash_card": "📊 <b>Jonli Dashboard</b> 👇",
+        "ai_btn_mute": "🔕 Bossga yuborilmasin",
+        "ai_btn_unmute": "🔔 Bossga yuborilsin",
+        "ai_quiet_done": "✅ Saqlandi (Bossga yuborilmadi)",
+        "ai_think_1": "🧠 Tahlil qilyapman...",
+        "ai_think_2": "🔍 Ma'lumotlarni tekshiryapman...",
+        "ai_think_3": "⚙️ Hisob-kitob tayyorlanyapti...",
+        "ai_think_4": "✍️ Javob shakllantirilmoqda...",
+        "ai_think_queue": "⏳ Murakkab so'rov chuqur tahlil qilinmoqda, biroz kuting...",
+        "sa_deficit_caption": "⚠️ <b>Yangi tanqis mahsulot qo'shildi:</b> {names}\n📄 Jami tanqis: {n} ta",
+        "sa_deficit_file": "tanqis_mahsulotlar.pdf",
+        "sa_new_title": "Yangi mahsulotlar",
+        "sa_new_file": "yangi_mahsulotlar.pdf",
+        "sa_new_caption": "🆕 <b>Yangi mahsulot qo'shildi:</b> {name}\n🏷 {cat} · 📏 {unit} · Min: {min}\n👤 {who} · 🕒 {time}",
+    },
+    "ru": {
+        "ai_busy": "⏳ Запрос сейчас глубоко анализируется. Напишите чуть позже.",
+        "ai_dash_card": "📊 <b>Живой дашборд</b> 👇",
+        "ai_btn_mute": "🔕 Не отправлять боссу",
+        "ai_btn_unmute": "🔔 Отправить боссу",
+        "ai_quiet_done": "✅ Сохранено (боссу не отправлено)",
+        "ai_think_1": "🧠 Анализирую...",
+        "ai_think_2": "🔍 Проверяю данные...",
+        "ai_think_3": "⚙️ Готовлю расчёты...",
+        "ai_think_4": "✍️ Формирую ответ...",
+        "ai_think_queue": "⏳ Сложный запрос анализируется глубже, немного подождите...",
+        "sa_deficit_caption": "⚠️ <b>Новый товар в дефиците:</b> {names}\n📄 Всего в дефиците: {n}",
+        "sa_deficit_file": "дефицитные_товары.pdf",
+        "sa_new_title": "Новые товары",
+        "sa_new_file": "новые_товары.pdf",
+        "sa_new_caption": "🆕 <b>Добавлен новый товар:</b> {name}\n🏷 {cat} · 📏 {unit} · Мин: {min}\n👤 {who} · 🕒 {time}",
+    },
+}
+for _lang, _texts in _V16_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus
 # matni va kodlar o'zgarmaydi). Shu fayl OXIRIDA — barcha bloklar (TEXTS["uz"].update) qo'llanganidan keyin.
@@ -2058,6 +2102,8 @@ TEXTS["cyrl"].update({
     "ai_lang_done": "✅ Тил ўзбекча (кирилл) га ўзгартирилди 🇺🇿",
     "neg_stock_block": "❌ Мумкин эмас! «{product}» омборда фақат {stock} {unit} мавжуд. {qty} {unit} чиқим қилинса қолдиқ манфий (-сон) бўлиб қолади. Қолдиқ минимал 0 га тушиши мумкин!",
     "choose_language": "Iltimos, tilni tanlang / Илтимос, тилни танланг / Пожалуйста, выберите язык:",
+    "sa_deficit_file": "танқис_маҳсулотлар.pdf",
+    "sa_new_file": "янги_маҳсулотлар.pdf",
     "ai_offtopic": "⚠️ Мен фақат Ziyo Zamir MCHJ омбори, харажатлари ва давомати бўйича ишга оид саволларга жавоб бераман.",
 })
 TEXTS["uz"]["lang_changed"] = "Til o'zbekcha (lotin) ga o'zgartirildi 🇺🇿"

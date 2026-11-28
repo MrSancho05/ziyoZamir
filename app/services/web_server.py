@@ -48,7 +48,7 @@ def outflow_value(amount, qty, unit_price: float) -> float:
     return float(qty or 0) * float(unit_price or 0)
 
 HTML_PATH = Path(__file__).resolve().parent.parent / "webapp" / "dashboard.html"
-CACHE_TTL = 60.0
+CACHE_TTL = 20.0                    # yozuvlardan keyin cache_bus darhol tozalaydi; bu — qo'lda tahrir uchun
 INIT_DATA_MAX_AGE = 24 * 3600
 MAX_BACK = 60                       # orqaga eng ko'p 60 davr
 ALLOWED_ROLES = (Role.BOSS, Role.ADMIN)
@@ -96,6 +96,12 @@ class RawData:
     stock_value: Optional[float] = None
     debt_total: Optional[float] = None                 # 💳 do'konlarga jami qarz
     debt_stores: int = 0
+    debt_list: List[Dict[str, Any]] = field(default_factory=list)          # 💳 har bir do'kon
+    debt_history: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    debt_credit: float = 0.0                           # davrda qarzga olingan
+    debt_paid: float = 0.0                             # davrda to'langan
+    in_rows: List[Tuple[date, float]] = field(default_factory=list)         # 📦 ombor xaridlari (kun, summa)
+    masters: Dict[str, List[float]] = field(default_factory=dict)          # 👷 usta -> [qiymat, amallar]
     low: List[Dict[str, Any]] = field(default_factory=list)
     units: Dict[str, str] = field(default_factory=dict)
     cats: Dict[str, str] = field(default_factory=dict)          # tovar (casefold) -> kategoriya
@@ -150,7 +156,16 @@ class DashboardService:
             catalog = await self._wh.catalog()                          # 60 s katalog keshi
             d.stock_value = await self._wh.stock_value(fresh=False)
             if self.debts is not None:
-                d.debt_total, d.debt_stores = await self.debts.total_debt()
+                try:
+                    d.debt_total, d.debt_stores = await self.debts.total_debt()
+                    d.debt_list = [{"name": b.store, "debt": round(b.debt), "purchased": round(b.purchased),
+                                    "paid": round(b.paid), "last": b.last_day}
+                                   for b in await self.debts.balances(include_closed=True)]
+                    d.debt_history = await self.debts.history()
+                    d.debt_credit, d.debt_paid = await self.debts.period_totals(rng.start, rng.end)
+                except Exception:
+                    logger.exception("Dashboard: qarzlarni o'qib bo'lmadi")
+                    d.errors.append("debts")
             d.units = {p.name.casefold(): p.unit for p in catalog}
             d.cats = {p.name.casefold(): p.category for p in catalog}
             d.low = [{"name": p.name, "stock": _n(p.stock), "min": _n(p.min_stock), "unit": p.unit,
@@ -179,7 +194,9 @@ class DashboardService:
             for r in await self._flows.rows("outflow", rng.start, rng.end):
                 d.out_rows.append((date.fromisoformat(r.day), r.label.strip() or "—", float(r.qty or 0), value(r)))
             d.out_prev = sum(value(r) for r in await self._flows.rows("outflow", rng.prev_start, rng.prev_end))
-            d.in_total = sum(float(r.amount or 0) for r in await self._flows.rows("inflow", rng.start, rng.end))
+            for r in await self._flows.rows("inflow", rng.start, rng.end):
+                d.in_rows.append((date.fromisoformat(r.day), float(r.amount or 0)))
+            d.in_total = sum(a for _d, a in d.in_rows)
         except Exception:
             logger.exception("Dashboard: kirim/chiqim tarixini o'qib bo'lmadi")
             d.errors.append("flows")
@@ -199,6 +216,19 @@ class DashboardService:
         except Exception:
             logger.exception("Dashboard: davomatni o'qib bo'lmadi")
             d.errors.append("att")
+
+        try:                                                  # 👷 ustalar bo'yicha material sarfi
+            for e in await self._wh.all_entries("out"):
+                if e.day is None or not (rng.start <= e.day <= rng.end):
+                    continue
+                who = (e.party or "").strip() or "—"
+                v = float(e.total) if e.total else float(e.qty or 0) * avg.get(e.name.strip().casefold(), 0.0)
+                agg = d.masters.setdefault(who, [0.0, 0.0])
+                agg[0] += v
+                agg[1] += 1
+        except Exception:
+            logger.exception("Dashboard: ustalar sarfini o'qib bo'lmadi")
+            d.errors.append("masters")
 
         other = getattr(self._wh, "other", None)              # 🧾 Boshqa xarajatlar («Прочие расходы»)
         if other is not None:
@@ -225,7 +255,7 @@ class DashboardService:
         while day <= rng.end:
             k = (day.year, day.month) if by_month else day
             if k not in buckets:
-                buckets[k] = [0.0, 0.0, 0.0]
+                buckets[k] = [0.0, 0.0, 0.0, 0.0]
                 order.append(k)
             day += timedelta(days=1)
         for day, amount in d.shop_days.items():
@@ -240,6 +270,10 @@ class DashboardService:
             k = (day.year, day.month) if by_month else day
             if k in buckets:
                 buckets[k][1] += v
+        for day, amount in d.in_rows:                    # 📦 ombor xaridlari
+            k = (day.year, day.month) if by_month else day
+            if k in buckets:
+                buckets[k][3] += amount
         if by_month:
             labels = [month_name(lang, m)[:3] for _y, m in order]
         else:
@@ -293,7 +327,25 @@ class DashboardService:
             },
             "series": {"labels": labels, "shop": [round(b[0]) for b in (buckets[k] for k in order)],
                        "outflow": [round(b[1]) for b in (buckets[k] for k in order)],
-                       "other": [round(b[2]) for b in (buckets[k] for k in order)]},
+                       "other": [round(b[2]) for b in (buckets[k] for k in order)],
+                       "inflow": [round(b[3]) for b in (buckets[k] for k in order)]},
+            # 💳 Do'konlar qarzi (har bir do'kon + drill-down tarixi)
+            "debts": {"total": round(d.debt_total) if d.debt_total is not None else None,
+                      "stores_count": d.debt_stores, "period_credit": round(d.debt_credit),
+                      "period_paid": round(d.debt_paid), "stores": d.debt_list,
+                      "history": {k: [dict(r, purchase=round(r["purchase"]), paid=round(r["paid"])) for r in v]
+                                  for k, v in d.debt_history.items()}},
+            # 💰 Biznes balansi: sof ombor kapitali = ombor qiymati − do'konlar qarzi
+            "capital": {"stock_value": round(d.stock_value) if d.stock_value is not None else None,
+                        "debt": round(d.debt_total or 0),
+                        "net": round(d.stock_value - (d.debt_total or 0)) if d.stock_value is not None else None,
+                        "outflow_total": round((d.shop_total or 0) + (other_total or 0) + d.in_total)},
+            "top5": [{"name": names[k], "qty": _n(q), "unit": d.units.get(k, ""), "value": round(v)}
+                     for k, (q, v) in top[:5]],
+            "top5_qty": [{"name": names[k], "qty": _n(q), "unit": d.units.get(k, ""), "value": round(v)}
+                         for k, (q, v) in sorted(items.items(), key=lambda kv: (-kv[1][0], -kv[1][1]))[:5]],
+            "masters": [{"name": k, "value": round(v), "count": int(c)}
+                        for k, (v, c) in sorted(d.masters.items(), key=lambda kv: -kv[1][0])[:10] if v > 0 or c],
             "categories": [{"name": k, "value": round(v)} for k, v in sorted(cats.items(), key=lambda kv: -kv[1])
                            if v > 0],
             "top": [{"name": names[k], "qty": _n(q), "unit": d.units.get(k, ""), "value": round(v)}

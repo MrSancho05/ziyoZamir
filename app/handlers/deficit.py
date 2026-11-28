@@ -17,7 +17,7 @@ from app.services.webapp_menu import DASHBOARD_ROLES
 from app.services.sheets import SheetsClient
 from app.storage.memory import UserStore
 from app.utils.formatting import fmt_num
-from app.utils.pagination import paginate
+from app.utils.pagination import paginate, safe_edit
 
 logger = logging.getLogger(__name__)
 router = Router(name="deficit")
@@ -110,11 +110,10 @@ async def show_page(callback: CallbackQuery, callback_data: PageCb, t: dict[str,
         return
 
     chunk, page, total_pages = paginate(items, callback_data.page, settings.page_size)
-    await callback.message.edit_text(
-        _build_page_text(list(chunk), page, total_pages, len(items), t, kind),
-        reply_markup=pagination_kb(page, total_pages, t, kind),
-    )
     await callback.answer()
+    await safe_edit(callback.message, _build_page_text(list(chunk), page, total_pages, len(items), t, kind),
+                    pagination_kb(page, total_pages, t, kind,
+                                  can_download=has_permission(user.role, Permission.DOWNLOAD_REPORTS)))
 
 
 @router.callback_query(MenuCb.filter(F.action == "back"))

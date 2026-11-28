@@ -80,7 +80,7 @@ async def download_report(callback: CallbackQuery, callback_data: DownloadCb, t:
 
 
 @router.callback_query(DownloadCb.filter(F.fmt == "csv"))
-async def download_csv(callback: CallbackQuery, callback_data: DownloadCb, t: dict[str, str],
+async def download_csv(callback: CallbackQuery, callback_data: DownloadCb, t: dict[str, str], lang: str,
                        user: User, store: UserStore) -> None:
     kind = _kind(callback_data.kind)
     items = store.get_products(user.id, kind)
@@ -92,6 +92,6 @@ async def download_csv(callback: CallbackQuery, callback_data: DownloadCb, t: di
     build = build_all_products_csv if kind == KIND_ALL else build_deficit_csv
     filename = t["all_csv_filename"] if kind == KIND_ALL else t["csv_filename"]
     await callback.message.answer_document(
-        BufferedInputFile(build(items, t), filename=filename),
+        BufferedInputFile(build(items, t, lang), filename=filename),
         caption=t["success_csv"],
     )

@@ -59,14 +59,14 @@ def pager_kb(t: Dict[str, str], lst: ListResult, page: int) -> InlineKeyboardMar
     from app.keyboards.callbacks import AiPg
     n = lst.pages
     page = min(max(page, 0), n - 1)
-    nav: List[InlineKeyboardButton] = []
-    if n > 2:
-        nav.append(InlineKeyboardButton(text=t["pg_first"], callback_data=AiPg(a="pg", p=0).pack()))
-    nav.append(InlineKeyboardButton(text=t["pg_prev"], callback_data=AiPg(a="pg", p=max(page - 1, 0)).pack()))
-    nav.append(InlineKeyboardButton(text=f"📄 {page + 1} / {n}", callback_data=AiPg(a="noop", p=page).pack()))
-    nav.append(InlineKeyboardButton(text=t["pg_next"], callback_data=AiPg(a="pg", p=min(page + 1, n - 1)).pack()))
-    if n > 2:
-        nav.append(InlineKeyboardButton(text=t["pg_last"], callback_data=AiPg(a="pg", p=n - 1).pack()))
+    # faqat emoji — mobil ekranda so'zlar emojini siqib yashirmaydi
+    nav: List[InlineKeyboardButton] = [
+        InlineKeyboardButton(text="⏪", callback_data=AiPg(a="pg", p=0).pack()),
+        InlineKeyboardButton(text="⬅️", callback_data=AiPg(a="pg", p=max(page - 1, 0)).pack()),
+        InlineKeyboardButton(text=f"📄 {page + 1}/{n}", callback_data=AiPg(a="noop", p=page).pack()),
+        InlineKeyboardButton(text="➡️", callback_data=AiPg(a="pg", p=min(page + 1, n - 1)).pack()),
+        InlineKeyboardButton(text="⏩", callback_data=AiPg(a="pg", p=n - 1).pack()),
+    ]
     rows = [nav] if n > 1 else []
     rows.append([InlineKeyboardButton(text="📄 PDF", callback_data=AiPg(a="pdf", p=page).pack()),
                  InlineKeyboardButton(text="📊 CSV", callback_data=AiPg(a="csv", p=page).pack())])

@@ -19,7 +19,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.core.permissions import Permission
 from app.filters.permission import HasPermission
-from app.handlers.ai_confirm import confirm_kb
+from app.handlers.ai_confirm import draft_kb
 from app.keyboards.callbacks import HiCb, WhCb
 from app.locales.texts import menu_texts
 from app.models import User
@@ -201,7 +201,7 @@ async def _deliver(target: Message, t: Dict[str, str], state: FSMContext, ctx: C
     if ctx.drafts:
         d = ctx.drafts[-1]
         d.source = "menu"
-        await target.answer(d.card, reply_markup=confirm_kb(t, d.id))
+        await target.answer(d.card, reply_markup=draft_kb(t, d))
         return
     err = str(res.get("error") or "")
     if res.get("message"):

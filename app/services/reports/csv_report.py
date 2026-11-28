@@ -1,11 +1,18 @@
 import csv
 import io
 
+from typing import Optional
+
 from app.models import DeficitItem
+from app.services.i18n_names import localize_product_name
 from app.utils.formatting import fmt_num
 
 
-def build_deficit_csv(items: list[DeficitItem], t: dict[str, str]) -> bytes:
+def _name(name: str, lang: Optional[str]) -> str:
+    return localize_product_name(name, lang) if lang else name
+
+
+def build_deficit_csv(items: list[DeficitItem], t: dict[str, str], lang: Optional[str] = None) -> bytes:
     output = io.StringIO()
     writer = csv.writer(output)
 
@@ -15,12 +22,12 @@ def build_deficit_csv(items: list[DeficitItem], t: dict[str, str]) -> bytes:
     writer.writerow([t["col_num"], t["col_name"], t["col_norm"], t["col_stock"]])
 
     for idx, item in enumerate(items, 1):
-        writer.writerow([idx, item.name, fmt_num(item.norm), fmt_num(item.stock)])
+        writer.writerow([idx, _name(item.name, lang), fmt_num(item.norm), fmt_num(item.stock)])
 
     return _encode(output)
 
 
-def build_all_products_csv(items: list[DeficitItem], t: dict[str, str]) -> bytes:
+def build_all_products_csv(items: list[DeficitItem], t: dict[str, str], lang: Optional[str] = None) -> bytes:
     """Barcha mahsulotlar (holat ustuni bilan: tanqis / yetarli)."""
     output = io.StringIO()
     writer = csv.writer(output)
@@ -32,7 +39,7 @@ def build_all_products_csv(items: list[DeficitItem], t: dict[str, str]) -> bytes
 
     for idx, item in enumerate(items, 1):
         status = t["status_deficit"] if item.is_deficit else t["status_ok"]
-        writer.writerow([idx, item.name, fmt_num(item.norm), fmt_num(item.stock), status])
+        writer.writerow([idx, _name(item.name, lang), fmt_num(item.norm), fmt_num(item.stock), status])
     return _encode(output)
 
 

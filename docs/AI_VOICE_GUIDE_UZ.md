@@ -188,6 +188,34 @@ Menyu orqali ham (AI siz, Admin va Sklad nazoratchisi): **📦 Mahsulotlar → �
 Hamma rollar uchun til: «Tilni rus tiliga o'zgartir» deb **yozish** (API siz) yoki `/lang`; `/help` — rolga mos
 qisqa yo'riqnoma.
 
+## 🔕 Bossga yuborilmasin, 🧠 tahlil pufagi, 📦 sklad PDF xabarlari
+
+- Har bir tasdiqlash kartasida **[🔕 Bossga yuborilmasin]** tugmasi bor (bosilsa — **[🔔 Bossga yuborilsin]**).
+  Ovoz / matnda ham bo'ladi: «Akfadan 1 mln qarzga oldik, **buni bossga yuborma**», «… **bossga yuborilmasin**».
+  Yozuv odatdagidek saqlanadi (Google Sheets + SQLite + Dashboard), faqat Boss va Admin nusxasiga xabar ketmaydi:
+  «✅ Saqlandi (Bossga yuborilmadi)».
+- So'rov yuborilganda **🧠 Tahlil qilyapman...** pufagi chiqadi va bosqichlar almashadi
+  (🔍 Ma'lumotlarni tekshiryapman → ⚙️ Hisob-kitob → ✍️ Javob). AI vaqtincha band bo'lsa so'rov o'zi navbatda
+  kutadi (5 → 12 → 25 → 45 → 60 s): «⏳ Murakkab so'rov chuqur tahlil qilinmoqda, biroz kuting...». Javob kelgach
+  pufak o'chadi.
+- «**Dashboard ochilsin**», «Grafiklarni ko'rsat», «Открой дашборд» — darhol bitta ixcham xabar va
+  [📊 Jonli Dashboardni ochish] tugmasi (chatdagi «Menu» tugmasi ham Dashboard bo'ladi). Telegram Mini App ni bot
+  o'zi ocha olmaydi — 1 marta bosish kerak.
+- **Sklad nazoratchisi** (va Admin nusxasi) darhol PDF oladi:
+  - ⚠️ biror mahsulot `Мин. норматив` dan pastga tushib **yangi** tanqis bo'lsa — `tanqis_mahsulotlar.pdf`
+    (izohda: «Yangi tanqis mahsulot qo'shildi: …»);
+  - 🆕 katalogga yangi mahsulot qo'shilsa — `yangi_mahsulotlar.pdf`.
+- «Tanqis mahsulotlarni PDF qilib tashla», «Barcha mahsulotlarni CSV da ber» — menyudagi tugmalar bilan aynan
+  bir xil fayl (DejaVu PDF / Excel uchun utf-8 CSV), nomlar sizning yozuvingizda to'liq.
+
+## 🌐 Справочник: uch tildagi nom
+
+«Справочник» da «Наименование товара» (rus, asosiy — formulalar shunga bog'liq) yonida ikkita ustun bor:
+**Наименование (UZ Lotin)** va **Наименование (UZ Кирилл)**. Bot ularni avtomatik to'ldiradi; jadvalda qo'lda
+tuzatsangiz ham bo'ladi — har bir foydalanuvchi o'z yozuvidagi ustundan nomni ko'radi.
+Ovoz bilan: «Akfiks kleyining **o'zbekcha** nomini "Akfiks yelim" qil» (faqat lotin ustuni o'zgaradi),
+«… **kirillcha** nomini …», yoki asosiy (rus) nomni — barcha varaqlarda.
+
 ## Sozlamalar (.env)
 
 | O'zgaruvchi | Standart | Izoh |

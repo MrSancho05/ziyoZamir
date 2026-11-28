@@ -871,8 +871,9 @@ async def _record_credit(target: Message, t: Dict[str, str], user: User, warehou
 
 
 async def _send_low_alert(bot: Bot, repo: UserRepository, user: User, low: List[Product]) -> None:
+    from app.services.notify import boss_muted
     recipients: Dict[int, User] = {user.id: user}
-    for role in (Role.ADMIN, Role.STOREKEEPER):
+    for role in ((Role.STOREKEEPER,) if boss_muted() else (Role.ADMIN, Role.STOREKEEPER)):
         for u in await repo.list_by_role(role):
             recipients.setdefault(u.id, u)
     for u in recipients.values():
@@ -1125,7 +1126,7 @@ async def np_save(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
     await callback.answer("⏳")
     try:
         row = await warehouse.add_product(np["name"], np.get("cat", ""), np.get("unit", "шт"),
-                                          float(np.get("pack", 1)), float(np.get("min", 0)))
+                                          float(np.get("pack", 1)), float(np.get("min", 0)), by=getattr(user, "full_name", ""))
     except DuplicateError:
         await state.set_state(WhSt.np_name)
         await _show(callback.message, t["wh_np_dup"].format(name=escape(np["name"])), kb.cancel_kb(t), True)

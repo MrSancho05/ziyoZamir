@@ -27,6 +27,8 @@ from app.services.warehouse import (ADJ_IN_NOTE, ADJ_OUT_NOTE, RECIPIENT, Duplic
                                     LastProductError, NotFoundError, OutflowItem)
 from app.storage.users import UserRepository
 
+from app.services.notify import boss_muted, mute_boss
+
 logger = logging.getLogger(__name__)
 router = Router(name="ai_confirm")
 
@@ -46,10 +48,17 @@ class DraftFailed(Exception):
         self.text = text
 
 
-def confirm_kb(t: Dict[str, str], draft_id: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=t["ai_btn_ok"], callback_data=AiCb(a="ok", d=draft_id).pack()),
-        InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiCb(a="no", d=draft_id).pack())]])
+def confirm_kb(t: Dict[str, str], draft_id: str, notify_boss: bool = True) -> InlineKeyboardMarkup:
+    """[✅ Tasdiqlash] [❌ Bekor qilish] + [🔕 Bossga yuborilmasin] / [🔔 Bossga yuborilsin]."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t["ai_btn_ok"], callback_data=AiCb(a="ok", d=draft_id).pack()),
+         InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiCb(a="no", d=draft_id).pack())],
+        [InlineKeyboardButton(text=t["ai_btn_mute"] if notify_boss else t["ai_btn_unmute"],
+                              callback_data=AiCb(a="nb", d=draft_id).pack())]])
+
+
+def draft_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
+    return confirm_kb(t, draft.id, draft.payload.get("notify_boss", True) is not False)
 
 
 def _n(x: Any) -> str:
@@ -164,6 +173,8 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
         if changes and bot is not None and repo is not None:
             idx = sorted(changes)
             await notify_workers(bot, repo, att_store, day, [names[i] for i in idx], [new[i] for i in idx])
+        return out
+    if p.get("send") and boss_muted():
         return out
     if p.get("send") and bot is not None and repo is not None:
         async with att_store.send_lock:                     # kuniga faqat BIR marta (qo'lda yoki avtomatik)
@@ -308,7 +319,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
 
     if kind == "product":
         try:
-            row = await warehouse.add_product(p["name"], p["category"], p["unit"], float(p["pack"]), float(p["min"]))
+            row = await warehouse.add_product(p["name"], p["category"], p["unit"], float(p["pack"]), float(p["min"]),
+                                              by=user.full_name)
         except DuplicateError:
             raise DraftFailed(t["ai_fail_exists"].format(name=escape(p["name"])))
         if warehouse.product_log is not None:
@@ -318,6 +330,13 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             except Exception:
                 logger.exception("Yangi mahsulot jurnaliga yozib bo'lmadi")
         return t["ai_done_product"].format(row=row)
+
+    if kind == "rename" and p.get("lang") in ("uz", "cyrl"):
+        try:
+            await warehouse.set_localized_name(p["old"], p["lang"], p["new"])   # faqat Справочник ustuni
+        except NotFoundError:
+            raise DraftFailed(t["wh_not_in_catalog"])
+        return t["ai_done_rename_lang"].format(name=escape(p["new"]))
 
     if kind == "rename":
         try:
@@ -430,6 +449,14 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
         await callback.answer(t["ai_draft_foreign"], show_alert=True)
         return
     card = draft.card
+    if callback_data.a == "nb":                    # 🔕 / 🔔 — faqat karta tugmasi almashadi
+        draft.payload["notify_boss"] = draft.payload.get("notify_boss", True) is False
+        await callback.answer(t["ai_btn_unmute"] if draft.payload["notify_boss"] is False else t["ai_btn_mute"])
+        try:
+            await callback.message.edit_reply_markup(reply_markup=draft_kb(t, draft))
+        except Exception:
+            pass
+        return
     if callback_data.a != "ok":
         store.take(draft.id)
         await callback.answer()
@@ -447,10 +474,12 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
     except Exception:
         pass
     ok = False
+    quiet = draft.payload.get("notify_boss", True) is False
     try:
-        detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
-                               attendance=attendance, att_store=att_store, debts=debts)
-        result = t["ai_done"].format(detail=detail)
+        with mute_boss(quiet):                     # 🔕 Boss / Admin xabarlari yuborilmaydi (yozuv — odatdagidek)
+            detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
+                                   attendance=attendance, att_store=att_store, debts=debts)
+        result = t["ai_done"].format(detail=detail) + (f"\n{t['ai_quiet_done']}" if quiet else "")
         ok = True
     except DraftFailed as e:
         result = e.text

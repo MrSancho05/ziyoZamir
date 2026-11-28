@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 from html import escape
@@ -12,7 +13,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from app.core.permissions import Role
 from app.keyboards import warehouse as wkb
 from app.keyboards.reply import main_menu_kb
-from app.handlers.ai_confirm import confirm_kb
+from app.handlers.ai_confirm import draft_kb
 from app.handlers.ai_lists import dashboard_kb, more_kb
 from app.services import ai_lists
 from app.models import User
@@ -33,6 +34,99 @@ MAX_MEDIA = 15 * 1024 * 1024                          # Gemini ga inline yuboril
 _QUESTION_WORDS = {"qancha", "nechta", "qaysi", "qanday", "nima", "nimaga", "qachon", "kim", "qayerda", "nega",
                    "yordam", "help", "помощь", "помоги", "ishlataman",
                    "сколько", "какие", "какой", "какая", "как", "почему", "когда", "что", "кто", "где"}
+
+
+# 📊 «Jonli dashboardni och», «Dashboard ochilsin», «Grafiklarni ko'rsat», «Открой дашборд» — API siz, darhol
+_DASH_WORD = re.compile(r"(dashboard|dashbord|дашборд|дэшборд|grafik|график|jonli\s+panel)", re.IGNORECASE)
+_DASH_VERB = re.compile(r"(och|ko['‘’`ʻ]?rsat|chiqar|ber\b|kerak|оч|кўрсат|открой|открыть|покажи|показать|запусти|open|show)",
+                        re.IGNORECASE)
+
+
+def dashboard_intent(text: str) -> bool:
+    s = str(text or "").strip()
+    return bool(s) and len(s.split()) <= 7 and bool(_DASH_WORD.search(s)) and bool(_DASH_VERB.search(s))
+
+
+async def launch_dashboard(message: Message, t: dict[str, str], user: User) -> bool:
+    """Bitta ixcham xabar + [📊 Jonli Dashboardni ochish] (WebApp) va chat «Menu» tugmasi ham Dashboard.
+    Telegram Mini App ni bot o'zi ocha olmaydi — 1 ta bosish kerak."""
+    from aiogram.types import MenuButtonWebApp, WebAppInfo
+    from app.keyboards.webapp import dashboard_url, webapp_enabled
+    from app.services.webapp_menu import MENU_TEXT
+    if not webapp_enabled():
+        await message.answer(t["ai_dash_off"])
+        return False
+    url = dashboard_url(t.get("lang_code", "uz"))
+    try:
+        await message.bot.set_chat_menu_button(chat_id=message.chat.id, menu_button=MenuButtonWebApp(
+            text=MENU_TEXT, web_app=WebAppInfo(url=url)))
+    except Exception:
+        logger.debug("Menu tugmasini o'rnatib bo'lmadi", exc_info=True)
+    await message.answer(t["ai_dash_card"], reply_markup=dashboard_kb(t))
+    return True
+
+
+class Thinking:
+    """🧠 «Tahlil qilyapman...» pufagi: har 2.5 soniyada bosqich almashadi (🔍 -> ⚙️ -> ✍️) va «yozmoqda…»
+    holati yangilanadi. Navbatda kutilsa — «⏳ Murakkab so'rov chuqur tahlil qilinmoqda...». Javob kelganda
+    o'chiriladi. Hech qachon limit / tarif haqida yozilmaydi."""
+    STAGES = ("ai_think_1", "ai_think_2", "ai_think_3", "ai_think_4")
+    TICK = 2.5
+
+    def __init__(self, message: Message, t: dict[str, str]) -> None:
+        self._m, self._t = message, t
+        self._bubble: Optional[Message] = None
+        self._task: Optional[asyncio.Task] = None
+        self._stage = 0
+        self._waiting = False
+
+    async def __aenter__(self) -> "Thinking":
+        try:
+            self._bubble = await self._m.answer(self._t[self.STAGES[0]])
+        except Exception:
+            self._bubble = None
+        self._task = asyncio.create_task(self._loop())
+        return self
+
+    async def _edit(self, key: str) -> None:
+        if self._bubble is None:
+            return
+        try:
+            await self._bubble.edit_text(self._t[key])
+        except Exception:
+            pass
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                await self._m.bot.send_chat_action(self._m.chat.id, ChatAction.TYPING)
+            except Exception:
+                pass
+            await asyncio.sleep(self.TICK)
+            if self._waiting:
+                continue
+            if self._stage < len(self.STAGES) - 1:
+                self._stage += 1
+                await self._edit(self.STAGES[self._stage])
+
+    async def waiting(self, attempt: int = 0) -> None:
+        """AI navbatda (ikkala model ham vaqtincha band)."""
+        if not self._waiting:
+            self._waiting = True
+            await self._edit("ai_think_queue")
+
+    async def __aexit__(self, *exc) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            try:
+                await self._task
+            except BaseException:
+                pass
+        if self._bubble is not None:
+            try:
+                await self._bubble.delete()
+            except Exception:
+                pass
 
 
 def _n(x: float) -> str:
@@ -128,11 +222,7 @@ async def _switch_language(message: Message, user: User, code: str, repo) -> Non
 
 async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Optional[FSMContext], ai_agent,
                   repo=None) -> None:
-    """🤖 AI yordamchi: matn / ovoz / rasm. Javob kelguncha «yozmoqda…» ko'rsatiladi."""
-    try:
-        await message.bot.send_chat_action(message.chat.id, ChatAction.TYPING)
-    except Exception:
-        pass
+    """🤖 AI yordamchi: matn / ovoz / rasm. Javob kelguncha 🧠 jonli «tahlil» pufagi ko'rsatiladi."""
     audio = image = None
     try:
         if message.voice or message.photo:
@@ -144,9 +234,10 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
                 audio = data
             else:
                 image = data
-        reply = await ai_agent.ask(user.id, user.role, t.get("lang_code", "uz"),
-                                   text=message.text or message.caption or "", audio=audio, image=image,
-                                   name=user.full_name)
+        async with Thinking(message, t) as thinking:
+            reply = await ai_agent.ask(user.id, user.role, t.get("lang_code", "uz"),
+                                       text=message.text or message.caption or "", audio=audio, image=image,
+                                       name=user.full_name, on_wait=thinking.waiting)
     except AgentDenied:
         await message.answer(t["unknown_command"], reply_markup=main_menu_kb(t, user.role, user.real_role))
         return
@@ -172,6 +263,9 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         t = get_texts(reply.new_lang)
         if not reply.drafts:
             return
+    elif reply.dashboard and not reply.drafts and not reply.files and reply.list is None:
+        await launch_dashboard(message, t, user)       # 📊 faqat bitta ixcham xabar + tugma
+        return
     else:
         if markup is None and reply.analytic and not reply.list_paged:
             # 📊 Jonli Dashboard + 📄 Batafsil (to'liq ro'yxat bo'lsa)
@@ -188,11 +282,9 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         await message.answer_document(BufferedInputFile(data, filename=name),
                                       caption=t["ai_file_caption"].format(name=name))
     if reply.dashboard:
-        kb = dashboard_kb(t)
-        if kb is not None:
-            await message.answer(t["ai_dash_card"], reply_markup=kb)
+        await launch_dashboard(message, t, user)
     for draft in reply.drafts:                     # ✍️ yozish faqat tasdiqlangandan keyin
-        await message.answer(draft.card, reply_markup=confirm_kb(t, draft.id))
+        await message.answer(draft.card, reply_markup=draft_kb(t, draft))
 
 
 def ai_dashboard_allowed(role) -> bool:
@@ -225,6 +317,10 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
         return
     if ai_on and message.text and is_trivial(message.text):
         ai_on = False                              # «+», «.», «ok», emoji — API chaqirilmaydi
+    if (message.text and not in_flow and ai_dashboard_allowed(user.role)
+            and dashboard_intent(message.text)):
+        await launch_dashboard(message, t, user)        # 📊 «Dashboard ochilsin» — 0 token, darhol
+        return
     if message.text and not message.text.startswith("/"):
         if ai_on and _looks_like_question(message.text):
             await _ask_ai(message, t, user, state, ai_agent, repo)

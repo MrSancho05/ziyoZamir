@@ -12,6 +12,7 @@ from app.middlewares.access import AccessMiddleware
 from app.services.access import check_admins_reachable
 from app.services import cache_bus
 from app.services.ai_agent import AIAgent
+from app.services.stock_alerts import DeficitTracker, StockAlerts
 from app.services.supplier_debts import SupplierDebtService
 from app.storage.audit import AuditLog
 from app.services.attendance import AttendanceService
@@ -113,6 +114,17 @@ async def main() -> None:
     except Exception:
         logging.exception("Qarz varaqlarini tayyorlab bo'lmadi (keyingi yozishda qayta urinadi)")
     warehouse.debts = debts
+
+    # 📦 Sklad nazoratchisiga darhol PDF: ⚠️ yangi tanqis mahsulot va 🆕 yangi mahsulot (+ Admin nusxasi)
+    stock_alerts = StockAlerts(bot, repo, settings.timezone)
+    warehouse.deficit_tracker = DeficitTracker()
+    warehouse.deficit_tracker.listener = stock_alerts.on_deficit
+    warehouse.on_new_product = stock_alerts.on_new_product
+    try:
+        await warehouse.catalog(force=True)            # boshlang'ich tanqislar (xabarsiz eslab qolinadi)
+        await warehouse.directory("product")           # 🌐 Справочник uz / кирилл nomlari
+    except Exception:
+        logging.exception("Katalogni oldindan o'qib bo'lmadi")
 
     # 🤖 AI yordamchi (Gemini): GEMINI_API_KEY bo'lmasa — o'chiq, bot avvalgidek ishlaydi
     ai_agent = None

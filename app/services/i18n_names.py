@@ -85,11 +85,32 @@ def _uz_name(name: str) -> str:
     return re.sub(r"[А-Яа-яЁёЎўҚқҒғҲҳ]+", word, s)
 
 
+# Справочник: «Наименование (UZ Lotin)» / «Наименование (UZ Кирилл)» ustunlaridagi nomlar (kanonik nom kalit).
+# Bo'sh bo'lsa — avtomatik (lug'at + transliteratsiya).
+_OVERRIDES: Dict[str, Dict[str, str]] = {}
+
+
+def set_name_overrides(mapping: Dict[str, Dict[str, str]]) -> None:
+    global _OVERRIDES
+    _OVERRIDES = {str(k).strip().casefold(): v for k, v in mapping.items()}
+
+
+def auto_names(name: str) -> Tuple[str, str]:
+    """(uz lotin, ўзбек кирилл) — lug'at + transliteratsiya (Справочник ustunlarini to'ldirish uchun)."""
+    uz = _uz_name(name)
+    return uz, latin_to_cyrillic(uz)
+
+
 def localize_product_name(name: str, lang: str) -> str:
     if lang == "ru" or not name:
         return name
+    o = _OVERRIDES.get(str(name).strip().casefold())
+    if o and o.get(lang):
+        return o[lang]
     uz = _uz_name(name)
-    return latin_to_cyrillic(uz) if lang == "cyrl" else uz
+    if lang == "cyrl":
+        return latin_to_cyrillic(o["uz"]) if o and o.get("uz") else latin_to_cyrillic(uz)
+    return uz
 
 
 def localize_unit(unit: str, lang: str) -> str:
@@ -135,7 +156,8 @@ def _norm(text: str) -> str:
 
 def aliases(name: str) -> List[str]:
     """Kanonik nom + o'zbek lotin + kirill ko'rinishi (normalize qilingan)."""
-    out = {_norm(name), _norm(_uz_name(name)), _norm(latin_to_cyrillic(_uz_name(name)))}
+    out = {_norm(name), _norm(_uz_name(name)), _norm(latin_to_cyrillic(_uz_name(name))),
+           _norm(localize_product_name(name, "uz")), _norm(localize_product_name(name, "cyrl"))}
     return [a for a in out if a]
 
 
@@ -163,6 +185,7 @@ def fuzzy_any(query: str, catalog_names: Sequence[str], limit: int = 3) -> List[
     for n in catalog_names:
         by_alias.setdefault(n, n)
         by_alias.setdefault(_uz_name(n), n)
+        by_alias.setdefault(localize_product_name(n, "uz"), n)
     hits = search_products(query, list(by_alias), limit=limit * 2)
     out: List[str] = []
     for h in hits:

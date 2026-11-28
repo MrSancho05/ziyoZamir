@@ -46,12 +46,16 @@ HISTORY_TTL = 600.0          # 10 daqiqa jim turilsa xotira o'chadi
 MAX_DRAFTS_PER_ASK = 6
 MAX_OUTPUT_TOKENS = 2048          # uzun ro'yxatlar baribir sahifalanadi (modelga 10 tadan ko'p berilmaydi)
 TEMPERATURE = 0.2            # faqat 1.x / 2.x modellarga: Gemini 3+ da temperature eskirgan (e'tiborsiz)
+RETRY_DELAYS = (5, 12, 25, 45, 60)   # ikkala model ham band: ko'rinmas navbat (soniya)
 PRIMARY_SKIP = 60.0          # asosiy model 429 bersa — shuncha soniya to'g'ridan-to'g'ri zaxiraga
 FALLBACK_CODES = (429, 503, 404)
 MAX_ANSWER = 3800
 MAX_RANGE_DAYS = 366
 
 AI_ROLES = (Role.ADMIN, Role.BOSS)    # faqat permissions.py dagi USE_AI (🎭 boshqa rolda — o'sha rol bo'yicha)
+
+
+LANG_NAMES_SHORT = {"uz": "O'zbekcha (Lotin)", "cyrl": "Ўзбекча (Кирилл)", "ru": "Русский"}
 
 
 class AgentBusy(Exception):
@@ -207,6 +211,26 @@ class Tool:
     write: bool = False
 
 
+def _falsy(v: Any) -> bool:
+    """notify_boss=false / "no" / 0 -> True (jim)."""
+    if v is None or v == "":
+        return False
+    if isinstance(v, bool):
+        return not v
+    return str(v).strip().lower() in ("false", "no", "0", "off", "yo'q", "нет")
+
+
+_QUIET_RE = re.compile(r"(boss\w*\s*(ga|га)?\s*(yuborma|yuborilmasin|jo'natma|юборма|юборилмасин|жўнатма)|"
+                       r"(yuborma|yuborilmasin|юборма|юборилмасин)\w*\s*boss|"
+                       r"не\s+(отправля\w*|присыла\w*|сообща\w*)\s+(босс|руковод|начальн)|"
+                       r"без\s+(уведомлени\w*\s+)?(босс|руковод))", re.IGNORECASE)
+
+
+def wants_quiet(text: str) -> bool:
+    """«buni bossga yuborma», «bossga yuborilmasin», «не отправляй боссу» — 🔕."""
+    return bool(_QUIET_RE.search(str(text or "")))
+
+
 def _perm(*perms: Permission) -> Callable[[Optional[Role]], bool]:
     return lambda role: ai_allowed(role) and any(has_permission(role, p) for p in perms)
 
@@ -235,6 +259,7 @@ class AIAgent:
         self.fallback_model = fallback_model if fallback_model and fallback_model != model else None
         self._tz = tz
         self._wh, self._flows, self._shop, self._att, self._pending = warehouse, flows, shop, attendance, pending
+        self.retry_delays: Sequence[float] = RETRY_DELAYS
         self._debts, self._att_store = debts, att_store
         self._client = client
         if self._client is None and api_key:
@@ -344,8 +369,11 @@ class AIAgent:
                   "min_stock": {"type": N, "description": "Мин. остаток (> 0)"},
                   "pack": {"type": N, "description": "1 karobkadagi dona (ixtiyoriy, standart 1)"}},
                  ["name", "unit", "min_stock"], _writer(Permission.MANAGE_WAREHOUSE), self._w_product, True),
-            Tool("draft_rename_product", "✏️ Mahsulot nomini barcha varaqlarda o'zgartirish.",
-                 {"product": product, "new_name": {"type": S, "description": "Yangi nom"}}, ["product", "new_name"],
+            Tool("draft_rename_product", "✏️ Mahsulot nomini o'zgartirish. language: ru — asosiy (rus) nom barcha "
+                 "varaqlarda (standart); uz — faqat o'zbekcha (lotin) nom; cyrl — faqat ўзбекча (кирилл) nom "
+                 "(Справочник ning alohida ustunlari, formulalar o'zgarmaydi).",
+                 {"product": product, "new_name": {"type": S, "description": "Yangi nom"},
+                  "language": {"type": S, "description": "ru | uz | cyrl (bo'sh — ru)"}}, ["product", "new_name"],
                  _writer(Permission.MANAGE_WAREHOUSE), self._w_rename, True),
             Tool("draft_delete_product", "🗑 Mahsulotni katalogdan (Остатки и Расходы va Справочник) o'chirish.",
                  {"product": product}, ["product"], _writer(Permission.MANAGE_WAREHOUSE), self._w_del_product, True),
@@ -882,7 +910,7 @@ class AIAgent:
         return self._draft(ctx, "product", {"name": name, "category": cat, "unit": unit, "pack": pk, "min": mn},
                            card)
 
-    async def _w_rename(self, ctx: Ctx, product: str = "", new_name: str = "") -> Any:
+    async def _w_rename(self, ctx: Ctx, product: str = "", new_name: str = "", language: str = "") -> Any:
         t = get_texts(ctx.lang)
         p, err = await self._need_product(product)
         if err:
@@ -890,6 +918,12 @@ class AIAgent:
         new = _clean(new_name, 100)
         if len(new) < 2:
             return {"error": "new_name required"}
+        lg = str(language or "").strip().lower()
+        lg = "cyrl" if lg in ("cyrl", "cyrillic", "kirill", "кирилл") else "uz" if lg in ("uz", "latin", "lotin") else "ru"
+        if lg != "ru":
+            card = t["ai_d_rename_lang"].format(old=html.escape(localize_product_name(p.name, lg)),
+                                                new=html.escape(new), lang=LANG_NAMES_SHORT[lg], canon=html.escape(p.name))
+            return self._draft(ctx, "rename", {"old": p.name, "new": new, "lang": lg}, card)
         dup = exact_match(new, [x.name for x in await self._wh.catalog()])
         if dup and dup != p.name:
             return {"error": "already_exists", "name": dup}
@@ -1164,6 +1198,9 @@ class AIAgent:
         perm = {"top_products": Permission.VIEW_TOP_PRODUCTS, "other_expenses": Permission.VIEW_EXPENSES, "shop_expenses": Permission.VIEW_EXPENSES,
                 "attendance": Permission.VIEW_ATTENDANCE, "payroll": Permission.VIEW_ATTENDANCE,
                 "debts": Permission.VIEW_DEBTS}
+        if rep in ("deficit", "all_stock") and self._wh is not None:
+            # 📄 menyudagi tugmalar bilan AYNAN bir xil generator (DejaVu PDF / utf-8-sig CSV), nomlar to'liq
+            return await self._native_stock_file(ctx, rep, fmt)
         if rep in ("last", "last_list", "current"):
             lst = ai_lists.get(ctx.user_id)
             if lst is None:
@@ -1182,6 +1219,33 @@ class AIAgent:
         ctx.files.append((data, f"{lst.filename}_{stamp}.{fmt}"))
         return {"status": "file_attached", "format": fmt, "rows": len(lst.rows),
                 "note": t["ai_file_note"]}
+
+    async def _native_stock_file(self, ctx: Ctx, rep: str, fmt: str) -> Any:
+        """Tanqis / barcha mahsulotlar: app/handlers/download.py dagi generatorlar (build_rows + build_pdf,
+        build_deficit_csv / build_all_products_csv). Nom foydalanuvchi yozuvida (uz / cyrl / ru)."""
+        import asyncio
+        from app.models import DeficitItem
+        from app.services.reports.csv_report import build_all_products_csv, build_deficit_csv
+        from app.services.reports.deficit_report import build_pdf, build_rows
+        t = get_texts(ctx.lang)
+        catalog = await self._wh.catalog(force=True)
+        items = [DeficitItem(name=p.name, stock=max(float(p.stock or 0), 0.0), norm=max(float(p.min_stock or 0), 0.0),
+                             is_deficit=bool(p.is_low)) for p in catalog]
+        if rep == "deficit":
+            items = [i for i in items if i.is_deficit]
+        if not items:
+            return {"error": "nothing to export"}
+        stamp = self.today().strftime("%Y-%m-%d")
+        if fmt == "csv":
+            data = (build_deficit_csv if rep == "deficit" else build_all_products_csv)(items, t, ctx.lang)
+            name = t["csv_filename"] if rep == "deficit" else t["all_csv_filename"]
+        else:
+            rows = build_rows(items, catalog, ctx.lang)
+            title = t["rep_title_def"] if rep == "deficit" else t["rep_title_all"]
+            data = await asyncio.to_thread(build_pdf, rows, t, title, self._tz)
+            name = f"{t['rep_file_def'] if rep == 'deficit' else t['rep_file_all']}_{stamp}.pdf"
+        ctx.files.append((data, name))
+        return {"status": "file_attached", "format": fmt, "rows": len(items), "note": t["ai_file_note"]}
 
     # ---- 📝 yo'qlama ----
     @staticmethod
@@ -1351,8 +1415,14 @@ class AIAgent:
         if tool is None or not (tool.allow(ctx.role) or (trusted and tool.write)):
             return {"error": "tool not allowed for this role"}
         allowed = {k: v for k, v in (args or {}).items() if k in tool.params}
+        allowed.pop("notify_boss", None)
+        quiet = _falsy((args or {}).get("notify_boss")) if tool.write else False
+        before = len(ctx.drafts)
         try:
             result = await tool.run(ctx, **allowed)
+            if quiet:
+                for d in ctx.drafts[before:]:
+                    d.payload["notify_boss"] = False      # 🔕 Bossga yuborilmasin
         except Exception as e:
             logger.exception("AI vositasi xatosi: %s", name)
             return {"error": type(e).__name__}
@@ -1368,7 +1438,9 @@ class AIAgent:
         language = {"ru": "Russian", "cyrl": "Uzbek in CYRILLIC script (Ўзбек кирилл ёзуви)"}.get(
             lang, "Uzbek in LATIN script (o'zbek lotin)")
         caps = _plain(t.get(f"caps_{role.value}" if role else "caps_admin", "") or t.get("caps_admin", ""))
-        common = ("Nothing is saved until the user presses ✅ Tasdiqlash on each card created by a draft_* / create_* "
+        common = ("If the user says not to notify the boss («bossga yuborma», «bossga yuborilmasin», «не отправляй "
+                  "боссу»), pass notify_boss=false to the draft tool. "
+                  "Nothing is saved until the user presses ✅ Tasdiqlash on each card created by a draft_* / create_* "
                   "tool; never claim something is saved. If a tool returns an error (missing data, ambiguous name, "
                   "not enough stock), ask ONE short question. For PDF/CSV requests call export_file. For "
                   "'dashboard / grafik / Jonli Dashboard' call open_live_dashboard.")
@@ -1409,6 +1481,10 @@ class AIAgent:
         decls = []
         for tool in self.tools_for(role):
             params = None
+            if tool.write and "notify_boss" not in tool.params:
+                tool.params = dict(tool.params, notify_boss={
+                    "type": "string", "description": "false — 🔕 Boss/Admin ga xabar yuborilmasin "
+                    "(«bossga yuborma», «bossga yuborilmasin»); bo'sh — odatdagidek"})
             if tool.params:
                 params = types.Schema(
                     type=types.Type.OBJECT,
@@ -1430,6 +1506,30 @@ class AIAgent:
         return types.GenerateContentConfig(**kwargs)
 
     async def _generate(self, contents: List[Any], role: Optional[Role], lang: str, state: Dict[str, Any]):
+        """Ikkala model ham vaqtincha band bo'lsa (daqiqalik cheklov) — so'rov ichki navbatga qo'yiladi va
+        `retry_delays` (5, 12, 25, 45, 60 s) bilan qayta uriniladi; foydalanuvchiga faqat «chuqur tahlil» pufagi
+        ko'rinadi (`state["on_wait"]`). Hammasi tugasa ham band — AgentBusy."""
+        import asyncio
+        for attempt in range(len(self.retry_delays) + 1):
+            try:
+                return await self._generate_once(contents, role, lang, state)
+            except AgentBusy:
+                if attempt >= len(self.retry_delays):
+                    raise
+                delay = self.retry_delays[attempt]
+                logger.info("Both Gemini models busy — queued, retry %d in %ss", attempt + 1, delay)
+                cb = state.get("on_wait")
+                if cb is not None:
+                    try:
+                        await cb(attempt)
+                    except Exception:
+                        logger.debug("on_wait xatosi", exc_info=True)
+                await asyncio.sleep(delay)
+                state.pop("model", None)
+                self._primary_down_until = 0.0         # oyna ochilgan bo'lishi mumkin — avval asosiy model
+        raise AgentBusy()
+
+    async def _generate_once(self, contents: List[Any], role: Optional[Role], lang: str, state: Dict[str, Any]):
         """Asosiy model -> (429 / 503 / 404) -> zaxira model. `state["model"]` — shu navbatda ishlayotgan model
         (zaxiraga o'tilgach navbat oxirigacha zaxirada qoladi)."""
         from google.genai import errors
@@ -1457,7 +1557,7 @@ class AIAgent:
                     continue
                 if code == 429 and all(c == 429 for c in codes):
                     raise AgentBusy() from e
-                if code in (429, 503) and len(models) == 1:
+                if code in (429, 503) and (len(models) == 1 or all(c in (429, 503) for c in codes)):
                     raise AgentBusy() from e
                 raise
         raise AgentBusy()
@@ -1478,7 +1578,7 @@ class AIAgent:
 
     async def ask(self, user_id: int, role: Optional[Role], lang: str, text: str = "",
                   audio: Optional[bytes] = None, image: Optional[bytes] = None,
-                  image_mime: str = "image/jpeg", name: str = "") -> AgentReply:
+                  image_mime: str = "image/jpeg", name: str = "", on_wait=None) -> AgentReply:
         """Javob (Telegram HTML) + tasdiqlash kerak bo'lgan qoralamalar + (bo'lsa) yangi til."""
         if not self.enabled:
             raise RuntimeError("AI agent is disabled")
@@ -1498,7 +1598,7 @@ class AIAgent:
         history = self._history_for(user_id)
         contents: List[Any] = list(history) + [types.Content(role="user", parts=parts)]
         answer = ""
-        run: Dict[str, Any] = {}
+        run: Dict[str, Any] = {"on_wait": on_wait}
         async with self._sem:
             for _ in range(MAX_ROUNDS):
                 resp = await self._generate(contents, role, ctx.new_lang or lang, run)
@@ -1520,5 +1620,8 @@ class AIAgent:
         note = (text or "").strip() or ("[voice]" if audio else "[photo]")
         history.append(types.Content(role="user", parts=[types.Part(text=note[:500])]))
         history.append(types.Content(role="model", parts=[types.Part(text=answer[:800])]))
+        if wants_quiet(text):                                # 🔕 matnda «bossga yuborma» — barcha kartalar jim
+            for d in ctx.drafts:
+                d.payload["notify_boss"] = False
         return AgentReply(to_telegram_html(answer), ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
                           ctx.dashboard, ctx.analytic)

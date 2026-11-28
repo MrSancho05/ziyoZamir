@@ -92,23 +92,21 @@ def download_kb(t: dict[str, str], kind: str = "def") -> InlineKeyboardMarkup:
     ])
 
 
-def pagination_kb(page: int, total_pages: int, t: dict[str, str], kind: str = "def") -> InlineKeyboardMarkup:
-    nav = []
-    if page > 0:
-        nav.append(_btn(t["btn_prev"], PageCb(page=page - 1, kind=kind)))
-    nav.append(_btn(f"📄 {page + 1}/{total_pages}", MenuCb(action="noop", kind=kind)))
-    if page < total_pages - 1:
-        nav.append(_btn(t["btn_next"], PageCb(page=page + 1, kind=kind)))
-
-    jumps = []
-    if page > 0:
-        jumps.append(_btn(t["btn_first"], PageCb(page=0, kind=kind)))
-    if page < total_pages - 1:
-        jumps.append(_btn(t["btn_last"], PageCb(page=total_pages - 1, kind=kind)))
-
-    rows = [nav]
-    if jumps:
-        rows.append(jumps)
+def pagination_kb(page: int, total_pages: int, t: dict[str, str], kind: str = "def",
+                  can_download: bool = False) -> InlineKeyboardMarkup:
+    """Ixcham, faqat emoji: [⏪] [⬅️] [📄 1/N] [➡️] [⏩] + [📄 PDF] [📊 CSV]. Har bosish — o'sha xabar tahrirlanadi."""
+    last = max(total_pages - 1, 0)
+    rows = []
+    if total_pages > 1:
+        rows.append([
+            _btn("⏪", PageCb(page=0, kind=kind)),
+            _btn("⬅️", PageCb(page=max(page - 1, 0), kind=kind)),
+            _btn(f"📄 {page + 1}/{total_pages}", MenuCb(action="noop", kind=kind)),
+            _btn("➡️", PageCb(page=min(page + 1, last), kind=kind)),
+            _btn("⏩", PageCb(page=last, kind=kind)),
+        ])
+    if can_download:
+        rows.append([_btn("📄 PDF", DownloadCb(fmt="pdf", kind=kind)), _btn("📊 CSV", DownloadCb(fmt="csv", kind=kind))])
     rows.append([_btn(t["back_to_main"], MenuCb(action="back", kind=kind))])
     return _kb(rows)
 
