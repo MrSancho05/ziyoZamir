@@ -1930,7 +1930,7 @@ _V15_TEXTS = {
         "ai_list_search_products": "Topilgan mahsulotlar",
         "ai_list_all_stock": "Ombor qoldiqlari",
         "ai_list_unpriced_inflows": "Narxi kiritilmagan kirimlar",
-        "ai_list_debts_summary": "Do'konlarga qarzlar",
+        "ai_list_get_supplier_debts": "Do'konlarga qarzlar",
         "ai_list_other_expenses": "Boshqa xarajatlar",
         "ai_list_shop_expenses": "Do'kon xarajati (kunlar bo'yicha)",
         "ai_list_attendance_summary": "Davomat",
@@ -1996,7 +1996,7 @@ _V15_TEXTS = {
         "ai_list_search_products": "Найденные товары",
         "ai_list_all_stock": "Остатки склада",
         "ai_list_unpriced_inflows": "Приходы без цены",
-        "ai_list_debts_summary": "Долги магазинам",
+        "ai_list_get_supplier_debts": "Долги магазинам",
         "ai_list_other_expenses": "Прочие расходы",
         "ai_list_shop_expenses": "Расход магазина (по дням)",
         "ai_list_attendance_summary": "Посещаемость",
@@ -2088,6 +2088,50 @@ _V16_TEXTS = {
     },
 }
 for _lang, _texts in _V16_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
+# ---------------- v17: 🏪 do'konlar va qarz yozuvlari CRUD ----------------
+_V17_TEXTS = {
+    "uz": {
+        "ai_debt_t_purchase": "💳 Qarzga xarid",
+        "ai_debt_t_payment": "✅ To'lov",
+        "ai_col_type": "Turi",
+        "ai_list_search_supplier_debt_entries": "Qarz yozuvlari",
+        "ai_d_store_add": "🏪 <b>Yangi do'kon — tasdiqlang</b>\n🏪 {store}\n📊 Boshlang'ich qarz: <b>0</b> so'm\n<i>Баланс магазинов va Справочник «Поставщики» ga qo'shiladi.</i>",
+        "ai_d_store_rename": "✏️ <b>Do'kon nomini o'zgartirish — tasdiqlang</b>\n🏪 {old} → <b>{new}</b>\n📒 {n} ta yozuv\n<i>Долги магазинам, Баланс магазинов, Справочник, Приход va bot bazasida.</i>",
+        "ai_d_store_del": "🗑 <b>Do'konni butunlay o'chirish — tasdiqlang</b>\n🏪 {store}\n📒 {n} ta xarid / to'lov yozuvi ham o'chiriladi (Долги магазинам, Баланс магазинов, Справочник). Qaytarib bo'lmaydi.{warn}",
+        "ai_store_debt_warn": "⚠️ <b>Diqqat: bu do'kondan {debt} so'm qarz bor!</b>",
+        "ai_d_debt_edit": "✏️ <b>Qarz yozuvini tahrirlash — tasdiqlang</b>\n#{id} · 📅 {date} · 🏪 {store}\n{type}\n{changes}\n📊 Do'kon qarzi: {old} → <b>{new}</b> so'm",
+        "ai_d_debt_del": "🗑 <b>Qarz yozuvini o'chirish — tasdiqlang</b>\n#{id} · 📅 {date} · 🏪 {store}\n{type}: <b>{amount}</b> so'm · 📦 {desc}\n📊 Do'kon qarzi: {old} → <b>{new}</b> so'm",
+        "ai_done_store_add": "🏪 «{store}» ro'yxatga olindi (qarz 0).",
+        "ai_done_store_rename": "🏪 «{old}» → «{new}»: barcha varaqlarda yangilandi ({n} ta yozuv).",
+        "ai_done_store_del": "🗑 «{store}» tizimdan o'chirildi ({n} ta yozuv bilan).",
+        "ai_done_debt_edit": "✏️ Yozuv #{id} yangilandi. Do'kon qarzi: <b>{debt}</b> so'm.",
+        "ai_done_debt_del": "🗑 Yozuv #{id} o'chirildi. Do'kon qarzi: <b>{debt}</b> so'm.",
+        "ai_fail_debt_moved": "⚠️ Bajarilmadi: bu yozuv tasdiqlashdan oldin o'zgargan yoki o'chirilgan. Qaytadan so'rang.",
+        "ai_fail_debt_negative": "⚠️ Bajarilmadi: do'kon qarzi manfiy bo'lib qoladi (hozir {debt} so'm).",
+    },
+    "ru": {
+        "ai_debt_t_purchase": "💳 Покупка в долг",
+        "ai_debt_t_payment": "✅ Оплата",
+        "ai_col_type": "Тип",
+        "ai_list_search_supplier_debt_entries": "Записи долгов",
+        "ai_d_store_add": "🏪 <b>Новый магазин — подтвердите</b>\n🏪 {store}\n📊 Начальный долг: <b>0</b> сум\n<i>Добавляется в «Баланс магазинов» и Справочник «Поставщики».</i>",
+        "ai_d_store_rename": "✏️ <b>Переименовать магазин — подтвердите</b>\n🏪 {old} → <b>{new}</b>\n📒 Записей: {n}\n<i>Долги магазинам, Баланс магазинов, Справочник, Приход и база бота.</i>",
+        "ai_d_store_del": "🗑 <b>Удалить магазин полностью — подтвердите</b>\n🏪 {store}\n📒 Также удаляются записи покупок / оплат: {n} (Долги магазинам, Баланс магазинов, Справочник). Необратимо.{warn}",
+        "ai_store_debt_warn": "⚠️ <b>Внимание: у этого магазина долг {debt} сум!</b>",
+        "ai_d_debt_edit": "✏️ <b>Изменить запись долга — подтвердите</b>\n#{id} · 📅 {date} · 🏪 {store}\n{type}\n{changes}\n📊 Долг магазину: {old} → <b>{new}</b> сум",
+        "ai_d_debt_del": "🗑 <b>Удалить запись долга — подтвердите</b>\n#{id} · 📅 {date} · 🏪 {store}\n{type}: <b>{amount}</b> сум · 📦 {desc}\n📊 Долг магазину: {old} → <b>{new}</b> сум",
+        "ai_done_store_add": "🏪 «{store}» зарегистрирован (долг 0).",
+        "ai_done_store_rename": "🏪 «{old}» → «{new}»: обновлено на всех листах (записей: {n}).",
+        "ai_done_store_del": "🗑 «{store}» удалён из системы (вместе с записями: {n}).",
+        "ai_done_debt_edit": "✏️ Запись #{id} обновлена. Долг магазину: <b>{debt}</b> сум.",
+        "ai_done_debt_del": "🗑 Запись #{id} удалена. Долг магазину: <b>{debt}</b> сум.",
+        "ai_fail_debt_moved": "⚠️ Не выполнено: запись изменилась или удалена до подтверждения. Повторите запрос.",
+        "ai_fail_debt_negative": "⚠️ Не выполнено: долг магазину станет отрицательным (сейчас {debt} сум).",
+    },
+}
+for _lang, _texts in _V17_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
 

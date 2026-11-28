@@ -52,6 +52,7 @@ DIR_NEEDLES = {UNIT_KIND: ("Ед. изм.", "ед. изм", "ед.изм"), MAST
                PRODUCT: ("Наименование товара", "наименование"), RESPONSIBLE: ("Ответственные", "ответствен")}
 # Справочник: mahsulot nomining o'zbekcha ustunlari (Table4 o'ng tomonida). «Наименование товара» (rus, kanonik)
 # o'zgarmaydi — Приход / Расход / Остатки и Расходы dagi SUMIFS formulalari buzilmaydi.
+DIR_SUPPLIER_HEADER = "Поставщики"            # 🏪 do'konlar ro'yxati (Справочник o'ng tomonida)
 DIR_UZ_HEADER = "Наименование (UZ Lotin)"
 DIR_CYRL_HEADER = "Наименование (UZ Кирилл)"
 DEFAULT_UNITS = ("шт", "кг", "м", "литр", "компл", "пачка", "рулон", "лист", "кв. м", "баллон", "банка", "мешок",
@@ -543,6 +544,106 @@ class WarehouseService:
         if data:
             ws.batch_update(data, value_input_option=ValueInputOption.raw)
         return bool(data)
+
+    # ---------- 🏪 Справочник «Поставщики» ----------
+    def _supplier_col_sync(self, ws, values: List[List[Any]], create: bool) -> Tuple[int, Optional[int]]:
+        h = self._dir_header_index(values)
+        header = list(values[h]) if values else []
+        col = _find_col(header, DIR_SUPPLIER_HEADER)
+        if col is None and create:
+            width = len(header)
+            while width > 0 and not str(header[width - 1]).strip():
+                width -= 1
+            col = width
+            if ws.col_count < width + 1:
+                ws.add_cols(width + 1 - ws.col_count)
+            ws.update([[DIR_SUPPLIER_HEADER]], rowcol_to_a1(h + 1, col + 1), value_input_option=ValueInputOption.raw)
+            self._expand_table(ws, h, max(len(values), h + 1), width=width + 1)
+        return h, col
+
+    def _supplier_add_sync(self, name: str) -> bool:
+        try:
+            ws = self._ws(self.directory_tab)
+        except WorksheetNotFound:
+            return False
+        values = ws.get_all_values()
+        h, col = self._supplier_col_sync(ws, values, True)
+        last = h
+        for i, row in enumerate(values[h + 1:], start=h + 1):
+            v = str(_cell(row, col)).strip()
+            if v:
+                if _key(v) == _key(name):
+                    return False
+                last = i
+        target = last + 2
+        if ws.row_count < target:
+            ws.add_rows(target - ws.row_count + 50)
+        ws.update([[name]], rowcol_to_a1(target, col + 1), value_input_option=ValueInputOption.raw)
+        self._expand_table(ws, h, target)
+        return True
+
+    def _supplier_remove_sync(self, name: str) -> int:
+        try:
+            ws = self._ws(self.directory_tab)
+        except WorksheetNotFound:
+            return 0
+        values = ws.get_all_values()
+        h, col = self._supplier_col_sync(ws, values, False)
+        if col is None:
+            return 0
+        rows = [i for i, row in enumerate(values) if i > h and _key(_cell(row, col)) == _key(name)]
+        reqs = [{"deleteRange": {"range": {"sheetId": ws.id, "startRowIndex": r, "endRowIndex": r + 1,
+                                           "startColumnIndex": col, "endColumnIndex": col + 1},
+                                 "shiftDimension": "ROWS"}} for r in sorted(rows, reverse=True)]
+        if reqs:
+            self._sheets.spreadsheet.batch_update({"requests": reqs})
+        return len(reqs)
+
+    def _supplier_rename_sync(self, old: str, new: str) -> Dict[str, int]:
+        """Справочник «Поставщики» + Приход «Поставщик / Примечание» (aynan shu do'kon yozilgan kataklar)."""
+        out = {"directory": 0, "inflow": 0}
+        try:
+            ws = self._ws(self.directory_tab)
+            values = ws.get_all_values()
+            h, col = self._supplier_col_sync(ws, values, True)
+            data = [{"range": rowcol_to_a1(i + 1, col + 1), "values": [[new]]}
+                    for i, row in enumerate(values) if i > h and _key(_cell(row, col)) == _key(old)]
+            if data:
+                ws.batch_update(data, value_input_option=ValueInputOption.raw)
+            out["directory"] = len(data)
+        except WorksheetNotFound:
+            pass
+        if not out["directory"]:
+            self._supplier_add_sync(new)
+        try:
+            ws = self._ws(self.inflow_tab)
+            values = ws.get_all_values()
+            h = _header_index(values, "Наименование товара", "наименование")
+            col = self._inflow_cols(values[h] if values else [])["sup"]
+            if col is not None:
+                data = [{"range": rowcol_to_a1(i + 1, col + 1), "values": [[new]]}
+                        for i, row in enumerate(values) if i > h and _key(_cell(row, col)) == _key(old)]
+                if data:
+                    ws.batch_update(data, value_input_option=ValueInputOption.raw)
+                out["inflow"] = len(data)
+        except WorksheetNotFound:
+            pass
+        return out
+
+    async def add_supplier_dir(self, name: str) -> bool:
+        ok = await self._sheets.run(self._supplier_add_sync, name)
+        self._directory_ts = 0.0
+        return ok
+
+    async def remove_supplier_dir(self, name: str) -> int:
+        n = await self._sheets.run(self._supplier_remove_sync, name)
+        self._directory_ts = 0.0
+        return n
+
+    async def rename_supplier(self, old: str, new: str) -> Dict[str, int]:
+        res = await self._sheets.run(self._supplier_rename_sync, old, new)
+        self.invalidate()
+        return res
 
     async def set_localized_name(self, name: str, lang: str, value: str) -> None:
         """✏️ Bitta tildagi nomni alohida o'zgartirish. ru — kanonik nom (barcha varaqlarda, rename_product);

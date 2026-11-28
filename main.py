@@ -114,6 +114,7 @@ async def main() -> None:
     except Exception:
         logging.exception("Qarz varaqlarini tayyorlab bo'lmadi (keyingi yozishda qayta urinadi)")
     warehouse.debts = debts
+    debts.warehouse = warehouse                        # 🏪 Справочник «Поставщики» va Приход bilan sinxron
 
     # 📦 Sklad nazoratchisiga darhol PDF: ⚠️ yangi tanqis mahsulot va 🆕 yangi mahsulot (+ Admin nusxasi)
     stock_alerts = StockAlerts(bot, repo, settings.timezone)

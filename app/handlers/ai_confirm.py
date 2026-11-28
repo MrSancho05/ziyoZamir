@@ -39,6 +39,7 @@ KIND_PERMISSION = {
     "rename": W, "del_product": W, "dir_add": W, "dir_del": W, "shop": E, "clear_shop": E,
     "attendance": Permission.MARK_ATTENDANCE, "debt_purchase": W, "debt_pay": Permission.MANAGE_DEBTS,
     "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
+    "store_add": W, "store_rename": W, "store_del": W, "debt_edit": W, "debt_del": W,
 }
 
 
@@ -192,6 +193,43 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
     return out
 
 
+async def _execute_store_crud(draft: Draft, t: Dict[str, str], debts) -> str:
+    """🏪 Do'kon va qarz yozuvlari CRUD (Долги магазинам + Баланс магазинов + Справочник + Приход + SQLite)."""
+    p, kind = draft.payload, draft.kind
+    if kind == "store_add":
+        exact, _sim = await debts.find_store(p["name"])
+        if exact:
+            raise DraftFailed(t["ai_fail_exists"].format(name=escape(exact)))
+        name = await debts.register_store(p["name"])
+        return t["ai_done_store_add"].format(store=escape(name))
+    if kind == "store_rename":
+        exact, _sim = await debts.find_store(p["new"])
+        if exact and exact.casefold() != p["old"].casefold():
+            raise DraftFailed(t["ai_fail_exists"].format(name=escape(exact)))
+        res = await debts.rename_store(p["old"], p["new"])
+        return t["ai_done_store_rename"].format(old=escape(p["old"]), new=escape(p["new"]),
+                                                n=res.get("sqlite", 0))
+    if kind == "store_del":
+        res = await debts.delete_store(p["name"])
+        return t["ai_done_store_del"].format(store=escape(p["name"]), n=res.get("sqlite", 0))
+    e = await debts.entry(p["id"])
+    if e is None or [e.store, e.purchase, e.paid] != list(p["expect"]):
+        raise DraftFailed(t["ai_fail_debt_moved"])            # yozuv tasdiqlashgacha o'zgargan / o'chirilgan
+    if kind == "debt_edit":
+        cur = await debts.balance(e.store)
+        amount = p.get("amount")
+        delta = 0.0 if amount is None else (float(amount) - e.amount) * (1 if e.kind == "purchase" else -1)
+        if cur.debt + delta < -0.01:
+            raise DraftFailed(t["ai_fail_debt_negative"].format(debt=_n(cur.debt)))
+        new = await debts.edit_entry(e.id, None if amount is None else float(amount), p.get("description"),
+                                     date.fromisoformat(p["iso"]) if p.get("iso") else None)
+        bal = await debts.balance(new.store)
+        return t["ai_done_debt_edit"].format(id=e.id, debt=_n(bal.debt))
+    await debts.delete_entry(e.id)
+    bal = await debts.balance(e.store)
+    return t["ai_done_debt_del"].format(id=e.id, debt=_n(bal.debt))
+
+
 async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows, shop, pending,
                   settings: Settings, bot: Optional[Bot], repo: Optional[UserRepository], attendance=None,
                   att_store=None, debts=None) -> str:
@@ -203,6 +241,10 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         if attendance is None:
             raise DraftFailed(t["ai_fail_generic"])
         return await _execute_attendance(draft, t, user, attendance, att_store, settings, bot, repo)
+    if kind in ("store_add", "store_rename", "store_del", "debt_edit", "debt_del"):
+        if debts is None:
+            raise DraftFailed(t["ai_fail_generic"])
+        return await _execute_store_crud(draft, t, debts)
     if kind in ("debt_purchase", "debt_pay", "debt_settle_all"):
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])

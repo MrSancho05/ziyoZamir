@@ -134,6 +134,22 @@ def _parse_day(value: Any, default: Optional[date]) -> Optional[date]:
     return default
 
 
+def _kind(value: Any) -> str:
+    s = str(value or "").strip().lower()
+    if s.startswith(("pur", "xarid", "qarz", "покуп", "долг", "credit")):
+        return "purchase"
+    if s.startswith(("pay", "to'lov", "tolov", "оплат", "плат")):
+        return "payment"
+    return ""
+
+
+def _ru(iso: str) -> str:
+    try:
+        return date.fromisoformat(str(iso)[:10]).strftime("%d.%m.%Y")
+    except ValueError:
+        return str(iso)
+
+
 def _clean(value: Any, limit: int = 120) -> str:
     s = re.sub(r"\s+", " ", str(value or "")).strip().lstrip("=+@").strip()
     return s[:limit]
@@ -414,9 +430,49 @@ class AIAgent:
                   "start_date": {"type": S, "description": "Davr boshi YYYY-MM-DD (xarajat / davomat uchun)"},
                   "end_date": {"type": S, "description": "Davr oxiri YYYY-MM-DD"}},
                  ["report", "file_format"], _perm(Permission.DOWNLOAD_REPORTS), self._t_export),
-            Tool("debts_summary", "💳 Do'konlarga qarzlar: har do'kon bo'yicha jami xarid, to'langan, qolgan qarz. "
-                 "store berilsa — faqat shu do'kon.", {"store": {"type": S, "description": "Do'kon nomi (ixtiyoriy)"}},
+            Tool("get_supplier_debts", "💳 Barcha yetkazib beruvchi do'konlar (xaridsiz ro'yxatga olinganlari ham) va "
+                 "balanslari: jami xarid, to'langan, qolgan qarz. store berilsa — faqat shu do'kon.",
+                 {"store": {"type": S, "description": "Do'kon nomi (ixtiyoriy)"}},
                  [], _perm(Permission.VIEW_DEBTS), self._t_debts),
+            Tool("search_supplier_debt_entries", "🔎 «Долги магазинам» jurnalidagi xarid / to'lov yozuvlari: do'kon, "
+                 "sana, izoh matni yoki tur bo'yicha. Har yozuvda entry_id (#), varaq qatori, summa. Tahrirlash / "
+                 "o'chirishdan oldin shu bilan aniq yozuvni toping.",
+                 {"store": {"type": S, "description": "Do'kon nomi (ixtiyoriy)"}, "date": day,
+                  "text": {"type": S, "description": "Izohdagi so'z (ixtiyoriy)"},
+                  "kind": {"type": S, "description": "purchase (qarzga xarid) | payment (to'lov) | bo'sh"}},
+                 [], _perm(Permission.VIEW_DEBTS), self._t_debt_entries),
+            Tool("create_supplier_store", "🏪 Yangi yetkazib beruvchi do'konni ro'yxatga olish (xaridsiz ham, qarz 0): "
+                 "«Yangi do'kon qo'sh: Ideal Furnitura». O'xshash nom bo'lsa xato qaytadi — foydalanuvchidan so'rang; "
+                 "baribir qo'shish kerak bo'lsa force=yes.",
+                 {"name": {"type": S, "description": "Do'kon nomi"},
+                  "force": {"type": S, "description": "yes — o'xshash nom bo'lsa ham qo'shish"}},
+                 ["name"], _writer(Permission.MANAGE_WAREHOUSE), self._w_store_add, True),
+            Tool("rename_supplier_store", "✏️ Do'kon nomini HAMMA joyda o'zgartirish (Долги магазинам, Баланс "
+                 "магазинов, Справочник, Приход, SQLite): «Akfa do'koni nomini Akfa Plast deb o'zgartir».",
+                 {"store": {"type": S, "description": "Hozirgi nom"}, "new_name": {"type": S, "description": "Yangi nom"}},
+                 ["store", "new_name"], _writer(Permission.MANAGE_WAREHOUSE), self._w_store_rename, True),
+            Tool("delete_supplier_store", "🗑 Do'konni tizimdan BUTUNLAY o'chirish (barcha qarz / to'lov yozuvlari "
+                 "bilan). Qarzi bo'lsa kartada ogohlantirish chiqadi.",
+                 {"store": {"type": S, "description": "Do'kon nomi"}},
+                 ["store"], _writer(Permission.MANAGE_WAREHOUSE), self._w_store_delete, True),
+            Tool("edit_supplier_debt_entry", "✏️ Bugungi yoki o'tgan qarzga xarid / to'lov yozuvini tahrirlash: summa, "
+                 "izoh yoki sana. «Kecha Akfaga yozilgan 3 mln 200 ming qarzni 2 mln 800 mingga o'zgartir» -> "
+                 "store=Akfa, date=kecha, old_amount=3200000, new_amount=2800000. entry_id bo'lsa — aniq yozuv. "
+                 "Bir nechta mos kelsa ro'yxat qaytadi — qaysi biri ekanini so'rang.",
+                 {"entry_id": {"type": N, "description": "Yozuv # (search_supplier_debt_entries dan)"},
+                  "store": {"type": S, "description": "Do'kon nomi"}, "date": day,
+                  "kind": {"type": S, "description": "purchase | payment (ixtiyoriy)"},
+                  "old_amount": {"type": S, "description": "Hozirgi summa (yozuvni topish uchun, ixtiyoriy)"},
+                  "new_amount": {"type": S, "description": "Yangi summa"},
+                  "new_description": {"type": S, "description": "Yangi izoh"},
+                  "new_date": {"type": S, "description": "Yangi sana YYYY-MM-DD"}},
+                 [], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_edit, True),
+            Tool("delete_supplier_debt_entry", "🗑 Bitta qarzga xarid yoki to'lov yozuvini o'chirish (varaqdan qator "
+                 "butunlay o'chadi, balans qayta hisoblanadi). Topish — edit_supplier_debt_entry bilan bir xil.",
+                 {"entry_id": {"type": N, "description": "Yozuv #"}, "store": {"type": S, "description": "Do'kon nomi"},
+                  "date": day, "kind": {"type": S, "description": "purchase | payment (ixtiyoriy)"},
+                  "amount": {"type": S, "description": "Summa (topish uchun, ixtiyoriy)"}},
+                 [], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_delete, True),
             Tool("draft_store_purchase", "💳 Do'kondan QARZGA (nasiya) xarid qoralamasi: do'kon qarzi oshadi va Bossga "
                  "xabar boradi. Masalan «Akfa do'konidan 3 mln 200 mingga qarzga furnitura olindi».",
                  {"store": {"type": S, "description": "Do'kon nomi"},
@@ -1083,12 +1139,20 @@ class AIAgent:
                  for i in result.get("items", [])],
                 lambda r: f"{html.escape(str(r[0]))} · <b>{html.escape(str(r[1]))}</b> — {html.escape(str(r[2]))} · "
                           f"🏪 {html.escape(str(r[3]))}", "narxsiz")
-        if tool == "debts_summary":
+        if tool == "get_supplier_debts":
             return ai_lists.from_rows(
                 title, [t["ai_col_store"], t["ai_col_bought"], t["ai_col_paid"], t["ai_col_debt"], t["ai_col_date"]],
                 [[s["store"], s["purchased"], s["paid"], s["debt"], s["last"]] for s in result.get("stores", [])],
                 lambda r: f"🏪 <b>{html.escape(str(r[0]))}</b> — {t['ai_col_debt']}: <b>{_n(r[3])}</b> {cur} "
                           f"({t['ai_col_bought']} {_n(r[1])}, {t['ai_col_paid']} {_n(r[2])})", "qarzlar")
+        if tool == "search_supplier_debt_entries":
+            return ai_lists.from_rows(
+                title, ["#", t["ai_col_date"], t["ai_col_store"], t["ai_col_type"], t["ai_col_sum"], t["ai_col_desc"]],
+                [[e["entry_id"], e["date"], e["store"], e["type_label"], e["amount"], e["description"]]
+                 for e in result.get("entries", [])],
+                lambda r: f"#{r[0]} · {html.escape(_ru(str(r[1])))} · 🏪 <b>{html.escape(str(r[2]))}</b> — "
+                          f"{html.escape(str(r[3]))} <b>{_n(r[4])}</b> {cur} · {html.escape(str(r[5]) or '—')}",
+                "qarz_yozuvlari")
         if tool == "other_expenses":
             return ai_lists.from_rows(
                 title, [t["ai_col_date"], t["ai_col_cat"], t["ai_col_desc"], t["ai_col_sum"]],
@@ -1136,7 +1200,7 @@ class AIAgent:
 
     _LIST_KEYS = ("items", "matches", "stores", "rows", "workers", "entries")
     _ANALYTIC = {"top_products", "stock_value", "low_stock_products", "products_in_category", "warehouse_movements", "shop_expenses",
-                 "other_expenses", "attendance_summary", "payroll_summary", "debts_summary", "unpriced_inflows",
+                 "other_expenses", "attendance_summary", "payroll_summary", "get_supplier_debts", "unpriced_inflows",
                  "new_products_log"}
 
     def _paginate(self, tool: str, result: Any, ctx: Ctx) -> Any:
@@ -1187,7 +1251,7 @@ class AIAgent:
             "deficit": ("low_stock_products", lambda: self._t_low(ctx)),
             "all_stock": ("all_stock", lambda: self._all_stock(ctx)),
             "unpriced": ("unpriced_inflows", lambda: self._t_unpriced(ctx)),
-            "debts": ("debts_summary", lambda: self._t_debts(ctx)),
+            "debts": ("get_supplier_debts", lambda: self._t_debts(ctx)),
             "other_expenses": ("other_expenses", lambda: self._t_other(ctx, **args)),
             "shop_expenses": ("shop_expenses", lambda: self._t_shop(ctx, **args)),
             "attendance": ("attendance_summary", lambda: self._t_att(ctx, **args)),
@@ -1329,6 +1393,146 @@ class AIAgent:
                 "stores": [{"store": b.store, "purchased": _r(b.purchased), "paid": _r(b.paid), "debt": _r(b.debt),
                             "last": b.last_day} for b in balances]}
 
+    # ---- 🏪 do'konlar va qarz yozuvlari: CRUD ----
+    def _debt_json(self, e, lang: str) -> Dict[str, Any]:
+        t = get_texts(lang)
+        return {"entry_id": e.id, "row": e.sheet_row, "date": e.day, "store": e.store,
+                "type": e.kind, "type_label": _plain(t["ai_debt_t_" + e.kind]), "amount": _r(e.amount),
+                "description": e.description, "who": e.who}
+
+    async def _t_debt_entries(self, ctx: Ctx, store: str = "", date: str = "", text: str = "", kind: str = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        day = _parse_day(date, None) if date else None
+        rows = await self._debts.entries(_clean(store, 60), day, _clean(text, 60), _kind(kind), limit=60)
+        return {"count": len(rows), "entries": [self._debt_json(e, ctx.lang) for e in rows]}
+
+    async def _pick_entry(self, ctx: Ctx, entry_id: Any, store: str, date: str, kind: str, amount: Any):
+        """(DebtEntry, None) yoki (None, xato). Bir nechta mos kelsa — ro'yxat (foydalanuvchi tanlaydi)."""
+        if self._debts is None:
+            return None, {"error": "not configured"}
+        eid = int(_num(entry_id) or 0)
+        if eid:
+            e = await self._debts.entry(eid)
+            return (e, None) if e else (None, {"error": "entry not found", "entry_id": eid})
+        if not store and not date:
+            return None, {"error": "need entry_id, or store and/or date"}
+        day = _parse_day(date, None) if date else None
+        rows = await self._debts.entries(_clean(store, 60), day, "", _kind(kind), limit=60)
+        value = _money(amount) if str(amount or "").strip() else None
+        if value:
+            exact = [e for e in rows if abs(e.amount - value) < 0.01]
+            rows = exact or rows
+        if not rows:
+            return None, {"error": "no matching entries"}
+        if len(rows) > 1:
+            return None, {"error": "several entries match — ask the user which one (by #)",
+                          "entries": [self._debt_json(e, ctx.lang) for e in rows[:10]]}
+        return rows[0], None
+
+    async def _w_store_add(self, ctx: Ctx, name: str = "", force: str = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        t = get_texts(ctx.lang)
+        name = _clean(name, 60)
+        if len(name) < 2:
+            return {"error": "store name required"}
+        exact, similar = await self._debts.find_store(name)
+        if exact:
+            return {"error": "already_exists", "store": exact}
+        if similar and str(force or "").strip().lower() not in ("yes", "ha", "да", "true", "1"):
+            return {"error": "similar stores exist — ask the user (use force=yes to add anyway)", "similar": similar}
+        card = t["ai_d_store_add"].format(store=html.escape(name, quote=False))
+        return self._draft(ctx, "store_add", {"name": name}, card)
+
+    async def _need_store(self, store: str):
+        exact, similar = await self._debts.find_store(_clean(store, 60))
+        if exact:
+            return exact, None
+        if len(similar) == 1:
+            return similar[0], None
+        if similar:
+            return None, {"error": "ambiguous store — ask which one", "similar": similar}
+        return None, {"error": "store not found", "stores": (await self._debts.stores())[:20]}
+
+    async def _w_store_rename(self, ctx: Ctx, store: str = "", new_name: str = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        t = get_texts(ctx.lang)
+        old, err = await self._need_store(store)
+        if err:
+            return err
+        new = _clean(new_name, 60)
+        if len(new) < 2:
+            return {"error": "new_name required"}
+        dup, _sim = await self._debts.find_store(new)
+        if dup and dup.casefold() != old.casefold():
+            return {"error": "already_exists", "store": dup}
+        n = len(await self._debts.entries(old, limit=100000))
+        card = t["ai_d_store_rename"].format(old=html.escape(old, quote=False), new=html.escape(new, quote=False), n=n)
+        return self._draft(ctx, "store_rename", {"old": old, "new": new}, card)
+
+    async def _w_store_delete(self, ctx: Ctx, store: str = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        t = get_texts(ctx.lang)
+        name, err = await self._need_store(store)
+        if err:
+            return err
+        bal = await self._debts.balance(name)
+        n = len(await self._debts.entries(name, limit=100000))
+        warn = "\n\n" + t["ai_store_debt_warn"].format(debt=_n(bal.debt)) if bal.debt > 0.009 else ""
+        card = t["ai_d_store_del"].format(store=html.escape(name, quote=False), n=n, warn=warn)
+        return self._draft(ctx, "store_del", {"name": name, "debt": bal.debt}, card)
+
+    async def _w_debt_edit(self, ctx: Ctx, entry_id: Any = None, store: str = "", date: str = "", kind: str = "",
+                           old_amount: Any = None, new_amount: Any = None, new_description: str = "",
+                           new_date: str = "") -> Any:
+        t = get_texts(ctx.lang)
+        e, err = await self._pick_entry(ctx, entry_id, store, date, kind, old_amount)
+        if err:
+            return err
+        amount = _money(new_amount) if str(new_amount or "").strip() else None
+        if amount is not None and amount <= 0:
+            return {"error": "new_amount must be positive"}
+        desc = _clean(new_description, 200) or None
+        nday = _parse_day(new_date, None) if new_date else None
+        if nday is not None and nday > self.today():
+            return {"error": "date in the future"}
+        if amount is None and desc is None and nday is None:
+            return {"error": "nothing to change (new_amount, new_description or new_date)"}
+        bal = await self._debts.balance(e.store)
+        delta = 0.0 if amount is None else (amount - e.amount) * (1 if e.kind == "purchase" else -1)
+        if bal.debt + delta < -0.01:
+            return {"error": "store debt would become negative", "debt": _r(bal.debt)}
+        lines = []
+        if amount is not None:
+            lines.append(f"💵 {_n(e.amount)} → <b>{_n(amount)}</b> so'm".replace("so'm", t["es_cur"]))
+        if desc is not None:
+            lines.append(f"📦 {html.escape(e.description or '—', quote=False)} → <b>{html.escape(desc, quote=False)}</b>")
+        if nday is not None:
+            lines.append(f"📅 {_ru(e.day)} → <b>{nday.strftime('%d.%m.%Y')}</b>")
+        card = t["ai_d_debt_edit"].format(id=e.id, date=_ru(e.day), store=html.escape(e.store, quote=False),
+                                          type=t["ai_debt_t_" + e.kind], changes="\n".join(lines),
+                                          old=_n(bal.debt), new=_n(bal.debt + delta))
+        return self._draft(ctx, "debt_edit", {"id": e.id, "amount": amount, "description": desc,
+                                              "iso": nday.isoformat() if nday else None,
+                                              "expect": [e.store, e.purchase, e.paid]}, card)
+
+    async def _w_debt_delete(self, ctx: Ctx, entry_id: Any = None, store: str = "", date: str = "", kind: str = "",
+                             amount: Any = None) -> Any:
+        t = get_texts(ctx.lang)
+        e, err = await self._pick_entry(ctx, entry_id, store, date, kind, amount)
+        if err:
+            return err
+        bal = await self._debts.balance(e.store)
+        delta = -e.purchase + e.paid
+        card = t["ai_d_debt_del"].format(id=e.id, date=_ru(e.day), store=html.escape(e.store, quote=False),
+                                         type=t["ai_debt_t_" + e.kind], amount=_n(e.amount),
+                                         desc=html.escape(e.description or "—", quote=False),
+                                         old=_n(bal.debt), new=_n(bal.debt + delta))
+        return self._draft(ctx, "debt_del", {"id": e.id, "expect": [e.store, e.purchase, e.paid]}, card)
+
     async def _w_debt_purchase(self, ctx: Ctx, store: str = "", amount: Any = None, description: str = "",
                                date: str = "") -> Any:
         if self._debts is None:
@@ -1451,7 +1655,14 @@ class AIAgent:
                       "attendance or catalog changes, politely say that the Admin or the Storekeeper does it. " + common)
         else:
             rights = ("ROLE = ADMIN: may create, edit and delete records (today or past dates), attendance, catalog, "
-                      "categories, store credit purchases and debt payments. To edit or delete: call find_entries "
+                      "categories, store credit purchases and debt payments. SUPPLIER STORES & DEBT LEDGER (full CRUD): "
+                      "register a store -> create_supplier_store («Yangi do'kon qo'sh: Ideal», «Akfa do'konini ro'yxatga "
+                      "qo'sh»); list balances -> get_supplier_debts; find credit/payment rows -> "
+                      "search_supplier_debt_entries; rename a store everywhere -> rename_supplier_store («Akfa nomini "
+                      "Akfa Plast deb o'zgartir»); change amount/description/date of a past or today credit purchase or "
+                      "payment -> edit_supplier_debt_entry; delete one credit/payment row -> delete_supplier_debt_entry; "
+                      "remove a store completely -> delete_supplier_store («Akfa do'konini tizimdan butunlay o'chir»). "
+                      "«kecha» = yesterday's date. If several entries match, show them with # and ask which one. To edit or delete: call find_entries "
                       "first, then use the exact `row`; if several rows match, ask which one. For compound commands "
                       "call several tools in a row (one draft per item). " + common)
         return (

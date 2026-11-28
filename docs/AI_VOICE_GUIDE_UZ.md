@@ -91,6 +91,23 @@ Ikki varaq avtomatik: **«Долги магазинам»** (jurnal) va **«Ба
 
 Har bir yozuv karta (✅) orqali; Boss va Admin xabar oladi; Jonli Dashboardda **💳 Do'konlarga qarz** ko'rsatkichi.
 
+### 🏪 Do'konlar va qarz yozuvlarini boshqarish (Admin, to'liq CRUD)
+
+| Ayting / yozing | Nima bo'ladi |
+|---|---|
+| «Yangi do'kon qo'sh: Ideal Furnitura», «Akfa do'konini ro'yxatga qo'sh» | Do'kon xaridsiz ham ro'yxatga olinadi (qarz 0): «Баланс магазинов» + Справочник «Поставщики». O'xshash nom bo'lsa bot so'raydi |
+| «Qaysi do'konlar bor?», «Akfaning yozuvlarini ko'rsat», «Kechagi to'lovlarni top», «Petlya yozilgan qarzni top» | Do'konlar balansi yoki «Долги магазинам» dagi yozuvlar (#raqam, sana, summa, izoh) |
+| «Akfa do'koni nomini Akfa Plast deb o'zgartir» | Nom HAMMA joyda: Долги магазинам, Баланс магазинов, Справочник, Приход, bot bazasi — formulalar buzilmaydi |
+| «Kecha Akfa do'koniga yozilgan 3 mln 200 ming qarzni 2 mln 800 mingga o'zgartir» | Shu yozuv topiladi, karta: 3 200 000 → 2 800 000, do'kon qarzi qayta hisoblanadi |
+| «Bugungi Ali do'koni to'lovini 1 mln 500 ming qil», «Akfa xarid izohini 30 ta petlya deb tahrirla» | To'lov summasi / izoh / sana tahrirlanadi |
+| «Bugungi Akfa do'koniga yozilgan qarz yozuvini o'chirib tashla», «Kecha kiritilgan Ideal to'lovini o'chir» | Qator varaqdan butunlay o'chadi (bo'sh qator qolmaydi), balans qayta hisoblanadi |
+| «Akfa do'konini tizimdan butunlay o'chirib tashla» | Do'kon va uning barcha yozuvlari o'chiriladi. Qarzi bo'lsa kartada: «⚠️ Diqqat: bu do'kondan … so'm qarz bor!» |
+
+- Bir nechta yozuv mos kelsa bot ularni **#raqam** bilan ko'rsatadi — «#12 ni o'chir» deb tanlang.
+- Hech narsa **✅ Tasdiqlash** bosilmaguncha yozilmaydi. Karta eskirgan bo'lsa (yozuv boshqa joyda o'zgargan)
+  bot bajarmaydi va qayta so'rashni aytadi. Qarz hech qachon manfiy bo'lib qolmaydi.
+- Boss do'konlar va yozuvlarni ko'ra oladi va qarzga to'lovni yozadi; qo'shish / tahrirlash / o'chirish — Admin.
+
 ## 🧾 Boshqa xarajatlar va 🏷 kategoriya
 
 | Misol | Natija |

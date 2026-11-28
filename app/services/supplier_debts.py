@@ -43,7 +43,33 @@ CREATE TABLE IF NOT EXISTS supplier_debts (
     sheet_row   INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_supplier_debts_store ON supplier_debts (store);
+CREATE TABLE IF NOT EXISTS supplier_stores (
+    name        TEXT PRIMARY KEY,
+    created_at  INTEGER NOT NULL
+);
 """
+SIMILAR = 0.84                       # do'kon nomlari o'xshashligi (dublikat ogohlantirish)
+
+
+@dataclass
+class DebtEntry:
+    """«Долги магазинам» dagi bitta yozuv (SQLite id — barqaror; sheet_row — varaqdagi qator)."""
+    id: int
+    day: str
+    store: str
+    description: str
+    purchase: float
+    paid: float
+    who: str
+    sheet_row: Optional[int]
+
+    @property
+    def kind(self) -> str:
+        return "purchase" if self.purchase > 0 else "payment"
+
+    @property
+    def amount(self) -> float:
+        return self.purchase if self.purchase > 0 else self.paid
 
 
 @dataclass
@@ -56,6 +82,14 @@ class StoreBalance:
     @property
     def debt(self) -> float:
         return round(self.purchased - self.paid, 2)
+
+
+def _ru_day(iso: str) -> str:
+    try:
+        y, m, d = str(iso).split("-")
+        return f"{d}.{m}.{y}"
+    except ValueError:
+        return str(iso)
 
 
 def _key(name: str) -> str:
@@ -139,14 +173,269 @@ class SupplierDebtService:
                            f"A{sr}:F{sr}", value_input_option=ValueInputOption.user_entered)
         return r
 
+    # ---------------- jurnal qatorini topish / o'zgartirish (Google Sheets) ----------------
+    @staticmethod
+    def _num(v: Any) -> float:
+        s = str(v or "").replace("\xa0", "").replace(" ", "").replace(",", ".")
+        try:
+            return float(s) if s else 0.0
+        except ValueError:
+            return 0.0
+
+    def _matches(self, row: List[Any], e: "DebtEntry") -> bool:
+        return (len(row) > 4 and _key(row[1]) == _key(e.store) and abs(self._num(row[3]) - e.purchase) < 0.01
+                and abs(self._num(row[4]) - e.paid) < 0.01)
+
+    def _locate(self, values: List[List[Any]], e: "DebtEntry") -> Optional[int]:
+        """Varaqdagi qator (1 dan). Avval saqlangan qator tekshiriladi, mos kelmasa — mazmun bo'yicha qidiriladi
+        (qo'lda qator qo'shilgan / o'chirilgan bo'lsa ham to'g'ri yozuv topiladi)."""
+        r = e.sheet_row
+        if r and 1 < r <= len(values) and self._matches(values[r - 1], e):
+            return r
+        hits = [i + 1 for i, row in enumerate(values) if i > 0 and self._matches(row, e)]
+        if not hits:
+            return None
+        same_day = [h for h in hits if str(values[h - 1][0]).strip() in (e.day, _ru_day(e.day))]
+        return (same_day or hits)[0]
+
+    def _edit_sync(self, e: "DebtEntry", day: str, desc: str, purchase: float, paid: float) -> Optional[int]:
+        ledger = self._ws(LEDGER_TAB, LEDGER_HEADERS)
+        r = self._locate(ledger.get_all_values(), e)
+        if r is None:
+            return None
+        # F (Баланс по магазину) va G (Статус) formulalari o'z-o'zidan qayta hisoblanadi
+        ledger.update([[day, e.store, desc, purchase or 0, paid or 0]], f"A{r}:E{r}",
+                      value_input_option=ValueInputOption.user_entered)
+        return r
+
+    def _delete_rows_sync(self, title: str, headers: Tuple[str, ...], rows: List[int]) -> int:
+        """Qatorlar butunlay o'chiriladi (deleteDimension, pastdan yuqoriga) — jadval ichida bo'sh qator qolmaydi."""
+        if not rows:
+            return 0
+        ws = self._ws(title, headers)
+        reqs = [{"deleteDimension": {"range": {"sheetId": ws.id, "dimension": "ROWS", "startIndex": r - 1,
+                                               "endIndex": r}}} for r in sorted(set(rows), reverse=True)]
+        self._sheets.spreadsheet.batch_update({"requests": reqs})
+        return len(reqs)
+
+    def _summary_row_sync(self, store: str) -> int:
+        """«Баланс магазинов» da do'kon qatori (yo'q bo'lsa — SUMIFS formulalari bilan, qarz 0)."""
+        summary = self._ws(SUMMARY_TAB, SUMMARY_HEADERS)
+        svalues = summary.get_all_values()
+        for i, x in enumerate(svalues):
+            if i > 0 and x and _key(x[0]) == _key(store):
+                return i + 1
+        sr = max([1] + [i + 1 for i, x in enumerate(svalues) if i > 0 and x and str(x[0]).strip()]) + 1
+        if summary.row_count < sr:
+            summary.add_rows(100)
+        lt = LEDGER_TAB.replace("'", "''")
+        summary.update([[store,
+                         f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})",
+                         f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
+                         f"=B{sr}-C{sr}",
+                         f"=IFERROR(MAXIFS('{lt}'!A:A,'{lt}'!B:B,A{sr}),\"\")",
+                         f'=IF(D{sr}>0,"Долг","Закрыт")']],
+                       f"A{sr}:F{sr}", value_input_option=ValueInputOption.user_entered)
+        return sr
+
+    def _rename_sync(self, old: str, new: str) -> Dict[str, int]:
+        out: Dict[str, int] = {}
+        for title, headers in ((LEDGER_TAB, LEDGER_HEADERS), (SUMMARY_TAB, SUMMARY_HEADERS)):
+            ws = self._ws(title, headers)
+            col = 1 if title == LEDGER_TAB else 0
+            data = [{"range": rowcol_to_a1(i + 1, col + 1), "values": [[new]]}
+                    for i, row in enumerate(ws.get_all_values()) if i > 0 and len(row) > col and _key(row[col]) == _key(old)]
+            if data:
+                ws.batch_update(data, value_input_option=ValueInputOption.raw)
+            out[title] = len(data)
+        return out
+
+    def _store_rows_sync(self, store: str) -> Tuple[List[int], List[int]]:
+        ledger = self._ws(LEDGER_TAB, LEDGER_HEADERS).get_all_values()
+        summary = self._ws(SUMMARY_TAB, SUMMARY_HEADERS).get_all_values()
+        return ([i + 1 for i, r in enumerate(ledger) if i > 0 and len(r) > 1 and _key(r[1]) == _key(store)],
+                [i + 1 for i, r in enumerate(summary) if i > 0 and r and _key(r[0]) == _key(store)])
+
     # ---------------- amallar ----------------
     async def canonical_store(self, name: str) -> str:
         """Mavjud do'kon nomi (katta-kichik harf, kirill/lotin farqisiz) yoki yangi nom."""
         name = " ".join(str(name or "").split())[:60]
-        for b in await self.balances(include_closed=True):
-            if _key(b.store) == _key(name):
-                return b.store
+        for s in await self.stores():
+            if _key(s) == _key(name):
+                return s
         return name
+
+    async def stores(self) -> List[str]:
+        """Barcha do'konlar: ro'yxatga olinganlar (xaridsiz ham) + jurnaldagilar."""
+        await self.ensure()
+        out: Dict[str, str] = {}
+        for r in await self._db.fetchall("SELECT name FROM supplier_stores ORDER BY name"):
+            out.setdefault(_key(r["name"]), r["name"])
+        for r in await self._db.fetchall("SELECT DISTINCT store FROM supplier_debts"):
+            out.setdefault(_key(r["store"]), r["store"])
+        return list(out.values())
+
+    async def find_store(self, name: str) -> Tuple[Optional[str], List[str]]:
+        """(aniq mos do'kon yoki None, o'xshash nomlar) — katta-kichik harf, kirill/lotin, xato yozuvga chidamli."""
+        from difflib import SequenceMatcher
+        from app.locales.translit import latin_to_cyrillic, russian_to_latin
+        q = _key(name)
+        if not q:
+            return None, []
+        names = await self.stores()
+        variants = {q, _key(russian_to_latin(name)), _key(latin_to_cyrillic(name))}
+        for s in names:
+            if {_key(s), _key(russian_to_latin(s)), _key(latin_to_cyrillic(s))} & variants:
+                return s, []
+        similar = []
+        for s in names:
+            k = _key(russian_to_latin(s))
+            ratio = max(SequenceMatcher(None, v, k).ratio() for v in variants)
+            if ratio >= SIMILAR or (len(q) >= 3 and (q in _key(s) or _key(s) in q)):
+                similar.append(s)
+        return None, similar
+
+    async def register_store(self, name: str) -> str:
+        """🏪 Yangi do'kon (xaridsiz ham): SQLite + «Баланс магазинов» (qarz 0) + Справочник «Поставщики»."""
+        await self.ensure()
+        name = " ".join(str(name or "").split())[:60]
+        await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
+                               (name, int(time.time())))
+        await self._sheets.run(self._summary_row_sync, name)
+        await self._dir_sync("add", name)
+        cache_bus.invalidate_all()
+        return name
+
+    async def _dir_sync(self, action: str, name: str, new: str = "") -> None:
+        wh = getattr(self, "warehouse", None)
+        if wh is None:
+            return
+        try:
+            if action == "add":
+                await wh.add_supplier_dir(name)
+            elif action == "del":
+                await wh.remove_supplier_dir(name)
+            else:
+                await wh.rename_supplier(name, new)
+        except Exception:
+            logger.warning("Справочник «Поставщики» / Приход ni yangilab bo'lmadi", exc_info=True)
+
+    def _entry(self, r) -> DebtEntry:
+        return DebtEntry(int(r["id"]), r["day"], r["store"], r["description"] or "", float(r["purchase"] or 0),
+                         float(r["paid"] or 0), r["who"] or "", r["sheet_row"])
+
+    async def entry(self, entry_id: int) -> Optional[DebtEntry]:
+        await self.ensure()
+        r = await self._db.fetchone("SELECT * FROM supplier_debts WHERE id = ?", (int(entry_id),))
+        return self._entry(r) if r else None
+
+    async def entries(self, store: str = "", day: Optional[date] = None, text: str = "", kind: str = "",
+                      limit: int = 30) -> List[DebtEntry]:
+        """🔎 Jurnal yozuvlari (eng yangisi birinchi): do'kon, sana, izoh matni, tur (purchase / payment)."""
+        await self.ensure()
+        rows = [self._entry(r) for r in await self._db.fetchall(
+            "SELECT * FROM supplier_debts ORDER BY day DESC, id DESC")]
+        if store:
+            canon, similar = await self.find_store(store)
+            keys = {_key(canon)} if canon else {_key(s) for s in similar}
+            rows = [e for e in rows if _key(e.store) in keys]
+        if day is not None:
+            rows = [e for e in rows if e.day == day.isoformat()]
+        if text:
+            q = normalize(text)
+            rows = [e for e in rows if q in normalize(e.description)]
+        if kind in ("purchase", "payment"):
+            rows = [e for e in rows if e.kind == kind]
+        return rows[:limit]
+
+    async def edit_entry(self, entry_id: int, amount: Optional[float] = None, description: Optional[str] = None,
+                         day: Optional[date] = None) -> DebtEntry:
+        """✏️ Xarid / to'lov yozuvini tahrirlash: varaq qatori (balans formulalari qayta hisoblanadi) + SQLite."""
+        e = await self.entry(entry_id)
+        if e is None:
+            raise LookupError(entry_id)
+        purchase, paid = e.purchase, e.paid
+        if amount is not None:
+            if e.kind == "purchase":
+                purchase = float(amount)
+            else:
+                paid = float(amount)
+        desc = e.description if description is None else description
+        iso = e.day if day is None else day.isoformat()
+        row = await self._sheets.run(self._edit_sync, e, iso, desc, purchase, paid)
+        if row is None:
+            logger.warning("«%s» da #%s yozuv topilmadi — faqat SQLite yangilandi", LEDGER_TAB, e.id)
+        await self._db.execute(
+            "UPDATE supplier_debts SET day = ?, description = ?, purchase = ?, paid = ?, sheet_row = ? WHERE id = ?",
+            (iso, desc, purchase, paid, row or e.sheet_row, e.id))
+        cache_bus.invalidate_all()
+        return await self.entry(e.id)
+
+    async def _after_sheet_delete(self, rows: List[int]) -> None:
+        """O'chirilgan qatorlardan pastdagilarning SQLite dagi qator raqamlari suriladi."""
+        for r in sorted(set(rows), reverse=True):
+            await self._db.execute("UPDATE supplier_debts SET sheet_row = sheet_row - 1 WHERE sheet_row > ?", (r,))
+
+    async def delete_entry(self, entry_id: int) -> DebtEntry:
+        """🗑 Bitta xarid / to'lov: varaqdan qator butunlay (deleteDimension) + SQLite."""
+        e = await self.entry(entry_id)
+        if e is None:
+            raise LookupError(entry_id)
+
+        def work() -> Optional[int]:
+            r = self._locate(self._ws(LEDGER_TAB, LEDGER_HEADERS).get_all_values(), e)
+            if r is not None:
+                self._delete_rows_sync(LEDGER_TAB, LEDGER_HEADERS, [r])
+            return r
+        r = await self._sheets.run(work)
+        await self._db.execute("DELETE FROM supplier_debts WHERE id = ?", (e.id,))
+        if r is not None:
+            await self._after_sheet_delete([r])
+        cache_bus.invalidate_all()
+        return e
+
+    async def rename_store(self, old: str, new: str) -> Dict[str, int]:
+        """✏️ Do'kon nomi HAMMA joyda: «Долги магазинам», «Баланс магазинов», Справочник «Поставщики»,
+        Приход «Поставщик / Примечание», SQLite. SUMIFS formulalari nom katagiga bog'liq — buzilmaydi."""
+        await self.ensure()
+        new = " ".join(str(new or "").split())[:60]
+        res = await self._sheets.run(self._rename_sync, old, new)
+        n = 0
+        for r in await self._db.fetchall("SELECT id, store FROM supplier_debts"):
+            if _key(r["store"]) == _key(old):
+                await self._db.execute("UPDATE supplier_debts SET store = ? WHERE id = ?", (new, r["id"]))
+                n += 1
+        for r in await self._db.fetchall("SELECT name FROM supplier_stores"):
+            if _key(r["name"]) == _key(old):
+                await self._db.execute("DELETE FROM supplier_stores WHERE name = ?", (r["name"],))
+        await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
+                               (new, int(time.time())))
+        await self._dir_sync("rename", old, new)
+        res["sqlite"] = n
+        cache_bus.invalidate_all()
+        return res
+
+    async def delete_store(self, store: str) -> Dict[str, int]:
+        """🗑 Do'kon butunlay: jurnal qatorlari va «Баланс магазинов» qatori (deleteDimension), Справочник, SQLite."""
+        await self.ensure()
+
+        def work() -> Tuple[int, int, List[int]]:
+            led, summ = self._store_rows_sync(store)
+            self._delete_rows_sync(LEDGER_TAB, LEDGER_HEADERS, led)
+            self._delete_rows_sync(SUMMARY_TAB, SUMMARY_HEADERS, summ)
+            return len(led), len(summ), led
+        n_led, n_sum, led_rows = await self._sheets.run(work)
+        ids = [r["id"] for r in await self._db.fetchall("SELECT id, store FROM supplier_debts")
+               if _key(r["store"]) == _key(store)]
+        for i in ids:
+            await self._db.execute("DELETE FROM supplier_debts WHERE id = ?", (i,))
+        await self._after_sheet_delete(led_rows)
+        for r in await self._db.fetchall("SELECT name FROM supplier_stores"):
+            if _key(r["name"]) == _key(store):
+                await self._db.execute("DELETE FROM supplier_stores WHERE name = ?", (r["name"],))
+        await self._dir_sync("del", store)
+        cache_bus.invalidate_all()
+        return {"ledger_rows": n_led, "summary_rows": n_sum, "sqlite": len(ids)}
 
     async def record(self, day: date, store: str, description: str, purchase: float, paid: float,
                      who: str) -> StoreBalance:
@@ -162,6 +451,8 @@ class SupplierDebtService:
             "INSERT INTO supplier_debts (created_at, day, store, description, purchase, paid, who, sheet_row) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (int(time.time()), day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who, row))
+        await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
+                               (store, int(time.time())))
         cache_bus.invalidate_all()
         return await self.balance(store)
 
@@ -185,7 +476,9 @@ class SupplierDebtService:
                 b.purchased += float(r["p"] or 0)
                 b.paid += float(r["d"] or 0)
                 b.last_day = max(b.last_day, r["last"] or "")
-        out = sorted(merged.values(), key=lambda b: -b.debt)
+        for r in await self._db.fetchall("SELECT name FROM supplier_stores"):
+            merged.setdefault(_key(r["name"]), StoreBalance(r["name"], 0.0, 0.0, ""))
+        out = sorted(merged.values(), key=lambda b: (-b.debt, b.store.casefold()))
         return out if include_closed else [b for b in out if b.debt > 0.009]
 
     async def balance(self, store: str) -> StoreBalance:
