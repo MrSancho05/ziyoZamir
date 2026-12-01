@@ -156,7 +156,8 @@ async def _lookup(message: Message, t: dict[str, str], user: User, state: FSMCon
     if len(query.replace(" ", "")) < 2 or query.startswith("/"):
         return "ai" if ai_on and query and not query.startswith("/") else ""
     try:
-        catalog = await warehouse.catalog(force=True)     # jadvalda qo'lda qilingan o'zgarish darhol
+        # AI yoqiq bo'lsa 10 s lik kesh (so'rov AI ga o'tishi mumkin — ikki marta o'qilmaydi); aks holda yangi
+        catalog = await warehouse.catalog(force=not ai_on)
     except Exception:
         logger.exception("Erkin qidiruv: katalogni o'qib bo'lmadi")
         return "ai" if ai_on else ""

@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import time
+from contextvars import ContextVar
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -48,8 +49,11 @@ MAX_OUTPUT_TOKENS = 2048          # uzun ro'yxatlar baribir sahifalanadi (modelg
 TEMPERATURE = 0.2            # faqat 1.x / 2.x modellarga: Gemini 3+ da temperature eskirgan (e'tiborsiz)
 RETRY_DELAYS = (5, 12, 25, 45, 60)
 SNAP_TTL = 30.0                      # ⚡ o'qish vositalari natijasi (soniya); yozuvdan keyin cache_bus tozalaydi   # ikkala model ham band: ko'rinmas navbat (soniya)
+MISSING_SKIP = 600.0         # 404 (model yo'q / yopilgan): asosiy model shuncha soniya chetlab o'tiladi
 PRIMARY_SKIP = 60.0          # asosiy model 429 bersa — shuncha soniya to'g'ridan-to'g'ri zaxiraga
-FALLBACK_CODES = (429, 503, 404)
+FALLBACK_CODES = (429, 503, 404, 504)
+TIMEOUT_TEXT = 10.0                  # soniya: bitta Gemini chaqiruvi (matn); o'tsa — zaxira model
+TIMEOUT_MEDIA = 20.0                 # ovoz / rasm
 MAX_ANSWER = 3800
 MAX_RANGE_DAYS = 366
 
@@ -59,8 +63,16 @@ AI_ROLES = (Role.ADMIN, Role.BOSS)    # faqat permissions.py dagi USE_AI (🎭 b
 LANG_NAMES_SHORT = {"uz": "O'zbekcha (Lotin)", "cyrl": "Ўзбекча (Кирилл)", "ru": "Русский"}
 
 
+# shu AI so'rovi boshlangan payt (time.monotonic): katalog bir so'rovda bir marta o'qiladi
+_TURN_START: ContextVar[Optional[float]] = ContextVar("ai_turn_start", default=None)
+
+
 class AgentBusy(Exception):
     """Ikkala model ham limitda (429)."""
+
+
+class AgentTimeout(AgentBusy):
+    """Ikkala model ham javob bermadi (vaqt tugadi) — navbatga qo'yilmaydi, foydalanuvchi uzoq kutmaydi."""
 
 
 class AgentCooldown(Exception):
@@ -292,6 +304,8 @@ class AIAgent:
         except Exception:
             pass
         self.retry_delays: Sequence[float] = RETRY_DELAYS
+        self.timeout_text, self.timeout_media = TIMEOUT_TEXT, TIMEOUT_MEDIA
+        self._warm_tasks: set = set()
         self._debts, self._att_store = debts, att_store
         self._client = client
         if self._client is None and api_key:
@@ -539,47 +553,7 @@ class AIAgent:
     def tools_for(self, role: Optional[Role]) -> List[Tool]:
         return [t for t in self._tools.values() if t.allow(role)]
 
-    # 🧭 matn mavzusi bo'yicha faqat kerakli vositalar (kamroq token, tezroq javob). Mos guruh bo'lmasa — hammasi.
     _NO_CACHE = {"export_file", "open_live_dashboard", "change_language", "get_store_statement"}
-    _CORE_TOOLS = {"change_language", "search_products", "export_file", "open_live_dashboard", "get_business_advice"}
-    _INTENTS = (
-        (("qoldiq", "ombor", "sklad", "tanqis", "defitsit", "mahsulot", "tovar", "narx", "ostat", "sklad", "defic",
-          "tovar", "zaxira", "top"),
-         {"search_products", "low_stock_products", "products_in_category", "stock_value", "unpriced_inflows",
-          "new_products_log", "warehouse_movements", "top_products"}),
-        (("kirim", "chiqim", "prixod", "rasxod", "berildi", "berdim", "oldik", "olindi", "keldi", "ustaga", "usta",
-          "rasxod", "vydal", "prixod", "kiritilgan", "yozuv", "tahrir", "ochir", "udal", "izmen", "tuzat"),
-         {"draft_inflow", "draft_outflow", "find_entries", "draft_edit_entry", "draft_delete_entry",
-          "draft_stock_adjustment", "draft_set_price", "draft_new_product", "low_stock_products"}),
-        (("qarz", "dokon", "nasiya", "tola", "dolg", "magazin", "oplat", "postavsh", "yopil", "hisob varaq",
-          "vypisk", "akt"),
-         {"get_supplier_debts", "search_supplier_debt_entries", "create_supplier_store", "rename_supplier_store",
-          "delete_supplier_store", "edit_supplier_debt_entry", "delete_supplier_debt_entry", "draft_store_purchase",
-          "draft_store_payment", "draft_settle_all_debts", "get_store_statement"}),
-        (("xarajat", "benzin", "svet", "transport", "zatrat", "rasxod magazin", "dokon xarajat", "prochi", "obed",
-          "tushlik", "yoqilgi"),
-         {"shop_expenses", "other_expenses", "draft_shop_expense", "draft_other_expense", "find_entries",
-          "draft_edit_entry", "draft_delete_entry"}),
-        (("davomat", "yoqlama", "kelmadi", "ishchi", "oylik", "maosh", "poseshch", "zarplat", "yavka", "kelishdi"),
-         {"attendance_summary", "payroll_summary", "draft_attendance"}),
-        (("kategoriya", "nomini", "birlik", "spravochnik", "kategor", "pereimen", "nazvan", "yangi mahsulot"),
-         {"draft_new_product", "draft_rename_product", "draft_delete_product", "create_product_category",
-          "draft_directory"}),
-        (("maslahat", "tahlil", "hisobot", "dashboard", "grafik", "sovet", "analiz", "otchet", "biznes", "foyda"),
-         {"get_business_advice", "stock_value", "top_products", "get_supplier_debts", "shop_expenses",
-          "other_expenses", "low_stock_products"}),
-        (("yangi yil", "novyy god", "novyi god", "yilga otish"), {"draft_year_rollover"}),
-    )
-
-    def intent_tools(self, text: str) -> Optional[set]:
-        from app.services.search import normalize
-        q = " " + normalize(text) + " "
-        q2 = q.replace(" ", "")
-        found: set = set()
-        for words, tools in self._INTENTS:
-            if any((" " + normalize(w) + " ").strip() in q or normalize(w).replace(" ", "") in q2 for w in words):
-                found |= tools
-        return (found | self._CORE_TOOLS) if found else None
 
     def _period(self, args: Dict[str, Any]):
         today = self.today()
@@ -599,9 +573,24 @@ class AIAgent:
                 "min_norm": _r(p.min_stock), "low": bool(p.is_low), "pack": _r(p.pack),
                 "avg_price_sum": _r(p.avg_price), "stock_value_sum": _r(p.value or p.stock * p.avg_price)}
 
+    def _warm_snapshot(self, since: float) -> None:
+        warm = getattr(self._wh, "warm", None)
+        if warm is None:
+            return
+        import asyncio
+        task = asyncio.get_running_loop().create_task(warm(since))
+        self._warm_tasks.add(task)
+        task.add_done_callback(self._warm_tasks.discard)
+
     async def _resolve(self, query: str):
-        """(Product | None, nomzodlar). Aniq / qism-so'z / o'xshash; bir nechta bo'lsa — nomzodlar."""
-        catalog = await self._wh.catalog(force=True)
+        """(Product | None, nomzodlar). Aniq / qism-so'z / o'xshash; bir nechta bo'lsa — nomzodlar.
+        AI so'rovi ichida: so'rov boshida parallel o'qilgan katalog; aks holda (menyu) yangi o'qish."""
+        since = _TURN_START.get()
+        catalog = await (self._wh.catalog(force=True) if since is None else self._wh.catalog(since=since))
+        return self._match_product(query, catalog)
+
+    @staticmethod
+    def _match_product(query: str, catalog):
         names = [p.name for p in catalog]
         by = {p.name: p for p in catalog}
         exact = exact_match(query, names) or exact_any(query, names)        # uz / кирилл / рус
@@ -1821,6 +1810,8 @@ class AIAgent:
                   "automatically — never invent new ones; if a tool says the master is new, ask before "
                   "new_recipient=yes. For past dates («25-noyabr sanasiga») pass date=YYYY-MM-DD. "
                   "For advice use get_business_advice and explain with its numbers. "
+                  "You get NO further turn after draft cards are created: for a compound command emit ALL the "
+                  "draft_* calls together in ONE response. "
                   "Nothing is saved until the user presses ✅ Tasdiqlash on each card created by a draft_* / create_* "
                   "tool; never claim something is saved. If a tool returns an error (missing data, ambiguous name, "
                   "not enough stock), ask ONE short question. For PDF/CSV requests call export_file. For "
@@ -1844,7 +1835,7 @@ class AIAgent:
                       "remove a store completely -> delete_supplier_store («Akfa do'konini tizimdan butunlay o'chir»). "
                       "«kecha» = yesterday's date. If several entries match, show them with # and ask which one. To edit or delete: call find_entries "
                       "first, then use the exact `row`; if several rows match, ask which one. For compound commands "
-                      "call several tools in a row (one draft per item). " + common)
+                      "call all the draft tools at once in one response (one draft per item). " + common)
         return (
             "You are the voice & text assistant of the «Ziyo Zamir MCHJ» furniture factory Telegram bot. "
             f"Today: {today.isoformat()} ({today.strftime('%A')}), timezone Asia/Tashkent. "
@@ -1867,12 +1858,10 @@ class AIAgent:
             "at most 8 short lines, plain text, **bold** allowed. NEVER list more than 10 items in text — long lists "
             "are shown to the user automatically with page buttons.\n" + rights)
 
-    def _declarations(self, role: Optional[Role], only: Optional[set] = None):
+    def _declarations(self, role: Optional[Role]):
         from google.genai import types
         decls = []
         for tool in self.tools_for(role):
-            if only is not None and tool.name not in only:
-                continue
             params = None
             if tool.write and "notify_boss" not in tool.params:
                 tool.params = dict(tool.params, notify_boss={
@@ -1888,10 +1877,10 @@ class AIAgent:
             decls.append(types.FunctionDeclaration(name=tool.name, description=tool.description, parameters=params))
         return [types.Tool(function_declarations=decls)] if decls else None
 
-    def _config(self, role: Optional[Role], lang: str, model: Optional[str] = None, only: Optional[set] = None):
+    def _config(self, role: Optional[Role], lang: str, model: Optional[str] = None):
         from google.genai import types
         kwargs: Dict[str, Any] = dict(
-            system_instruction=self._system(role, lang), tools=self._declarations(role, only),
+            system_instruction=self._system(role, lang), tools=self._declarations(role),
             max_output_tokens=MAX_OUTPUT_TOKENS,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
         if re.match(r"^gemini-[12]\.", model or self.model or ""):
@@ -1906,6 +1895,8 @@ class AIAgent:
         for attempt in range(len(self.retry_delays) + 1):
             try:
                 return await self._generate_once(contents, role, lang, state)
+            except AgentTimeout:
+                raise
             except AgentBusy:
                 if attempt >= len(self.retry_delays):
                     raise
@@ -1925,6 +1916,9 @@ class AIAgent:
     async def _generate_once(self, contents: List[Any], role: Optional[Role], lang: str, state: Dict[str, Any]):
         """Asosiy model -> (429 / 503 / 404) -> zaxira model. `state["model"]` — shu navbatda ishlayotgan model
         (zaxiraga o'tilgach navbat oxirigacha zaxirada qoladi)."""
+        import asyncio
+
+        import httpx
         from google.genai import errors
         models = [state.get("model") or self.model]
         if models[0] == self.model and self.fallback_model:
@@ -1935,18 +1929,29 @@ class AIAgent:
         codes: List[Any] = []
         for i, model in enumerate(models):
             try:
-                resp = await self._client.aio.models.generate_content(
-                    model=model, contents=contents, config=self._config(role, lang, model, state.get("only")))
+                resp = await asyncio.wait_for(
+                    self._client.aio.models.generate_content(
+                        model=model, contents=contents, config=self._config(role, lang, model)),
+                    self.timeout_media if state.get("media") else self.timeout_text)
                 state["model"] = model
                 return resp
+            except (asyncio.TimeoutError, httpx.TransportError) as e:
+                codes.append("timeout")
+                if model == self.model and self.fallback_model:
+                    self._primary_down_until = time.monotonic() + PRIMARY_SKIP
+                if i + 1 < len(models):
+                    logger.warning("Model %s did not answer in time, switching to fallback %s", model, models[i + 1])
+                    continue
+                if 429 in codes:
+                    raise AgentBusy() from e
+                raise AgentTimeout() from e
             except errors.APIError as e:
                 code = getattr(e, "code", None)
                 codes.append(code)
                 if code in FALLBACK_CODES and i + 1 < len(models):
                     logger.warning("Primary model %s unavailable (%s), switching to fallback %s",
                                    model, code, models[i + 1])
-                    if code == 429:
-                        self._primary_down_until = time.monotonic() + PRIMARY_SKIP
+                    self._primary_down_until = time.monotonic() + (MISSING_SKIP if code == 404 else PRIMARY_SKIP)
                     continue
                 if code == 429 and all(c == 429 for c in codes):
                     raise AgentBusy() from e
@@ -1991,30 +1996,42 @@ class AIAgent:
         history = self._history_for(user_id)
         contents: List[Any] = list(history) + [types.Content(role="user", parts=parts)]
         answer = ""
-        run: Dict[str, Any] = {"on_wait": on_wait}
-        if text and not audio and not image:
-            run["only"] = self.intent_tools(text)                   # 🧭 faqat mavzuga oid vositalar
+        run: Dict[str, Any] = {"on_wait": on_wait, "media": bool(audio or image)}
         async with self._sem:
-            for _ in range(MAX_ROUNDS):
-                resp = await self._generate(contents, role, ctx.new_lang or lang, run)
-                calls = list(getattr(resp, "function_calls", None) or [])
-                if not calls:
-                    answer = (getattr(resp, "text", None) or "").strip()
-                    break
-                contents.append(resp.candidates[0].content)     # thought signature'lar ham saqlanadi
-                replies = []
-                for call in calls:
-                    logger.info("AI vositasi: %s (user=%s)", call.name, user_id)
-                    result = await self.run_tool(call.name, dict(call.args or {}), ctx)
-                    replies.append(types.Part.from_function_response(name=call.name, response={"result": result}))
-                contents.append(types.Content(role="user", parts=replies))
+            since = time.monotonic()
+            turn = _TURN_START.set(since)
+            try:
+                self._warm_snapshot(since)       # ⚡ katalog model o'ylayotgan paytda parallel o'qiladi
+                for _ in range(MAX_ROUNDS):
+                    resp = await self._generate(contents, role, ctx.new_lang or lang, run)
+                    calls = list(getattr(resp, "function_calls", None) or [])
+                    if not calls:
+                        answer = (getattr(resp, "text", None) or "").strip()
+                        break
+                    contents.append(resp.candidates[0].content)     # thought signature'lar ham saqlanadi
+                    replies = []
+                    drafted = 0
+                    for call in calls:
+                        logger.info("AI vositasi: %s (user=%s)", call.name, user_id)
+                        result = await self.run_tool(call.name, dict(call.args or {}), ctx)
+                        replies.append(types.Part.from_function_response(name=call.name, response={"result": result}))
+                        if isinstance(result, dict) and result.get("status") == "awaiting_user_confirmation":
+                            drafted += 1
+                    if drafted == len(calls) and not ctx.new_lang:
+                        break                       # kartalar tayyor — «tasdiqlang» matni uchun modelga qaytilmaydi
+                    contents.append(types.Content(role="user", parts=replies))
+            finally:
+                _TURN_START.reset(turn)
         out_lang = ctx.new_lang or lang
         if not answer:
             answer = get_texts(out_lang)["ai_draft_hint"] if ctx.drafts else (
                 get_texts(out_lang)["ai_lang_done"] if ctx.new_lang else "…")
         note = (text or "").strip() or ("[voice]" if audio else "[photo]")
         history.append(types.Content(role="user", parts=[types.Part(text=note[:500])]))
-        history.append(types.Content(role="model", parts=[types.Part(text=answer[:800])]))
+        remembered = answer
+        if ctx.drafts:                              # keyingi savol uchun kartada nima borligi eslab qolinadi
+            remembered = answer + "\n" + " | ".join(" ".join(_plain(d.card).split()) for d in ctx.drafts)
+        history.append(types.Content(role="model", parts=[types.Part(text=remembered[:800])]))
         if wants_quiet(text):                                # 🔕 matnda «bossga yuborma» — barcha kartalar jim
             for d in ctx.drafts:
                 d.payload["notify_boss"] = False

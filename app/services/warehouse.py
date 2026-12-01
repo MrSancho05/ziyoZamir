@@ -298,7 +298,14 @@ class WarehouseService:
         """ISO sana: USER_ENTERED bilan yozilganda Google Sheets uni haqiqiy sana sifatida (2-qator formatida) oladi."""
         return self.today().isoformat()
 
+    def _lock(self, key: str) -> asyncio.Lock:
+        locks = self.__dict__.setdefault("_read_locks", {})
+        if key not in locks:
+            locks[key] = asyncio.Lock()
+        return locks[key]
+
     def reset_caches(self) -> None:
+        self._gen = getattr(self, "_gen", 0) + 1       # yozuvdan oldin boshlangan o'qish «yangi» hisoblanmaydi
         self._catalog_ts = 0.0
         self._flows.ts = 0.0
         self._directory_ts = 0.0
@@ -353,14 +360,37 @@ class WarehouseService:
             ))
         return out
 
-    async def catalog(self, force: bool = False) -> List[Product]:
-        if force or not self._catalog or time.monotonic() - self._catalog_ts > CACHE_TTL:
+    async def catalog(self, force: bool = False, since: Optional[float] = None) -> List[Product]:
+        """force — har doim jadvaldan; since — shu paytdan (time.monotonic) KEYIN boshlangan o'qish yaraydi (AI:
+        so'rov boshida parallel o'qilgan nusxa); standart — CACHE_TTL. Bir vaqtdagi so'rovlar bitta o'qishni kutadi."""
+        def fresh() -> bool:
+            if not self._catalog or self._catalog_ts <= 0:
+                return False
+            if since is not None:
+                return getattr(self, "_catalog_read_at", 0.0) >= since
+            return time.monotonic() - self._catalog_ts <= CACHE_TTL
+        if not force and fresh():
+            return self._catalog
+        async with self._lock("catalog"):
+            if not force and fresh():
+                return self._catalog
+            gen = getattr(self, "_gen", 0)
+            self._catalog_read_at = time.monotonic()
             self._catalog = await self._sheets.run(self._read_catalog)
-            self._catalog_ts = time.monotonic()
+            self._catalog_ts = time.monotonic() if gen == getattr(self, "_gen", 0) else 0.0
             tracker = getattr(self, "deficit_tracker", None)
             if tracker is not None:
                 tracker.observe(self._catalog)          # ⚠️ tanqisga YANGI kirganlar -> sklad nazoratchisiga PDF
         return self._catalog
+
+    async def warm(self, since: Optional[float] = None) -> None:
+        """⚡ Katalog, Приход / Расход va Справочник keshlarini oldindan yangilash (AI model javobi bilan parallel)."""
+        try:
+            await self.catalog(since=since)
+            await self._flow_cache()
+            await self.directory(MASTER)
+        except Exception:
+            logger.debug("Snapshotni yangilab bo'lmadi", exc_info=True)
 
     async def product(self, name: str, force: bool = False) -> Optional[Product]:
         k = _key(name)
@@ -414,7 +444,13 @@ class WarehouseService:
 
     async def _flow_cache(self) -> _FlowsCache:
         if time.monotonic() - self._flows.ts > CACHE_TTL:
-            self._flows = await self._sheets.run(self._read_flows)
+            async with self._lock("flows"):
+                if time.monotonic() - self._flows.ts > CACHE_TTL:
+                    gen = getattr(self, "_gen", 0)
+                    flows = await self._sheets.run(self._read_flows)
+                    if gen != getattr(self, "_gen", 0):
+                        flows.ts = 0.0
+                    self._flows = flows
         return self._flows
 
     async def last_price(self, name: str) -> Optional[float]:
@@ -700,8 +736,11 @@ class WarehouseService:
 
     async def directory(self, kind: str) -> List[str]:
         if time.monotonic() - self._directory_ts > CACHE_TTL:
-            self._directory = await self._sheets.run(self._read_directory)
-            self._directory_ts = time.monotonic()
+            async with self._lock("directory"):
+                if time.monotonic() - self._directory_ts > CACHE_TTL:
+                    gen = getattr(self, "_gen", 0)
+                    self._directory = await self._sheets.run(self._read_directory)
+                    self._directory_ts = time.monotonic() if gen == getattr(self, "_gen", 0) else 0.0
         return self._directory.get(kind, [])
 
     async def known_names(self, kind: str) -> List[str]:
