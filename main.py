@@ -115,11 +115,16 @@ async def main() -> None:
         logging.exception("Qarz varaqlarini tayyorlab bo'lmadi (keyingi yozishda qayta urinadi)")
     warehouse.debts = debts
     debts.warehouse = warehouse                        # 🏪 Справочник «Поставщики» va Приход bilan sinxron
+    try:
+        from app.services.warehouse import sync_responsible
+        await sync_responsible(warehouse, repo)        # 👥 Справочник «Ответственные» = faol Admin + Sklad
+    except Exception:
+        logging.exception("«Ответственные» ni yangilab bo'lmadi")
 
     # 📦 Sklad nazoratchisiga darhol PDF: ⚠️ yangi tanqis mahsulot va 🆕 yangi mahsulot (+ Admin nusxasi)
-    stock_alerts = StockAlerts(bot, repo, settings.timezone)
+    stock_alerts = StockAlerts(bot, repo, settings.timezone, warehouse=warehouse)
     warehouse.deficit_tracker = DeficitTracker()
-    warehouse.deficit_tracker.listener = stock_alerts.on_deficit
+    warehouse.deficit_tracker.listener = stock_alerts.queue_deficit   # ⏱ 3 daqiqa: bitta yangilangan PDF
     warehouse.on_new_product = stock_alerts.on_new_product
     try:
         await warehouse.catalog(force=True)            # boshlang'ich tanqislar (xabarsiz eslab qolinadi)

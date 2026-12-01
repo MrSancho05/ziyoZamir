@@ -476,3 +476,29 @@ def unpriced_reminder_text(t: Dict[str, str], items: Sequence[Any], today: date,
 
 def unpriced_boss_text(t: Dict[str, str], items: Sequence[Any], today: date) -> str:
     return "\n".join([t["unp_boss_head"].format(n=len(items)), ""] + _unpriced_block(t, items, today)[2:])
+
+
+def unpriced_caption(t: Dict[str, str], items: Sequence[Any], today: date, strict: bool, deadline) -> str:
+    """📄 PDF izohi: qisqa (2-3 qator)."""
+    iso = today.isoformat()
+    late = sum(1 for it in items if it.entry_date < iso)
+    head = t["unp_warn_head"].format(deadline=deadline.strftime("%H:%M")) if strict else t["unp_first_head"]
+    return "\n".join([head, t["unp_pdf_caption"].format(n=len(items), late=late), t["unp_tail"]])[:1000]
+
+
+def unpriced_pdf(t: Dict[str, str], items: Sequence[Any], today: date, tz=None) -> bytes:
+    """💰 narxi_yoq_tovarlar.pdf: № | Sana | Tovar | Miqdor | Necha kun."""
+    from app.services.i18n_names import localize_product_name, localize_unit
+    from app.services.reports.table_pdf import YELLOW, build_table_pdf
+    lang = t.get("lang_code", "uz")
+    rows, colors = [], {}
+    for i, it in enumerate(sorted(items, key=lambda x: x.entry_date)):
+        d = it.entry_date
+        days = it.days_open(today)
+        rows.append([str(i + 1), f"{d[8:10]}.{d[5:7]}.{d[:4]}", localize_product_name(it.product_name, lang),
+                     f"{_qty(it.qty)} {localize_unit(it.unit, lang)}", str(days)])
+        if days >= 1:
+            colors[i] = YELLOW
+    return build_table_pdf(t["unp_pdf_title"].format(n=len(items)), t["unp_pdf_sub"],
+                           [t["st_col_n"], t["st_col_date"], t["col_name"], t["unp_col_qty"], t["unp_col_days"]],
+                           rows, [24, 66, 260, 100, 80], tz, row_colors=colors, right_cols=(3, 4))

@@ -1,6 +1,7 @@
 from aiogram import Router
 
 from app.handlers import (
+    menus,
     admin,
     ai_confirm,
     ai_lists,
@@ -24,6 +25,7 @@ from app.handlers import (
 router = Router(name="root")
 router.include_routers(
     roles.router,       # 🎭 Rolni sinash / 🔙 Adminga qaytish / ❓ Yordam
+    menus.router,       # 🧸 ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 / 💳 / 📊 / 💰 / 📅
     reports.router,     # Boss/Admin hisobotlari: Batafsil <-> Qisqacha (joyida tahrirlash)
     warehouse.router,
     other_expenses.router,   # 🧾 Boshqa xarajatlar (sklad + admin)   # Kirim / Chiqim / Mahsulotlar (admin + sklad); ochiq jarayonni menyu/buyruqda yopadi

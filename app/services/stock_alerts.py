@@ -39,9 +39,47 @@ def _pdf(products, catalog, t: Dict[str, str], lang: str, title: str, tz) -> byt
     return build_pdf(build_rows(_items(products), catalog, lang), t, title, tz)
 
 
+DEBOUNCE = 180.0                       # ketma-ket chiqimlar: 3 daqiqa ichidagilar bitta PDF bo'lib boradi
+
+
 class StockAlerts:
-    def __init__(self, bot: Bot, repo, tz) -> None:
+    def __init__(self, bot: Bot, repo, tz, warehouse=None, debounce: float = DEBOUNCE) -> None:
         self._bot, self._repo, self._tz = bot, repo, tz
+        self._wh = warehouse
+        self._debounce = debounce
+        self._queued: Dict[str, tuple] = {}
+        self._timer: Optional[asyncio.Task] = None
+        self._last_catalog: Sequence = []
+
+    async def queue_deficit(self, new: Sequence, catalog: Sequence) -> None:
+        """Avtomatik (katalog o'qilganda) — 3 daqiqa yig'iladi, keyin bitta yangilangan PDF. To'g'ridan-to'g'ri
+        so'rovlar (AI / menyu) bu yerdan o'tmaydi — darhol yuboriladi."""
+        muted = boss_muted()
+        for p in new:
+            key = " ".join(p.name.split()).casefold()
+            old = self._queued.get(key)
+            self._queued[key] = (p, muted and (old[1] if old else True))
+        self._last_catalog = catalog
+        if self._timer is None or self._timer.done():
+            self._timer = asyncio.get_running_loop().create_task(self._flush_later())
+
+    async def _flush_later(self) -> None:
+        await asyncio.sleep(self._debounce)
+        items, self._queued = list(self._queued.values()), {}
+        self._timer = None
+        catalog = self._last_catalog
+        if self._wh is not None:
+            try:
+                catalog = await self._wh.catalog()
+            except Exception:
+                logger.warning("Katalogni yangilab bo'lmadi — oxirgi nusxa bilan", exc_info=True)
+        low = {" ".join(p.name.split()).casefold() for p in catalog if p.is_low}
+        still = [p for p, _m in items if " ".join(p.name.split()).casefold() in low]
+        if not still:
+            return
+        from app.services.notify import mute_boss
+        with mute_boss(all(m for _p, m in items)):
+            await self.on_deficit(still, catalog)
 
     async def _recipients(self) -> List:
         """Sklad nazoratchilari + (🔕 bo'lmasa) Admin nusxasi; bir odam ikki marta olmaydi."""

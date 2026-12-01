@@ -159,7 +159,8 @@ class DashboardService:
                 try:
                     d.debt_total, d.debt_stores = await self.debts.total_debt()
                     d.debt_list = [{"name": b.store, "debt": round(b.debt), "purchased": round(b.purchased),
-                                    "paid": round(b.paid), "last": b.last_day}
+                                    "paid": round(b.paid), "last": b.last_day, "last_closed": b.last_closed,
+                                    "cycle_purchased": round(b.cycle_purchased), "cycle_paid": round(b.cycle_paid)}
                                    for b in await self.debts.balances(include_closed=True)]
                     d.debt_history = await self.debts.history()
                     d.debt_credit, d.debt_paid = await self.debts.period_totals(rng.start, rng.end)

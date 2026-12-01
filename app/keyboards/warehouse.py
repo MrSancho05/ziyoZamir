@@ -319,3 +319,11 @@ def kromka_colors_kb(t: Dict[str, str], labels: Sequence[str], size: str,
 def kromka_ref_kb(t: Dict[str, str], labels: Sequence[str]) -> InlineKeyboardMarkup:
     """Yangi kromka nomini so'rashda: mavjud ranglar (bosilsa — o'sha kromka tanlanadi)."""
     return grid([_b(_short(lbl, 40), "krc", i) for i, lbl in enumerate(labels)], [cancel_row(t)], cols=1)
+
+
+def who_confirm_kb(t: Dict[str, str], similar: Sequence[str], new: str) -> InlineKeyboardMarkup:
+    """Yozilgan nom Справочник da yo'q: o'xshash mavjud nomlar + [🆕 «...» — yangi qo'shish] + [❌ Bekor qilish]."""
+    rows = [[_b(f"👤 {n}"[:60], "who", i)] for i, n in enumerate(similar)]
+    rows.append([_b(t["wh_btn_who_new_ok"].format(name=new[:40]), "who", len(similar))])
+    rows.append([_b(t["wh_btn_cancel"], "cancel")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)

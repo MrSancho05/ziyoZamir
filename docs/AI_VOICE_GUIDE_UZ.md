@@ -233,6 +233,52 @@ tuzatsangiz ham bo'ladi — har bir foydalanuvchi o'z yozuvidagi ustundan nomni 
 Ovoz bilan: «Akfiks kleyining **o'zbekcha** nomini "Akfiks yelim" qil» (faqat lotin ustuni o'zgaradi),
 «… **kirillcha** nomini …», yoki asosiy (rus) nomni — barcha varaqlarda.
 
+## 🧸 Yangi oddiy menyular (v18)
+
+| Rol | Asosiy ekran | Qolganlari |
+|---|---|---|
+| 🏬 Sklad nazoratchisi | 📥 Kirim · 📤 Chiqim · 📊 Qoldiqlar · 🏪 Do'kon xarajati | ⚙️ Qo'shimcha (📦 Mahsulotlar, 🧾 Boshqa xarajatlar, 📝 Yo'qlama…) |
+| 👤 Admin | 📥 Kirim · 📤 Chiqim · 📊 Qoldiqlar · 🏪 Do'kon xarajati | 🛠 Boshqaruv (🎭 Rolni sinash, 👥 Foydalanuvchilar, 💳 qarzlar, 📅 Yangi yilga o'tish, tahlillar) |
+| 📈 Boss | 📊 Jonli Dashboard · 💳 Do'konlar qarzi · 📈 Hisobot va AI maslahat | 📈 ichida: Qoldiqlar, Davomat / Xarajat tahlili, Top |
+| 👷 Ishchi | 📋 Mening davomatim · 💰 Mening hisobim | — |
+
+Kirim va Chiqim qadamlari raqamlangan: **1/4** mahsulot → **2/4** miqdor → **3/4** narx (yoki usta) → **4/4** do'kon (yoki maqsad).
+Har qadamda ❌ Bekor qilish bor. «⬅️ Asosiy menyu» — bosh ekranga.
+
+## 🔗 Nomlar avtomatik moslanadi (dublikat yo'q)
+
+- Usta: «Samadga 5 ta petlya chiqim qil», «Samat ustaga berildi» → Справочник dagi **«Самад Уста»**. Yangi usta faqat siz
+  tasdiqlasangiz qo'shiladi (kartada «🆕 Yangi usta»).
+- Do'kon: «Akfa do'konidan…», «Акфа» → mavjud **«Akfa Plust»**.
+- Birlik: «dona», «ta», «шт.» → **шт**; «kilogramm» → кг; «o'ram» → рулон; «to'plam» → комплект; «quti», «karobka» → пачка.
+- Menyuda yozilgan noma'lum nom uchun bot o'xshashlarini tugma qilib ko'rsatadi va «🆕 yangi qo'shish» ni so'raydi.
+
+## 🔕 Rahbarga yuborilmasin (sinonimlar)
+
+«Rahbarga yuborma», «Bossga tashlama», «Direktorga xabar berma», «Xo'jayinga yubormang», «Не отправляй руководителю» —
+yozuv saqlanadi, Boss / Admin ga xabar ketmaydi. Kartada tugma: **🔔 Rahbarga yuboriladi** ⇄ **🔕 Rahbarga yuborilmaydi**.
+
+## 💳 Qarz sikllari va hisob varaqasi
+
+- «Akfaga 1 mln to'landi» — qisman to'lov: jadvalda qator **sariq**, «Цикл / Статус» = «🟡 Частичная оплата».
+- «Akfa do'koni qarzi yopildi» — qarz 0: shu siklning barcha qatorlari **yashil** «✅ Закрыт (sana)»,
+  «Баланс магазинов» da «Дата последнего закрытия».
+- «Akfa hisobini PDF qilib ber» / «Akfaga qancha qarzmiz, nimalar olingan?» — **faqat oxirgi yopilgandan keyingi**
+  xaridlar (sana, tovar, birlik narxi) va to'lovlar, PDF. Boss menyusida: 💳 Do'konlar qarzi → 📄 do'kon nomi.
+- Dashboard: har do'kon kartasida yashil to'lov chizig'i va «✅ Oxirgi yopilgan» belgisi.
+
+## 📅 O'tgan sana, 🌐 nom tahriri, 📅 yangi yil, 📈 maslahat
+
+- «25-noyabr sanasiga 10 ta petlya kirim qil» — qator jadvalda o'z sanasi o'rniga qo'yiladi (kelajak sana — yo'q).
+- Mahsulot nomini tahrirlash **faqat joriy tilingizdagi** ustunni o'zgartiradi (lotin / кирилл / рус). Boshqa tildagi
+  nom uchun avval tilni almashtiring.
+- 📅 Yangi yilga o'tish — 1-yanvar 00:05 da avtomatik (yoki 🛠 Boshqaruv → 📅). O'tgan yil varaqlari arxivlanadi va
+  qulflanadi; yangi yilga faqat **qoldig'i > 0 va narxi > 0** tovarlar «Начальный остаток» bo'lib o'tadi.
+- «Biznesimga maslahat ber», «Pul qayerda muzlab qolgan?» — 📈 aniq raqamlar bilan tavsiyalar
+  (o'lik zaxira, qarz o'sishi, eng katta xarajatlar, tanqislar).
+- Narxsiz tovarlar eslatmasi endi **1 ta PDF** (narxi_yoq_tovarlar.pdf); tanqis PDF ketma-ket chiqimlarda
+  **3 daqiqa** yig'ilib, bitta yangilangan fayl bo'lib keladi.
+
 ## Sozlamalar (.env)
 
 | O'zgaruvchi | Standart | Izoh |

@@ -177,6 +177,12 @@
   .tx .d { color: var(--muted); font-size: 11.5px; } .tx .s { font-size: 13.5px; overflow-wrap: anywhere; }
   .tx .p { font-weight: 800; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .tx .p.buy { color: var(--bad); } .tx .p.pay { color: var(--good); }
+  .pbar { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: var(--faint); overflow: hidden; }
+  .pbar b { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, #34d399, #10b981);
+    transition: width 1.1s cubic-bezier(.2,.8,.2,1); }
+  .tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 99px; margin-left: 6px; vertical-align: 1px; }
+  .tag.ok { color: var(--good); background: rgba(52,211,153,.15); } .tag.act { color: var(--warn); background: rgba(251,191,36,.15); }
+  .tx.closed { opacity: .72; }
   @media (max-width: 360px) { .kpi .k-val { font-size: 19px; } .tabs button { font-size: 12px; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .rise { opacity: 1; transform: none; } }
 </style>
@@ -296,7 +302,8 @@
       cap: "💰 Biznes balansi va pul oqimi", net: "Sof kapital", outTotal: "Jami chiqim", lgOther: "Boshqa", lgIn: "Ombor xaridlari",
       debts: "💳 Do'konlar qarzi", debtNow: "Joriy qarz", credit: "Davrda qarzga", paid: "Davrda to'landi",
       bought: "olingan", payd: "to'langan", last: "oxirgi", history: "Operatsiyalar tarixi", noDebts: "Do'konlarga qarz yo'q",
-      top5: "🏅 Top-5 materiallar", byValue: "qiymat bo'yicha", masters: "👷 Ustalar bo'yicha sarf", ops: "amal", closed: "Yopilgan" },
+      top5: "🏅 Top-5 materiallar", byValue: "qiymat bo'yicha", masters: "👷 Ustalar bo'yicha sarf", ops: "amal", closed: "Yopilgan",
+      lastClosed: "Oxirgi yopilgan", paidPct: "to'langan", active: "Faol", cycle: "joriy sikl" },
     ru: { title: "Живой дашборд", tabs: ["День", "Неделя", "Месяц", "Сезон", "Год"],
       seasons: ["❄️ Зима", "🌸 Весна", "☀️ Лето", "🍂 Осень"], prev: "Назад", next: "Вперёд",
       shop: "Расход магазина", stock: "Стоимость склада", cons: "Расход материалов", att: "Посещаемость",
@@ -315,7 +322,8 @@
       cap: "💰 Баланс бизнеса и денежный поток", net: "Чистый капитал", outTotal: "Всего расходов", lgOther: "Прочие", lgIn: "Закупки склада",
       debts: "💳 Долги магазинам", debtNow: "Текущий долг", credit: "В долг за период", paid: "Оплачено за период",
       bought: "куплено", payd: "оплачено", last: "посл.", history: "История операций", noDebts: "Долгов магазинам нет",
-      top5: "🏅 Топ-5 материалов", byValue: "по стоимости", masters: "👷 Расход по мастерам", ops: "оп.", closed: "Закрыт" },
+      top5: "🏅 Топ-5 материалов", byValue: "по стоимости", masters: "👷 Расход по мастерам", ops: "оп.", closed: "Закрыт",
+      lastClosed: "Последнее закрытие", paidPct: "оплачено", active: "Активный", cycle: "текущий цикл" },
   };
   // Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (bot bilan bir xil qoidalar)
   function toCyrl(s) {
@@ -684,11 +692,16 @@
       }
     }
     const f = s => (s || "").split("-").reverse().join(".");
-    $("stores").innerHTML = stores.map((s, i) => `
+    $("stores").innerHTML = stores.map((s, i) => {
+      const cp = s.cycle_purchased || 0, pct = cp > 0 ? Math.min(100, Math.round((s.cycle_paid || 0) * 100 / cp)) : (s.debt > 0 ? 0 : 100);
+      const badge = s.last_closed ? `<span class="tag ok">✅ ${esc(L.lastClosed)}: ${f(s.last_closed)}</span>` : "";
+      return `
       <button class="store rise ${s.debt > 0 ? "open-debt" : ""}" style="animation-delay:${.04 * i}s" data-store="${esc(s.name)}">
-        <div class="nm">🏪 ${esc(s.name)}</div><div class="dv">${s.debt > 0 ? compact(s.debt) + " " + L.cur : "✅ " + L.closed}</div>
-        <div class="meta">${L.bought}: ${compact(s.purchased)} · ${L.payd}: ${compact(s.paid)} · ${L.last}: ${f(s.last)}</div>
-      </button>`).join("");
+        <div class="nm">🏪 ${esc(s.name)}${badge}</div><div class="dv">${s.debt > 0 ? compact(s.debt) + " " + L.cur : "✅ " + L.closed}</div>
+        <div class="pbar"><b data-w="${pct}"></b></div>
+        <div class="meta">${L.cycle}: ${L.bought} ${compact(cp)} · ${L.payd} ${compact(s.cycle_paid)} (${pct}% ${L.paidPct}) · ${L.last}: ${f(s.last)}</div>
+      </button>`; }).join("");
+    requestAnimationFrame(() => setTimeout(() => $("stores").querySelectorAll(".pbar b").forEach(b => { b.style.width = b.dataset.w + "%"; }), 60));
     $("stores").querySelectorAll(".store").forEach(b => b.onclick = () => { haptic(); openStore(b.dataset.store); });
   }
   function openStore(name) {
@@ -698,8 +711,9 @@
     const f = x => (x || "").split("-").reverse().join(".");
     $("sheet-body").innerHTML = `<h3>🏪 ${esc(name)}</h3>
       <div class="sub2">${esc(L.debtNow)}: <b>${fmt(s.debt)} ${L.cur}</b> · ${L.bought} ${compact(s.purchased)} · ${L.payd} ${compact(s.paid)}</div>
+      ${s.last_closed ? `<div class="sub2"><span class="tag ok" style="margin-left:0">✅ ${esc(L.lastClosed)}: ${f(s.last_closed)}</span></div>` : ""}
       <div class="sub2">${esc(L.history)}</div>` + (tx.length ? tx.map(t => `
-      <div class="tx"><div><div class="d">📅 ${f(t.date)}${t.who ? " · 👤 " + esc(t.who) : ""}</div><div class="s">${esc(t.desc || "—")}</div></div>
+      <div class="tx ${t.closed ? "closed" : ""}"><div><div class="d">📅 ${f(t.date)}${t.who ? " · 👤 " + esc(t.who) : ""}${t.closed ? `<span class="tag ok">✅ ${esc(L.closed)} ${f(t.closed)}</span>` : `<span class="tag act">● ${esc(L.active)}</span>`}</div><div class="s">${esc(t.desc || "—")}</div></div>
         <div class="p ${t.purchase ? "buy" : "pay"}">${t.purchase ? "+" + fmt(t.purchase) : "−" + fmt(t.paid)}</div></div>`).join("")
       : `<div class="empty">${L.noData}</div>`);
     $("shade").classList.add("show"); $("sheet").classList.add("show"); $("sheet").scrollTop = 0;

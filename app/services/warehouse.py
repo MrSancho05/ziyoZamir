@@ -535,7 +535,14 @@ class WarehouseService:
         h, pcol, uzc, cyc = self._dir_lang_cols_sync(ws, values)
         row_i = next((ri for ri, row in enumerate(values) if ri > h and _key(_cell(row, pcol)) == _key(name)), None)
         if row_i is None:
-            return False
+            # mahsulot Справочник da yo'q (masalan, import qilingan): avval «Наименование товара» ga qo'shiladi
+            if not self._dir_append_sync(PRODUCT, name):
+                return False
+            values = ws.get_all_values()
+            h, pcol, uzc, cyc = self._dir_lang_cols_sync(ws, values)
+            row_i = next((ri for ri, row in enumerate(values) if ri > h and _key(_cell(row, pcol)) == _key(name)), None)
+            if row_i is None:
+                return False
         a_uz, a_cy = auto_names(name) if auto else (None, None)
         data = []
         for col, val in ((uzc, uz if uz is not None else a_uz), (cyc, cyrl if cyrl is not None else a_cy)):
@@ -544,6 +551,39 @@ class WarehouseService:
         if data:
             ws.batch_update(data, value_input_option=ValueInputOption.raw)
         return bool(data)
+
+    # ---------- 👥 Справочник «Ответственные» = faol Admin va Sklad nazoratchilari ----------
+    def _responsible_sync(self, names: List[str]) -> int:
+        try:
+            ws = self._ws(self.directory_tab)
+        except WorksheetNotFound:
+            return 0
+        values = ws.get_all_values()
+        if not values:
+            return 0
+        h = self._dir_header_index(values)
+        col = self._dir_kind_col(values[h], RESPONSIBLE)
+        if col is None:
+            return 0
+        cur = [str(_cell(r, col)).strip() for r in values[h + 1:]]
+        filled = [c for c in cur if c]
+        want = list(dict.fromkeys(n.strip() for n in names if n and n.strip()))
+        if [x.casefold() for x in filled] == [x.casefold() for x in want]:
+            return 0
+        n = max(len(cur), len(want))
+        data = [{"range": rowcol_to_a1(h + 2 + i, col + 1), "values": [[want[i] if i < len(want) else ""]]}
+                for i in range(n) if (want[i] if i < len(want) else "") != (cur[i] if i < len(cur) else "")]
+        if h + 1 + len(want) > ws.row_count:
+            ws.add_rows(h + 1 + len(want) - ws.row_count + 20)
+        if data:
+            ws.batch_update(data, value_input_option=ValueInputOption.raw)
+            self._expand_table(ws, h, h + 1 + len(want))
+        return len(data)
+
+    async def sync_responsible(self, names: List[str]) -> int:
+        n = await self._sheets.run(self._responsible_sync, names)
+        self._directory_ts = 0.0
+        return n
 
     # ---------- 🏪 Справочник «Поставщики» ----------
     def _supplier_col_sync(self, ws, values: List[List[Any]], create: bool) -> Tuple[int, Optional[int]]:
@@ -663,6 +703,51 @@ class WarehouseService:
             self._directory = await self._sheets.run(self._read_directory)
             self._directory_ts = time.monotonic()
         return self._directory.get(kind, [])
+
+    async def known_names(self, kind: str) -> List[str]:
+        """🔗 Mavjud nomlar: RECIPIENT — Мастера + Ответственные; SUPPLIER — Справочник «Поставщики»,
+        «Баланс магазинов» va Приход tarixidagi do'konlar."""
+        if kind == SUPPLIER:
+            names: List[str] = []
+            try:
+                names += await self._sheets.run(self._supplier_list_sync)
+            except Exception:
+                logger.debug("«Поставщики» ni o'qib bo'lmadi", exc_info=True)
+            debts = getattr(self, "debts", None)
+            if debts is not None:
+                try:
+                    names += await debts.stores()
+                except Exception:
+                    logger.debug("Do'konlar ro'yxatini o'qib bo'lmadi", exc_info=True)
+            names += list((await self._flow_cache()).counts.get(SUPPLIER, Counter()).keys())
+            return [n for n in dict.fromkeys(str(x).strip() for x in names) if n and n not in (ADJ_IN_NOTE,)]
+        if kind == RECIPIENT:
+            return [n for n in dict.fromkeys(await self.directory(MASTER) + await self.directory(RESPONSIBLE)) if n]
+        return await self.directory(kind)
+
+    async def resolve_name(self, kind: str, name: str):
+        """(kanonik nom yoki None, o'xshashlar). «Samadga» -> «Самад Уста»; «Akfa do'konidan» -> «Akfa Plust»."""
+        from app.services.resolve import resolve
+        return resolve(name, await self.known_names(kind))
+
+    async def canonical_unit(self, unit: str) -> Optional[str]:
+        """«dona» / «ta» / «шт.» -> Справочник dagi «шт» (yangi birlik yaratilmaydi)."""
+        from app.services.resolve import canonical_unit
+        return canonical_unit(unit, await self.units())
+
+    def _supplier_list_sync(self) -> List[str]:
+        try:
+            ws = self._ws(self.directory_tab)
+        except WorksheetNotFound:
+            return []
+        values = ws.get_all_values()
+        if not values:
+            return []
+        h = self._dir_header_index(values)
+        col = _find_col(values[h], DIR_SUPPLIER_HEADER)
+        if col is None:
+            return []
+        return [str(_cell(r, col)).strip() for r in values[h + 1:] if str(_cell(r, col)).strip()]
 
     async def units(self) -> List[str]:
         """➕ Yangi mahsulot uchun o'lchov birliklari: Справочник «Ед. изм.» ustuni (bo'sh bo'lsa — standart)."""
@@ -898,7 +983,7 @@ class WarehouseService:
 
     def _append(self, title: str, key_needles: Tuple[str, ...], items: List[Dict[int, Any]],
                 formula_cols: Sequence[int], never_write: Sequence[int] = (),
-                highlight: Sequence[int] = ()) -> List[int]:
+                highlight: Sequence[int] = (), insert_day: Optional[date] = None) -> List[int]:
         """`items`: har biri {ustun_indeksi: qiymat}. Kalit ustundagi oxirgi to'ldirilgan qatordan keyin yoziladi.
         `formula_cols` dagi ustunlar 2-qatordagi (namuna) formula bilan to'ldiriladi (copyPaste PASTE_FORMULA).
         `never_write` ustunlariga qiymat yozilmaydi. Qaytaradi: yozilgan qator raqamlari (1 dan)."""
@@ -915,10 +1000,32 @@ class WarehouseService:
                 last = i
         first = last + 2                                         # 1 dan boshlangan qator
         n = len(items)
-        if ws.row_count < first + n - 1:
-            ws.add_rows(first + n - 1 - ws.row_count + 20)
         width = max(_width(header), max((c + 1 for it in items for c in it), default=0))
-        self._expand_table(ws, h, first + n - 1)                 # yangi qatorlar jadval ichida bo'lsin
+        template_row = h + 2                                     # birinchi ma'lumot qatori (odatda 2)
+        inserted = False
+        if insert_day is not None:
+            # 📅 o'tgan sana: shu sanadan KEYINGI birinchi qator oldiga qo'yiladi (Table1 / Table2 o'zi kengayadi,
+            # boshqa varaqlardagi SUMIFS diapazonlari Google Sheets tomonidan siljitiladi)
+            date_col = _find_col(header, "Дата")
+            date_col = 0 if date_col is None else date_col
+            pos = None
+            for i in range(h + 1, last + 1):
+                d = to_date(_cell(values[i], date_col), insert_day.year)
+                if d is not None and d > insert_day:
+                    pos = i + 1                                  # 1 dan
+                    break
+            if pos is not None:
+                self._sheets.spreadsheet.batch_update({"requests": [{"insertDimension": {
+                    "range": {"sheetId": ws.id, "dimension": "ROWS", "startIndex": pos - 1, "endIndex": pos - 1 + n},
+                    "inheritFromBefore": pos - 1 > h + 1}}]})
+                first, inserted = pos, True
+                if template_row >= pos:
+                    template_row += n                            # namuna qatori pastga surildi
+                values = values[:pos - 1] + [[] for _ in range(n)] + values[pos - 1:]
+        if not inserted:
+            if ws.row_count < first + n - 1:
+                ws.add_rows(first + n - 1 - ws.row_count + 20)
+            self._expand_table(ws, h, first + n - 1)             # yangi qatorlar jadval ichida bo'lsin
 
         data = []
         for k, item in enumerate(items):
@@ -930,9 +1037,8 @@ class WarehouseService:
         if data:
             ws.batch_update(data, value_input_option=ValueInputOption.user_entered)
 
-        template_row = h + 2                                     # birinchi ma'lumot qatori (odatda 2)
         requests: List[Dict[str, Any]] = []
-        if first > template_row and width:
+        if first != template_row and width:
             # 2-qatorning formati (sana ko'rinishi, raqam formati) va ochiladigan ro'yxatlari
             for paste in ("PASTE_FORMAT", "PASTE_DATA_VALIDATION"):
                 requests.append({"copyPaste": {
@@ -945,7 +1051,7 @@ class WarehouseService:
             for k in range(n):
                 # namunadagi sariq fon ko'chib o'tmasin; "narxi keyin" qatorlari sariq bo'yaladi
                 requests.append(self._bg_request(ws, first + k, width, YELLOW if k in highlight else None))
-        if formula_cols and first > template_row:
+        if formula_cols and first != template_row:
             tpl = ws.get(f"{template_row}:{template_row}", value_render_option=ValueRenderOption.formula)
             tpl_row = tpl[0] if tpl else []
             for c in formula_cols:
@@ -953,7 +1059,8 @@ class WarehouseService:
                 if not (isinstance(f, str) and f.startswith("=")) or f.upper().startswith("=ARRAYFORMULA"):
                     continue
                 # oldindan to'ldirilgan formulani buzmaslik uchun: bo'sh kataklargagina qo'yiladi
-                if any(str(_cell(values[r - 1], c)).strip() for r in range(first, first + n) if r - 1 < len(values)):
+                if not inserted and any(str(_cell(values[r - 1], c)).strip()
+                                        for r in range(first, first + n) if r - 1 < len(values)):
                     continue
                 requests.append({"copyPaste": {
                     "source": {"sheetId": ws.id, "startRowIndex": template_row - 1, "endRowIndex": template_row,
@@ -966,7 +1073,7 @@ class WarehouseService:
             self._sheets.spreadsheet.batch_update({"requests": requests})
         return list(range(first, first + n))
 
-    def _inflow_sync(self, items: List[InflowItem], day: str) -> List[int]:
+    def _inflow_sync(self, items: List[InflowItem], day: str, past: Optional[date] = None) -> List[int]:
         ws = self._ws(self.inflow_tab)
         top = ws.get_values("A1:Z5")
         hidx = _header_index(top, "Наименование товара", "наименование")
@@ -997,11 +1104,12 @@ class WarehouseService:
         if isinstance(tpl_total, str) and tpl_total.startswith("="):
             # "Общая сумма" varaqda formula bilan hisoblanadi: qiymat emas, formula ko'chiriladi
             return self._append(self.inflow_tab, ("Наименование товара", "наименование"), rows,
-                                formula_cols=[c["total"]], never_write=[c["total"]], highlight=later)
+                                formula_cols=[c["total"]], never_write=[c["total"]], highlight=later,
+                                insert_day=past)
         return self._append(self.inflow_tab, ("Наименование товара", "наименование"), rows, formula_cols=[],
-                            highlight=later)
+                            highlight=later, insert_day=past)
 
-    def _outflow_sync(self, items: List[OutflowItem], day: str) -> List[int]:
+    def _outflow_sync(self, items: List[OutflowItem], day: str, past: Optional[date] = None) -> List[int]:
         top = self._ws(self.outflow_tab).get_values("A1:Z5")
         header = top[_header_index(top, "Наименование товара", "наименование")] if top else []
         c = {
@@ -1019,15 +1127,25 @@ class WarehouseService:
                  c["who"]: it.recipient} for it in items]
         # "Сумма расхода" — varaq formulasi: hech qachon qiymat yozilmaydi, faqat formula ko'chiriladi
         return self._append(self.outflow_tab, ("Наименование товара", "наименование"), rows,
-                            formula_cols=[sum_col], never_write=[sum_col])
+                            formula_cols=[sum_col], never_write=[sum_col], insert_day=past)
 
-    async def save_inflow(self, items: List[InflowItem]) -> List[int]:
-        rows = await self._sheets.run(self._inflow_sync, items, self.today_str())
+    def _past(self, day: Optional[date]) -> Optional[date]:
+        """O'tgan sana (bugundan oldin) — xronologik joyga; kelajak sana qabul qilinmaydi."""
+        if day is None:
+            return None
+        if day > self.today():
+            raise ValueError("future date")
+        return day if day < self.today() else None
+
+    async def save_inflow(self, items: List[InflowItem], day: Optional[date] = None) -> List[int]:
+        past = self._past(day)
+        rows = await self._sheets.run(self._inflow_sync, items, (past or self.today()).isoformat(), past)
         self.invalidate()
         return rows
 
-    async def save_outflow(self, items: List[OutflowItem]) -> List[int]:
-        rows = await self._sheets.run(self._outflow_sync, items, self.today_str())
+    async def save_outflow(self, items: List[OutflowItem], day: Optional[date] = None) -> List[int]:
+        past = self._past(day)
+        rows = await self._sheets.run(self._outflow_sync, items, (past or self.today()).isoformat(), past)
         self.invalidate()
         return rows
 
@@ -1795,3 +1913,18 @@ class WarehouseService:
         row = await self._sheets.run(self._delete_sync, name)
         self.invalidate()
         return row
+
+
+
+async def sync_responsible(warehouse: "WarehouseService", repo) -> int:
+    """👥 «Ответственные» ustuni = faol Admin va Sklad nazoratchilari (ishga tushganda va rol o'zgarganda).
+    «Мастера» ustuniga tegilmaydi — 📤 Chiqim va Dashboard ustalar sarfi shundan."""
+    from app.core.permissions import Role
+    names: List[str] = []
+    for role in (Role.ADMIN, Role.STOREKEEPER):
+        names += [u.full_name for u in await repo.list_by_role(role) if getattr(u, "is_active", True) and u.full_name]
+    try:
+        return await warehouse.sync_responsible(names)
+    except Exception:
+        logger.warning("«Ответственные» ni yangilab bo'lmadi", exc_info=True)
+        return 0

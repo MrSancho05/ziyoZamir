@@ -95,3 +95,16 @@ async def my_attendance_switch(callback: CallbackQuery, callback_data: MyCb, t: 
         return
     await callback.message.edit_text(text, reply_markup=my_kb(t))
     await callback.answer()
+
+
+async def build_pay_text(t: dict[str, str], lang: str, user: User, attendance: AttendanceService, today: date) -> str:
+    """💰 Mening hisobim: joriy oy maoshi (ushlanma, qo'lga tegadigan)."""
+    if not user.worker_name:
+        return t["my_not_linked"]
+    rep = await attendance.month_payroll(today.year, today.month, today)
+    pay = next((p for p in rep.pays or [] if _same(p.name, user.worker_name)), None)
+    head = t["my_pay_title"].format(name=escape(user.worker_name), month=month_name(lang, today.month), year=today.year)
+    if pay is None or pay.salary is None:
+        return f"{head}\n\n{t['my_pay_none']}"
+    return f"{head}\n\n" + t["my_pay"].format(salary=fmt_money(pay.salary), deduction=fmt_money(pay.deduction),
+                                                days=pay.deduct_days, payable=fmt_money(pay.payable))

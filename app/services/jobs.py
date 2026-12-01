@@ -5,6 +5,7 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from aiogram import Bot
+from aiogram.types import BufferedInputFile
 
 from app.core.permissions import Role
 from app.keyboards.inline import attendance_start_kb, digest_kb, report_toggle_kb, shop_enter_kb
@@ -32,6 +33,8 @@ from app.services.digest import (
     render_exec_summary,
     render_flows_daily,
     unpriced_boss_text,
+    unpriced_caption,
+    unpriced_pdf,
     unpriced_reminder_text,
 )
 from app.services.flows import FlowDelta, FlowsService
@@ -116,7 +119,7 @@ class OpsScheduler:
                     self._auto_send, self._attendance_auto_send, self._flows_reminder, self._unpriced_watch,
                     self._flows_daily, self._activity_check, self._exec_summary, self._digests,
                     self._shop_reports,
-                    self._flows_reports):
+                    self._flows_reports, self._year_rollover):
             try:
                 await job(now)
             except Exception:
@@ -529,17 +532,50 @@ class OpsScheduler:
             if overdue:
                 await store.mark([it.id for it in overdue if it.escalated_at is None], "escalated_at", ts)
                 await send_to_bosses(self._bot, self._repo,
-                                     lambda t, lang: unpriced_boss_text(t, overdue, today))
+                                     lambda t, lang: t["unp_boss_head"].format(n=len(overdue)),
+                                     document=lambda t, lang: (unpriced_pdf(t, overdue, today, self._tz),
+                                                               t["unp_pdf_file"], ""))
             await self._log.mark_sent("unp_escalate", key)
 
     async def _send_unpriced(self, items: list, today: date, kind: str) -> None:
-        """Sklad nazoratchilariga (bo'lmasa — adminlarga): bugungi va o'tgan kunlardan qolganlar alohida."""
+        """Sklad nazoratchilariga (bo'lmasa — adminlarga): 1 ta ixcham PDF (narxi_yoq_tovarlar.pdf) + qisqa izoh va
+        [💰 Birma-bir] tugmasi — uzun matn yuborilmaydi."""
         users = await self._repo.list_by_role(Role.STOREKEEPER) or await self._repo.list_by_role(Role.ADMIN)
         for user in users:
             t = get_texts(user.lang)
-            await safe_send(self._bot, user.id, unpriced_reminder_text(t, items, today, strict=kind == "unp_warn",
-                                                                      deadline=self._unp_deadline_at),
-                            reply_markup=unpriced_reminder_kb(t, len(items)))
+            caption = unpriced_caption(t, items, today, strict=kind == "unp_warn", deadline=self._unp_deadline_at)
+            try:
+                data = await asyncio.to_thread(unpriced_pdf, t, items, today, self._tz)
+                await self._bot.send_document(user.id, BufferedInputFile(data, filename=t["unp_pdf_file"]),
+                                              caption=caption, reply_markup=unpriced_reminder_kb(t, len(items)))
+            except Exception:
+                logger.warning("Narxsiz PDF yuborilmadi (%s) — matn bilan", user.id, exc_info=True)
+                await safe_send(self._bot, user.id, unpriced_reminder_text(t, items, today, strict=kind == "unp_warn",
+                                                                          deadline=self._unp_deadline_at),
+                                reply_markup=unpriced_reminder_kb(t, len(items)))
+
+    # ---------------- 📅 yangi yilga o'tish: 1-yanvar 00:05 ----------------
+    async def _year_rollover(self, now: datetime) -> None:
+        if now.month != 1 or now.day > 7 or now.time() < time(0, 5):
+            return
+        key = str(now.year)
+        if await self._log.was_sent("year_rollover", key) or now < self._retry_at.get("year_rollover", now):
+            return
+        from app.services.rollover import rollover_new_year
+        try:
+            res = await rollover_new_year(self._wh, now.year)
+        except Exception:
+            logger.exception("Yangi yilga o'tib bo'lmadi — 30 daqiqadan keyin qayta uriniladi")
+            self._retry_at["year_rollover"] = now + timedelta(minutes=30)
+            return
+        await self._log.mark_sent("year_rollover", key)
+        if res.nothing:
+            return
+        for user in await self._repo.list_by_role(Role.ADMIN):
+            t = get_texts(user.lang)
+            await safe_send(self._bot, user.id, t["ro_done"].format(
+                year=now.year, n=len(res.carried), value=f"{round(res.carried_value):,}".replace(",", " "),
+                skipped=len(res.skipped_no_price), old=now.year - 1))
 
 
     # ---------------- 📊 yig'ma hisobotlar: shanba 20:30 va oy oxiri 20:30 ----------------

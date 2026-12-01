@@ -1,42 +1,88 @@
 from __future__ import annotations
 
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 from aiogram.utils.keyboard import ReplyKeyboardBuilder
 
 from app.core.permissions import Permission, Role, has_permission
 
-# (ruxsat, tugma matni kaliti) — menyuda shu tartibda, 2 ustunli to'r bo'lib chiqadi
-_MENU = (
-    (Permission.MANAGE_WAREHOUSE, "btn_inflow"),
-    (Permission.MAKE_OUTFLOW, "btn_outflow"),
+# ---------------- 🧸 oddiy menyular: har bir rol uchun faqat asosiy tugmalar ----------------
+# Asosiy ekran (rol -> tugma kalitlari). Qolgan bo'limlar ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 ichida.
+_MAIN: Dict[Role, Tuple[str, ...]] = {
+    Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_more"),
+    Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage"),
+    Role.BOSS: ("btn_dashboard", "btn_debts", "btn_report_ai"),
+    Role.WORKER: ("btn_my", "btn_my_pay"),
+    Role.MASTER: ("btn_outflow", "btn_deficit"),
+}
+# Ikkinchi ekran (⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 Hisobot): (ruxsat, kalit) — faqat ruxsati borlari
+_SECOND: Tuple[Tuple[Optional[Permission], str], ...] = (
     (Permission.MANAGE_WAREHOUSE, "btn_products"),
-    (Permission.MANAGE_WAREHOUSE, "btn_other_exp"),   # 🧾 Boshqa xarajatlar
-    (Permission.VIEW_DEFICIT, "btn_deficit"),
+    (Permission.MANAGE_WAREHOUSE, "btn_other_exp"),
     (Permission.MARK_ATTENDANCE, "btn_attendance"),
-    (Permission.MARK_EXPENSES, "btn_shop"),
-    (Permission.VIEW_OWN_ATTENDANCE, "btn_my"),
+    (Permission.VIEW_DEBTS, "btn_debts"),
     (Permission.VIEW_ATTENDANCE, "btn_check"),
     (Permission.VIEW_EXPENSES, "btn_shop_check"),
     (Permission.VIEW_TOP_PRODUCTS, "btn_top_products"),
+    (Permission.VIEW_DEFICIT, "btn_deficit"),
+    (Permission.USE_AI, "btn_report_ai"),
     (Permission.MANAGE_USERS, "btn_users"),
+    (Permission.MANAGE_USERS, "btn_rollover"),
 )
+# Ikkinchi ekranni ochadigan tugma (rol bo'yicha)
+SECOND_OPENERS = ("btn_more", "btn_manage", "btn_report_ai")
+
+
+def _second_keys(role: Optional[Role], main: Sequence[str]) -> List[str]:
+    out: List[str] = []
+    for perm, key in _SECOND:
+        if key in main or key in out:
+            continue
+        if perm is None or has_permission(role, perm):
+            out.append(key)
+    if role == Role.ADMIN:
+        out.append("btn_role_test")
+    if role in (Role.ADMIN, Role.BOSS) and "btn_dashboard" not in main:
+        out.insert(0, "btn_dashboard")
+    return out
+
+
+def _fallback_main(role: Optional[Role]) -> Tuple[str, ...]:
+    """Noma'lum rol: eski ruxsat asosidagi ro'yxat (kamida bitta tugma)."""
+    keys = [k for p, k in _SECOND if p is not None and has_permission(role, p)]
+    if has_permission(role, Permission.VIEW_OWN_ATTENDANCE):
+        keys.insert(0, "btn_my")
+    return tuple(keys[:4])
 
 
 def main_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[Role] = None) -> ReplyKeyboardMarkup:
-    """`real_role` = ADMIN va `role` boshqa bo'lsa: admin 🎭 rolni sinayapti — "🔙 Adminga qaytish" chiqadi.
-
-    📊 Jonli Dashboard bu yerda YO'Q: u faqat chap pastki Menu tugmasida (services/webapp_menu.py) va
-    Boss/Admin hisobotlari ostidagi inline tugmada (keyboards/webapp.py)."""
+    """Asosiy menyu — rolga qarab 2-5 ta katta tugma. `real_role` = ADMIN va `role` boshqa bo'lsa: admin 🎭 rolni
+    sinayapti — «🔙 Adminga qaytish» chiqadi."""
     kb = ReplyKeyboardBuilder()
-    for permission, key in _MENU:
-        if has_permission(role, permission):
-            kb.add(KeyboardButton(text=t[key]))
-    if role == Role.ADMIN:
-        kb.add(KeyboardButton(text=t["btn_role_test"]))
-    # ❓ Yordam va 🌐 Til tugmalari yo'q: yordam — AI (yoki /help), til — ovoz / matn yoki /lang
+    keys = _MAIN.get(role) if role is not None else None
+    for key in keys or _fallback_main(role):
+        kb.add(KeyboardButton(text=t[key]))
     kb.adjust(2)
     if real_role == Role.ADMIN and role != Role.ADMIN:
         kb.row(KeyboardButton(text=t["btn_admin_back"]))    # 1 bosishda admin rejimiga qaytish
     return kb.as_markup(resize_keyboard=True)
+
+
+def second_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[Role] = None) -> ReplyKeyboardMarkup:
+    """⚙️ Qo'shimcha (sklad) / 🛠 Boshqaruv (admin) / 📈 Hisobot (boss): qolgan bo'limlar + ⬅️ Asosiy menyu."""
+    kb = ReplyKeyboardBuilder()
+    main = _MAIN.get(role, ()) if role is not None else ()
+    for key in _second_keys(role, main):
+        kb.add(KeyboardButton(text=t[key]))
+    kb.adjust(2)
+    kb.row(KeyboardButton(text=t["btn_main_back"]))
+    if real_role == Role.ADMIN and role != Role.ADMIN:
+        kb.row(KeyboardButton(text=t["btn_admin_back"]))
+    return kb.as_markup(resize_keyboard=True)
+
+
+def all_menu_keys(role: Optional[Role]) -> List[str]:
+    """Shu rolga ko'rinadigan barcha tugmalar (test va yordam uchun)."""
+    main = list(_MAIN.get(role, ()) if role is not None else _fallback_main(role))
+    return main + [k for k in _second_keys(role, main) if k not in main]

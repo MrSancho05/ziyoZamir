@@ -133,7 +133,7 @@ async def reject(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, 
 
 @router.callback_query(AccessCb.filter(F.action == "set"))
 async def change_role(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str],
-                      user: User, repo: UserRepository, bot: Bot) -> None:
+                      user: User, repo: UserRepository, bot: Bot, warehouse=None) -> None:
     target = await repo.get(callback_data.uid)
     if target is None or target.role is None:
         await callback.answer(t["already_processed"], show_alert=True)
@@ -152,6 +152,9 @@ async def change_role(callback: CallbackQuery, callback_data: AccessCb, t: dict[
 
     await repo.set_role(target.id, role)
     updated = await repo.get(target.id)
+    if warehouse is not None:
+        from app.services.warehouse import sync_responsible
+        await sync_responsible(warehouse, repo)                 # 👥 Справочник «Ответственные»
     await callback.message.edit_text(
         _card_text(t, updated), reply_markup=user_card_kb(t, updated, is_self=False)
     )

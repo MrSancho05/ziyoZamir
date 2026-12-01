@@ -125,6 +125,9 @@ class FlowRow:
     text: str          # ustunlari aniqlanmagan holat uchun: "Sarlavha: qiymat | ..."
 
 
+OPENING_MARK = "Начальный остаток"
+
+
 def _is_total_row(row: tuple[str, ...]) -> bool:
     first = next((c for c in row if c), "")
     return first.lower().startswith(_TOTAL_WORDS)
@@ -220,6 +223,7 @@ def rows_for_day(table: FlowTable, day: date) -> list[tuple[str, ...]]:
         raw = row[col] if col < len(row) else ""
         if raw:
             current = parse_cell_date(raw, day.year)      # o'qib bo'lmasa None: qator hisobga olinmaydi
-        if current == day and is_complete_row(table.header, table.cols, row):
-            out.append(row)
+        if (current == day and is_complete_row(table.header, table.cols, row)
+                and not any(str(c).startswith(OPENING_MARK) for c in row if c)):
+            out.append(row)        # 📅 yangi yil «Начальный остаток» qatorlari xarid emas — hisobotga kirmaydi
     return out

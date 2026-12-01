@@ -46,7 +46,8 @@ HISTORY_TTL = 600.0          # 10 daqiqa jim turilsa xotira o'chadi
 MAX_DRAFTS_PER_ASK = 6
 MAX_OUTPUT_TOKENS = 2048          # uzun ro'yxatlar baribir sahifalanadi (modelga 10 tadan ko'p berilmaydi)
 TEMPERATURE = 0.2            # faqat 1.x / 2.x modellarga: Gemini 3+ da temperature eskirgan (e'tiborsiz)
-RETRY_DELAYS = (5, 12, 25, 45, 60)   # ikkala model ham band: ko'rinmas navbat (soniya)
+RETRY_DELAYS = (5, 12, 25, 45, 60)
+SNAP_TTL = 30.0                      # ⚡ o'qish vositalari natijasi (soniya); yozuvdan keyin cache_bus tozalaydi   # ikkala model ham band: ko'rinmas navbat (soniya)
 PRIMARY_SKIP = 60.0          # asosiy model 429 bersa — shuncha soniya to'g'ridan-to'g'ri zaxiraga
 FALLBACK_CODES = (429, 503, 404)
 MAX_ANSWER = 3800
@@ -132,6 +133,10 @@ def _parse_day(value: Any, default: Optional[date]) -> Optional[date]:
         except ValueError:
             pass
     return default
+
+
+def _yes(value: Any) -> bool:
+    return str(value or "").strip().lower() in ("yes", "ha", "да", "true", "1", "y")
 
 
 def _kind(value: Any) -> str:
@@ -236,10 +241,15 @@ def _falsy(v: Any) -> bool:
     return str(v).strip().lower() in ("false", "no", "0", "off", "yo'q", "нет")
 
 
-_QUIET_RE = re.compile(r"(boss\w*\s*(ga|га)?\s*(yuborma|yuborilmasin|jo'natma|юборма|юборилмасин|жўнатма)|"
-                       r"(yuborma|yuborilmasin|юборма|юборилмасин)\w*\s*boss|"
-                       r"не\s+(отправля\w*|присыла\w*|сообща\w*)\s+(босс|руковод|начальн)|"
-                       r"без\s+(уведомлени\w*\s+)?(босс|руковод))", re.IGNORECASE)
+_BOSS = (r"(boss|bos|rahbar\w*|direktor\w*|xo['‘’`ʻ]?jayin\w*|boshliq\w*|shef\w*|босс\w*|раҳбар\w*|рахбар\w*|"
+         r"директор\w*|хўжайин\w*|хожайин\w*|бошлиқ\w*|шеф\w*|руковод\w*|начальн\w*)")
+_NEG = (r"(yuborma\w*|yuborilmasin|yubormaylik|tashlama\w*|jo['‘’`ʻ]?natma\w*|bildirma\w*|xabar\s*berma\w*|"
+        r"aytma\w*|юборма\w*|юборилмасин|ташлама\w*|жўнатма\w*|билдирма\w*|хабар\s*берма\w*)")
+_QUIET_RE = re.compile(
+    _BOSS + r"\w*\s*(ga|ka|qa|га|ка|қа)?\s*(ham\s*|ҳам\s*)?" + _NEG + "|" + _NEG + r"\s+\S*\s*" + _BOSS +
+    r"|не\s+(отправля|присыла|сообща|уведомля|пиш|говор)\w*\s+(\S+\s+)?" + _BOSS +
+    r"|без\s+(уведомлени\w*\s+)?" + _BOSS + r"|" + _BOSS + r"\w*\s+не\s+(отправля|сообща|уведомля)\w*",
+    re.IGNORECASE)
 
 
 def wants_quiet(text: str) -> bool:
@@ -275,6 +285,12 @@ class AIAgent:
         self.fallback_model = fallback_model if fallback_model and fallback_model != model else None
         self._tz = tz
         self._wh, self._flows, self._shop, self._att, self._pending = warehouse, flows, shop, attendance, pending
+        self._snap: Dict[Any, Tuple[float, Any]] = {}
+        try:
+            from app.services import cache_bus
+            cache_bus.register(self._snap.clear)
+        except Exception:
+            pass
         self.retry_delays: Sequence[float] = RETRY_DELAYS
         self._debts, self._att_store = debts, att_store
         self._client = client
@@ -350,13 +366,17 @@ class AIAgent:
                   "unit_mode": {"type": S, "description": "unit (dona/birlik) yoki box (karobka)"},
                   "price_per_unit": {"type": N, "description": "1 birlik narxi, so'm (0 — narxi keyin)"},
                   "price_per_box": {"type": N, "description": "1 karobka narxi, so'm (ixtiyoriy)"},
+                  "date": {"type": S, "description": "O'tgan sana YYYY-MM-DD («25-noyabr sanasiga»; bo'sh — bugun)"},
                   "supplier": {"type": S, "description": "Do'kon / yetkazib beruvchi"}},
                  ["product", "quantity", "supplier"], _writer(Permission.MANAGE_WAREHOUSE), self._w_inflow, True),
             Tool("draft_outflow", "📤 Chiqim (Расход) qoralamasi: qoldiq tekshiriladi (har bir mahsulot uchun "
                  "alohida chaqiring).",
                  {"product": product, "quantity": {"type": N, "description": "Miqdor (birlikda)"},
-                  "recipient": {"type": S, "description": "Oluvchi usta (Ответственный)"},
-                  "purpose": {"type": S, "description": "Buyurtma / sex / izoh (ixtiyoriy)"}},
+                  "recipient": {"type": S, "description": "Oluvchi usta (Справочник «Мастера» dagi nomga "
+                                "avtomatik moslanadi: «Samadga» -> «Самад Уста»)"},
+                  "purpose": {"type": S, "description": "Buyurtma / sex / izoh (ixtiyoriy)"},
+                  "new_recipient": {"type": S, "description": "yes — foydalanuvchi YANGI usta qo'shishni tasdiqladi"},
+                  "date": {"type": S, "description": "O'tgan sana YYYY-MM-DD (bo'sh — bugun)"}},
                  ["product", "quantity", "recipient"], _writer(Permission.MAKE_OUTFLOW), self._w_outflow, True),
             Tool("draft_edit_entry", "✏️ Bugungi yoki o'tgan kundagi yozuvni tahrirlash (avval find_entries). "
                  "inflow: quantity, price_per_unit, party (do'kon), date; outflow: quantity, party (oluvchi), purpose, "
@@ -385,9 +405,9 @@ class AIAgent:
                   "min_stock": {"type": N, "description": "Мин. остаток (> 0)"},
                   "pack": {"type": N, "description": "1 karobkadagi dona (ixtiyoriy, standart 1)"}},
                  ["name", "unit", "min_stock"], _writer(Permission.MANAGE_WAREHOUSE), self._w_product, True),
-            Tool("draft_rename_product", "✏️ Mahsulot nomini o'zgartirish. language: ru — asosiy (rus) nom barcha "
-                 "varaqlarda (standart); uz — faqat o'zbekcha (lotin) nom; cyrl — faqat ўзбекча (кирилл) nom "
-                 "(Справочник ning alohida ustunlari, formulalar o'zgarmaydi).",
+            Tool("draft_rename_product", "✏️ Mahsulot nomini o'zgartirish — FAQAT foydalanuvchining joriy tilidagi "
+                 "ustun: uz -> «Наименование (UZ Lotin)», cyrl -> «(UZ Кирилл)», ru -> asosiy nom (barcha varaqlarda). "
+                 "Boshqa tildagi nom so'ralsa — tool xato qaytaradi: avval tilni almashtirishni ayting.",
                  {"product": product, "new_name": {"type": S, "description": "Yangi nom"},
                   "language": {"type": S, "description": "ru | uz | cyrl (bo'sh — ru)"}}, ["product", "new_name"],
                  _writer(Permission.MANAGE_WAREHOUSE), self._w_rename, True),
@@ -434,6 +454,17 @@ class AIAgent:
                  "balanslari: jami xarid, to'langan, qolgan qarz. store berilsa — faqat shu do'kon.",
                  {"store": {"type": S, "description": "Do'kon nomi (ixtiyoriy)"}},
                  [], _perm(Permission.VIEW_DEBTS), self._t_debts),
+            Tool("get_store_statement", "📄 Do'kon hisob varaqasi (PDF): FAQAT oxirgi qarz yopilgan sanadan KEYINGI "
+                 "xaridlar (sana, tovar, narx) va to'lovlar, joriy qarz. «Akfa hisobini PDF qilib ber», «Akfaga "
+                 "qancha qarzmiz, nimalar olingan».",
+                 {"store": {"type": S, "description": "Do'kon nomi"}}, ["store"], _perm(Permission.VIEW_DEBTS),
+                 self._t_statement),
+            Tool("get_business_advice", "📈 Biznes maslahatchi: o'lik zaxira, qarz o'sishi, eng katta xarajatlar, "
+                 "tanqislar — aniq raqamlar va amaliy tavsiyalar. Natijani oddiy tilda, raqamlar bilan, 5-6 qisqa "
+                 "bandda tushuntiring.", {}, [], _perm(Permission.VIEW_DEBTS), self._t_advice),
+            Tool("draft_year_rollover", "📅 Yangi yilga o'tish (Admin): o'tgan yil varaqlari arxivlanadi, faqat "
+                 "qoldig'i > 0 va narxi > 0 tovarlar yangi yilga o'tkaziladi. Odatda 1-yanvar 00:05 da o'zi bajariladi.",
+                 {}, [], _writer(Permission.MANAGE_USERS), self._w_rollover, True),
             Tool("search_supplier_debt_entries", "🔎 «Долги магазинам» jurnalidagi xarid / to'lov yozuvlari: do'kon, "
                  "sana, izoh matni yoki tur bo'yicha. Har yozuvda entry_id (#), varaq qatori, summa. Tahrirlash / "
                  "o'chirishdan oldin shu bilan aniq yozuvni toping.",
@@ -507,6 +538,48 @@ class AIAgent:
 
     def tools_for(self, role: Optional[Role]) -> List[Tool]:
         return [t for t in self._tools.values() if t.allow(role)]
+
+    # 🧭 matn mavzusi bo'yicha faqat kerakli vositalar (kamroq token, tezroq javob). Mos guruh bo'lmasa — hammasi.
+    _NO_CACHE = {"export_file", "open_live_dashboard", "change_language", "get_store_statement"}
+    _CORE_TOOLS = {"change_language", "search_products", "export_file", "open_live_dashboard", "get_business_advice"}
+    _INTENTS = (
+        (("qoldiq", "ombor", "sklad", "tanqis", "defitsit", "mahsulot", "tovar", "narx", "ostat", "sklad", "defic",
+          "tovar", "zaxira", "top"),
+         {"search_products", "low_stock_products", "products_in_category", "stock_value", "unpriced_inflows",
+          "new_products_log", "warehouse_movements", "top_products"}),
+        (("kirim", "chiqim", "prixod", "rasxod", "berildi", "berdim", "oldik", "olindi", "keldi", "ustaga", "usta",
+          "rasxod", "vydal", "prixod", "kiritilgan", "yozuv", "tahrir", "ochir", "udal", "izmen", "tuzat"),
+         {"draft_inflow", "draft_outflow", "find_entries", "draft_edit_entry", "draft_delete_entry",
+          "draft_stock_adjustment", "draft_set_price", "draft_new_product", "low_stock_products"}),
+        (("qarz", "dokon", "nasiya", "tola", "dolg", "magazin", "oplat", "postavsh", "yopil", "hisob varaq",
+          "vypisk", "akt"),
+         {"get_supplier_debts", "search_supplier_debt_entries", "create_supplier_store", "rename_supplier_store",
+          "delete_supplier_store", "edit_supplier_debt_entry", "delete_supplier_debt_entry", "draft_store_purchase",
+          "draft_store_payment", "draft_settle_all_debts", "get_store_statement"}),
+        (("xarajat", "benzin", "svet", "transport", "zatrat", "rasxod magazin", "dokon xarajat", "prochi", "obed",
+          "tushlik", "yoqilgi"),
+         {"shop_expenses", "other_expenses", "draft_shop_expense", "draft_other_expense", "find_entries",
+          "draft_edit_entry", "draft_delete_entry"}),
+        (("davomat", "yoqlama", "kelmadi", "ishchi", "oylik", "maosh", "poseshch", "zarplat", "yavka", "kelishdi"),
+         {"attendance_summary", "payroll_summary", "draft_attendance"}),
+        (("kategoriya", "nomini", "birlik", "spravochnik", "kategor", "pereimen", "nazvan", "yangi mahsulot"),
+         {"draft_new_product", "draft_rename_product", "draft_delete_product", "create_product_category",
+          "draft_directory"}),
+        (("maslahat", "tahlil", "hisobot", "dashboard", "grafik", "sovet", "analiz", "otchet", "biznes", "foyda"),
+         {"get_business_advice", "stock_value", "top_products", "get_supplier_debts", "shop_expenses",
+          "other_expenses", "low_stock_products"}),
+        (("yangi yil", "novyy god", "novyi god", "yilga otish"), {"draft_year_rollover"}),
+    )
+
+    def intent_tools(self, text: str) -> Optional[set]:
+        from app.services.search import normalize
+        q = " " + normalize(text) + " "
+        q2 = q.replace(" ", "")
+        found: set = set()
+        for words, tools in self._INTENTS:
+            if any((" " + normalize(w) + " ").strip() in q or normalize(w).replace(" ", "") in q2 for w in words):
+                found |= tools
+        return (found | self._CORE_TOOLS) if found else None
 
     def _period(self, args: Dict[str, Any]):
         today = self.today()
@@ -732,7 +805,8 @@ class AIAgent:
         return p, None
 
     async def _w_inflow(self, ctx: Ctx, product: str = "", quantity: Any = None, unit_mode: str = "unit",
-                        price_per_unit: Any = None, price_per_box: Any = None, supplier: str = "") -> Any:
+                        price_per_unit: Any = None, price_per_box: Any = None, supplier: str = "",
+                        date: str = "") -> Any:
         t = get_texts(ctx.lang)
         p, err = await self._need_product(product)
         if err:
@@ -753,23 +827,34 @@ class AIAgent:
                 price, last_used = last, True
         price = price if price and price > 0 else None
         supplier = _clean(supplier, 60)
+        from app.services.warehouse import SUPPLIER
         if not supplier:
-            from app.services.warehouse import SUPPLIER
             return {"error": "supplier required", "known_suppliers": await self._wh.top_names(SUPPLIER, 8)}
+        canon, similar = await self._wh.resolve_name(SUPPLIER, supplier)         # «Akfa do'konidan» -> «Akfa Plust»
+        if canon:
+            supplier = canon
+        elif similar:
+            return {"error": "ambiguous store — ask which one", "candidates": similar}
         boxes = f" ({_n(q)} {t['wh_unit_box']} × {_n(p.pack)})" if box else ""
+        day = _parse_day(date, None) if date else None
+        if day is not None and day > self.today():
+            return {"error": "date in the future — not allowed"}
         cur = t["es_cur"]
         price_text = (f"{_n(price)} {cur} · {t['ai_total_word']} {_n(price * qty)}"
                       + (" (🔁)" if last_used else "")) if price else t["wh_price_later_mark"]
         card = t["ai_d_inflow"].format(name=pn(ctx.lang, p.name), qty=_n(qty), unit=pu(ctx.lang, p.unit), boxes=boxes,
                                        price=price_text, supplier=html.escape(supplier))
+        if day is not None and day < self.today():
+            card += "\n" + t["ai_d_past_date"].format(date=day.strftime("%d.%m.%Y"))
         res = self._draft(ctx, "inflow", {"name": p.name, "unit": p.unit, "qty": qty, "price": price,
-                                          "supplier": supplier, "boxes": q if box else 0.0, "pack": p.pack}, card)
+                                          "supplier": supplier, "boxes": q if box else 0.0, "pack": p.pack,
+                                          "iso": day.isoformat() if day else None}, card)
         if last_used:
             res["price_used"] = {"last_price": _r(price)}
         return res
 
     async def _w_outflow(self, ctx: Ctx, product: str = "", quantity: Any = None, recipient: str = "",
-                         purpose: str = "") -> Any:
+                         purpose: str = "", new_recipient: str = "", date: str = "") -> Any:
         t = get_texts(ctx.lang)
         p, err = await self._need_product(product)
         if err:
@@ -783,15 +868,34 @@ class AIAgent:
         if qty > available + 1e-9:
             return {"error": "insufficient_stock", "stock": _r(available), "unit": p.unit, "message": _neg(ctx.lang, p.name, available, p.unit, qty)}
         recipient = _clean(recipient, 60)
+        from app.services.warehouse import RECIPIENT
         if not recipient:
-            from app.services.warehouse import RECIPIENT
             return {"error": "recipient required", "known_recipients": await self._wh.top_names(RECIPIENT, 8)}
+        canon, similar = await self._wh.resolve_name(RECIPIENT, recipient)       # «Samadga» -> «Самад Уста»
+        new_party = False
+        if canon:
+            recipient = canon
+        elif similar:
+            return {"error": "ambiguous recipient — ask which master", "candidates": similar}
+        elif not _yes(new_recipient):
+            return {"error": "new master — not in Справочник. Ask the user to confirm adding it "
+                             "(then call again with new_recipient=yes)",
+                    "spoken": recipient, "known_recipients": await self._wh.top_names(RECIPIENT, 8)}
+        else:
+            new_party = True
         purpose = _clean(purpose, 100)
+        day = _parse_day(date, None) if date else None
+        if day is not None and day > self.today():
+            return {"error": "date in the future — not allowed"}
         card = t["ai_d_outflow"].format(name=pn(ctx.lang, p.name), qty=_n(qty), unit=pu(ctx.lang, p.unit),
                                         stock=_n(available), after=_n(available - qty), who=html.escape(recipient),
                                         purpose=html.escape(purpose) or "—")
+        if new_party:
+            card += "\n" + t["ai_d_new_master"].format(name=html.escape(recipient))
+        if day is not None and day < self.today():
+            card += "\n" + t["ai_d_past_date"].format(date=day.strftime("%d.%m.%Y"))
         return self._draft(ctx, "outflow", {"name": p.name, "unit": p.unit, "qty": qty, "recipient": recipient,
-                                            "purpose": purpose}, card)
+                                            "purpose": purpose, "iso": day.isoformat() if day else None}, card)
 
     async def _find_entry(self, kind: str, row: Any):
         r = int(_num(row) or 0)
@@ -956,6 +1060,11 @@ class AIAgent:
                 return {"error": "category required", "categories": cats}
         if not unit:
             return {"error": "unit required", "units": await self._wh.units()}
+        if not kromka.is_kromka(name):
+            cu = await self._wh.canonical_unit(unit)               # «dona» / «ta» -> «шт»
+            if cu is None:
+                return {"error": "unknown unit — choose from Справочник", "units": await self._wh.units()}
+            unit = cu
         mn = _num(min_stock)
         if not mn or mn <= 0:
             return {"error": "min_stock must be > 0 (mandatory)"}
@@ -974,8 +1083,14 @@ class AIAgent:
         new = _clean(new_name, 100)
         if len(new) < 2:
             return {"error": "new_name required"}
-        lg = str(language or "").strip().lower()
-        lg = "cyrl" if lg in ("cyrl", "cyrillic", "kirill", "кирилл") else "uz" if lg in ("uz", "latin", "lotin") else "ru"
+        raw = str(language or "").strip().lower()
+        asked = ("cyrl" if raw in ("cyrl", "cyrillic", "kirill", "кирилл") else "uz" if raw in ("uz", "latin", "lotin")
+                 else "ru" if raw in ("ru", "rus", "russian", "рус", "русский") else None)
+        if asked is not None and asked != ctx.lang:
+            # faqat foydalanuvchining joriy tilidagi ustun tahrirlanadi — boshqa til uchun avval tilni almashtirish
+            return {"error": "language mismatch", "message": t["ai_rename_switch"].format(
+                lang=LANG_NAMES_SHORT[asked], cur=LANG_NAMES_SHORT.get(ctx.lang, ctx.lang))}
+        lg = ctx.lang if ctx.lang in ("uz", "cyrl", "ru") else "uz"
         if lg != "ru":
             card = t["ai_d_rename_lang"].format(old=html.escape(localize_product_name(p.name, lg)),
                                                 new=html.escape(new), lang=LANG_NAMES_SHORT[lg], canon=html.escape(p.name))
@@ -1100,6 +1215,20 @@ class AIAgent:
             return {"error": "value required"}
         existing = await self._wh.directory(dk)
         hit = next((x for x in existing if x.casefold() == val.casefold()), None)
+        if add and not hit:
+            from app.services.resolve import canonical_unit, is_known_unit, resolve
+            if dk == UNIT_KIND:
+                same = canonical_unit(val, existing)
+                if same and same in existing:
+                    return {"error": "already_exists (synonym)", "value": same}
+                if not is_known_unit(val) and same is None:
+                    pass
+            else:
+                same, similar = resolve(val, existing)
+                if same:
+                    return {"error": "already_exists (same master)", "value": same}
+                if similar:
+                    return {"error": "similar masters exist — ask the user", "similar": similar}
         if add and hit:
             return {"error": "already_exists", "value": hit}
         if not add and not hit:
@@ -1391,7 +1520,10 @@ class AIAgent:
         total = sum(b.debt for b in balances if b.debt > 0)
         return {"total_debt_sum": _r(total), "stores_with_debt": len([b for b in balances if b.debt > 0]),
                 "stores": [{"store": b.store, "purchased": _r(b.purchased), "paid": _r(b.paid), "debt": _r(b.debt),
-                            "last": b.last_day} for b in balances]}
+                            "last": b.last_day, "last_closed": b.last_closed or None,
+                            "cycle_purchased": _r(b.cycle_purchased), "cycle_paid": _r(b.cycle_paid)}
+                           for b in balances],
+                "note": "debt = only the current cycle (after last_closed); use get_store_statement for item details"}
 
     # ---- 🏪 do'konlar va qarz yozuvlari: CRUD ----
     def _debt_json(self, e, lang: str) -> Dict[str, Any]:
@@ -1399,6 +1531,37 @@ class AIAgent:
         return {"entry_id": e.id, "row": e.sheet_row, "date": e.day, "store": e.store,
                 "type": e.kind, "type_label": _plain(t["ai_debt_t_" + e.kind]), "amount": _r(e.amount),
                 "description": e.description, "who": e.who}
+
+    async def _t_statement(self, ctx: Ctx, store: str = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        name, err = await self._need_store(store)
+        if err:
+            return err
+        from app.handlers.menus import store_statement
+        t = get_texts(ctx.lang)
+        data, fname, _cap = await store_statement(t, self._debts, name, self._tz)
+        ctx.files.append((data, fname))
+        b = await self._debts.balance(name)
+        entries = await self._debts.open_entries(name)
+        return {"status": "file_attached", "store": name, "debt": _r(b.debt), "last_closed": b.last_closed or None,
+                "cycle_purchased": _r(b.cycle_purchased), "cycle_paid": _r(b.cycle_paid), "entries": len(entries),
+                "note": "Only transactions after the last closing date are counted."}
+
+    async def _t_advice(self, ctx: Ctx) -> Any:
+        from app.services.advisor import recommendations, snapshot
+        snap = await snapshot(self._wh, self._flows, self._shop, self._debts, self.today())
+        snap["recommendations"] = [_plain(x) for x in recommendations(get_texts(ctx.lang), snap)]
+        ctx.analytic = True
+        return snap
+
+    async def _w_rollover(self, ctx: Ctx) -> Any:
+        from app.handlers.menus import rollover_card
+        t = get_texts(ctx.lang)
+        card, ok = await rollover_card(t, self._wh, self.today().year)
+        if not ok:
+            return {"error": "not available", "message": _plain(card)}
+        return self._draft(ctx, "rollover", {"year": self.today().year}, card)
 
     async def _t_debt_entries(self, ctx: Ctx, store: str = "", date: str = "", text: str = "", kind: str = "") -> Any:
         if self._debts is None:
@@ -1622,8 +1785,18 @@ class AIAgent:
         allowed.pop("notify_boss", None)
         quiet = _falsy((args or {}).get("notify_boss")) if tool.write else False
         before = len(ctx.drafts)
+        ck = None
+        if not tool.write and name not in self._NO_CACHE:
+            ck = (name, json.dumps(allowed, sort_keys=True, default=str), ctx.role.value if ctx.role else "", ctx.lang)
+            hit = self._snap.get(ck)
+            if hit is not None and time.monotonic() - hit[0] < SNAP_TTL:
+                return self._paginate(name, hit[1], ctx)
         try:
             result = await tool.run(ctx, **allowed)
+            if ck is not None and isinstance(result, dict) and "error" not in result:
+                if len(self._snap) > 300:
+                    self._snap.clear()
+                self._snap[ck] = (time.monotonic(), result)
             if quiet:
                 for d in ctx.drafts[before:]:
                     d.payload["notify_boss"] = False      # 🔕 Bossga yuborilmasin
@@ -1642,15 +1815,20 @@ class AIAgent:
         language = {"ru": "Russian", "cyrl": "Uzbek in CYRILLIC script (Ўзбек кирилл ёзуви)"}.get(
             lang, "Uzbek in LATIN script (o'zbek lotin)")
         caps = _plain(t.get(f"caps_{role.value}" if role else "caps_admin", "") or t.get("caps_admin", ""))
-        common = ("If the user says not to notify the boss («bossga yuborma», «bossga yuborilmasin», «не отправляй "
-                  "боссу»), pass notify_boss=false to the draft tool. "
+        common = ("Boss synonyms: boss, rahbar, direktor, xo'jayin, boshliq, шеф, руководитель. If the user says not to "
+                  "notify the boss («rahbarga yuborma», «bossga tashlama», «не отправляй руководителю»), pass "
+                  "notify_boss=false to the draft tool. Masters, stores and units are matched to Справочник "
+                  "automatically — never invent new ones; if a tool says the master is new, ask before "
+                  "new_recipient=yes. For past dates («25-noyabr sanasiga») pass date=YYYY-MM-DD. "
+                  "For advice use get_business_advice and explain with its numbers. "
                   "Nothing is saved until the user presses ✅ Tasdiqlash on each card created by a draft_* / create_* "
                   "tool; never claim something is saved. If a tool returns an error (missing data, ambiguous name, "
                   "not enough stock), ask ONE short question. For PDF/CSV requests call export_file. For "
                   "'dashboard / grafik / Jonli Dashboard' call open_live_dashboard.")
         if role == Role.BOSS:
             rights = ("ROLE = BOSS: read-only analytics (stock, valuations, deficits, unpriced items, new products, "
-                      "store and other expenses, attendance, payroll, store debts) plus store-debt payments "
+                      "store and other expenses, attendance, payroll, store debts, store statements, business "
+                      "advice) plus store-debt payments "
                       "(draft_store_payment, draft_settle_all_debts). If asked to record inflow, outflow, expenses, "
                       "attendance or catalog changes, politely say that the Admin or the Storekeeper does it. " + common)
         else:
@@ -1661,6 +1839,8 @@ class AIAgent:
                       "search_supplier_debt_entries; rename a store everywhere -> rename_supplier_store («Akfa nomini "
                       "Akfa Plast deb o'zgartir»); change amount/description/date of a past or today credit purchase or "
                       "payment -> edit_supplier_debt_entry; delete one credit/payment row -> delete_supplier_debt_entry; "
+                      "store statement PDF (only after last closing) -> get_store_statement; business advice -> "
+                      "get_business_advice; new year rollover -> draft_year_rollover; "
                       "remove a store completely -> delete_supplier_store («Akfa do'konini tizimdan butunlay o'chir»). "
                       "«kecha» = yesterday's date. If several entries match, show them with # and ask which one. To edit or delete: call find_entries "
                       "first, then use the exact `row`; if several rows match, ask which one. For compound commands "
@@ -1687,10 +1867,12 @@ class AIAgent:
             "at most 8 short lines, plain text, **bold** allowed. NEVER list more than 10 items in text — long lists "
             "are shown to the user automatically with page buttons.\n" + rights)
 
-    def _declarations(self, role: Optional[Role]):
+    def _declarations(self, role: Optional[Role], only: Optional[set] = None):
         from google.genai import types
         decls = []
         for tool in self.tools_for(role):
+            if only is not None and tool.name not in only:
+                continue
             params = None
             if tool.write and "notify_boss" not in tool.params:
                 tool.params = dict(tool.params, notify_boss={
@@ -1706,10 +1888,10 @@ class AIAgent:
             decls.append(types.FunctionDeclaration(name=tool.name, description=tool.description, parameters=params))
         return [types.Tool(function_declarations=decls)] if decls else None
 
-    def _config(self, role: Optional[Role], lang: str, model: Optional[str] = None):
+    def _config(self, role: Optional[Role], lang: str, model: Optional[str] = None, only: Optional[set] = None):
         from google.genai import types
         kwargs: Dict[str, Any] = dict(
-            system_instruction=self._system(role, lang), tools=self._declarations(role),
+            system_instruction=self._system(role, lang), tools=self._declarations(role, only),
             max_output_tokens=MAX_OUTPUT_TOKENS,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
         if re.match(r"^gemini-[12]\.", model or self.model or ""):
@@ -1754,7 +1936,7 @@ class AIAgent:
         for i, model in enumerate(models):
             try:
                 resp = await self._client.aio.models.generate_content(
-                    model=model, contents=contents, config=self._config(role, lang, model))
+                    model=model, contents=contents, config=self._config(role, lang, model, state.get("only")))
                 state["model"] = model
                 return resp
             except errors.APIError as e:
@@ -1810,6 +1992,8 @@ class AIAgent:
         contents: List[Any] = list(history) + [types.Content(role="user", parts=parts)]
         answer = ""
         run: Dict[str, Any] = {"on_wait": on_wait}
+        if text and not audio and not image:
+            run["only"] = self.intent_tools(text)                   # 🧭 faqat mavzuga oid vositalar
         async with self._sem:
             for _ in range(MAX_ROUNDS):
                 resp = await self._generate(contents, role, ctx.new_lang or lang, run)

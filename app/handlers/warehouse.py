@@ -671,7 +671,19 @@ async def who_text(message: Message, t: Dict[str, str], state: FSMContext,
     name = clean_text(message.text, 60)
     if not name:
         return
-    await _set_who(message, t, state, warehouse, name, edit=False)
+    flow = (await state.get_data()).get("flow", FLOW_IN)
+    try:
+        canon, similar = await warehouse.resolve_name(_who_kind(flow), name)     # «Samadga» -> «Самад Уста»
+    except Exception:
+        logger.exception("Nomni Справочник bilan solishtirib bo'lmadi")
+        canon, similar = None, []
+    if canon:
+        await _set_who(message, t, state, warehouse, canon, edit=False)
+        return
+    # mos nom yo'q: o'xshashlar tugma bo'lib chiqadi + «🆕 yangi» faqat aniq tasdiq bilan
+    await state.update_data(who_opts=similar[:5] + [name], who_new=name)
+    await _show(message, t["wh_who_confirm_new"].format(name=escape(name)),
+                kb.who_confirm_kb(t, similar[:5], name), False)
 
 
 async def _set_who(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -855,7 +867,7 @@ async def _record_credit(target: Message, t: Dict[str, str], user: User, warehou
     lines = []
     for store, items in by_store.items():
         amount = round(sum(it["qty"] * it["price"] for it in items), 2)
-        desc = ", ".join(f"{it['name']} {_n(it['qty'])} {it['unit']}" for it in items)[:200]
+        desc = ", ".join(f"{it['name']} {_n(it['qty'])} {it['unit']} × {_n(it['price'])}" for it in items)[:400]
         try:
             bal = await debts.purchase(day, store, desc, amount, user.full_name)
         except Exception:
@@ -1190,7 +1202,15 @@ async def confirm_action(callback: CallbackQuery, t: Dict[str, str], state: FSMC
     act = (await state.get_data()).get("act") or {}
     await callback.answer("⏳")
     try:
-        if act.get("kind") == "ren":
+        if act.get("kind") == "ren" and t.get("lang_code", "uz") in ("uz", "cyrl"):
+            # 🌐 o'zbekcha (lotin / кирилл) foydalanuvchi — faqat o'z ustuni (Справочник), asosiy rus nomi o'zgarmaydi
+            await warehouse.set_localized_name(act["old"], t.get("lang_code", "uz"), act["new"])
+            text = t["wh_rn_done"].format(new=escape(act["new"]), count=1)
+            if (await state.get_data()).get("ed_name") == act["old"]:          # kanonik nom o'zgarmadi
+                await callback.message.answer(text)
+                await _show_edit_card(callback.message, t, state, warehouse, act["old"], edit=True)
+                return
+        elif act.get("kind") == "ren":
             changed = await warehouse.rename_product(act["old"], act["new"])
             if warehouse.product_log is not None:
                 await warehouse.product_log.rename(act["old"], act["new"])

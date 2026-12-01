@@ -40,6 +40,7 @@ KIND_PERMISSION = {
     "attendance": Permission.MARK_ATTENDANCE, "debt_purchase": W, "debt_pay": Permission.MANAGE_DEBTS,
     "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
     "store_add": W, "store_rename": W, "store_del": W, "debt_edit": W, "debt_del": W,
+    "rollover": Permission.MANAGE_USERS,
 }
 
 
@@ -241,6 +242,13 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         if attendance is None:
             raise DraftFailed(t["ai_fail_generic"])
         return await _execute_attendance(draft, t, user, attendance, att_store, settings, bot, repo)
+    if kind == "rollover":
+        from app.services.rollover import rollover_new_year
+        res = await rollover_new_year(warehouse, int(p["year"]))
+        if res.nothing:
+            raise DraftFailed(t["ro_nothing"].format(year=p["year"], old=int(p["year"]) - 1))
+        return t["ro_done"].format(year=p["year"], n=len(res.carried), value=_n(res.carried_value),
+                                   skipped=len(res.skipped_no_price), old=int(p["year"]) - 1)
     if kind in ("store_add", "store_rename", "store_del", "debt_edit", "debt_del"):
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])
@@ -284,20 +292,27 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
     if kind == "inflow":
         items = [InflowItem(name=p["name"], unit=p["unit"], qty=p["qty"], price=p.get("price"),
                             supplier=p["supplier"], boxes=p.get("boxes") or 0.0, pack=p.get("pack") or 1.0)]
-        rows = await warehouse.save_inflow(items)
+        day = date.fromisoformat(p["iso"]) if p.get("iso") else today
+        rows = await warehouse.save_inflow(items, day)
         await _track_inflow(warehouse, items, rows)
-        await _sync_days([today], flows, settings)
+        if day < today:                                    # qatorlar surildi: narxsiz kirimlar qayta moslanadi
+            try:
+                await _reconcile_unpriced(warehouse, await warehouse.unpriced())
+            except Exception:
+                logger.exception("Narxsiz kirimlarni moslab bo'lmadi")
+        await _sync_days([day], flows, settings)
         await _low_alert([p["name"]], warehouse, bot, repo, user)
         return t["ai_done_inflow"].format(tab=escape(warehouse.inflow_tab), rows=", ".join(map(str, rows)))
 
     if kind == "outflow":
         if p["qty"] > product.stock + 1e-9:
             raise DraftFailed(_neg(t, product, abs(float(p.get("qty") or p.get("delta") or 0))))
+        day = date.fromisoformat(p["iso"]) if p.get("iso") else today
         await warehouse.save_outflow([OutflowItem(name=p["name"], unit=p["unit"], qty=p["qty"],
                                                   purpose=p.get("purpose", ""), recipient=p["recipient"],
-                                                  stock_before=product.stock)])
+                                                  stock_before=product.stock)], day)
         await warehouse.remember_name(RECIPIENT, p["recipient"])        # yangi usta Справочник ga
-        await _sync_days([today], flows, settings)
+        await _sync_days([day], flows, settings)
         await _low_alert([p["name"]], warehouse, bot, repo, user)
         after = await warehouse.product(p["name"], force=True)
         return t["ai_done_outflow"].format(tab=escape(warehouse.outflow_tab),

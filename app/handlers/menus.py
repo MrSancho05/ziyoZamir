@@ -1,0 +1,206 @@
+"""🧸 Oddiy menyular: ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 Hisobot va AI maslahat / ⬅️ Asosiy menyu,
+📊 Jonli Dashboard, 💳 Do'konlar qarzi (+ 📄 hisob varaqasi PDF), 💰 Mening hisobim, 📅 Yangi yilga o'tish."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime
+from html import escape
+from typing import Dict, Optional
+
+from aiogram import F, Router
+from aiogram.filters.callback_data import CallbackData
+from aiogram.fsm.context import FSMContext
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+
+from app.core.permissions import Permission, Role, has_permission
+from app.keyboards.reply import main_menu_kb, second_menu_kb
+from app.locales.texts import all_texts
+from app.models import User
+
+logger = logging.getLogger(__name__)
+router = Router(name="menus")
+
+
+class MnCb(CallbackData, prefix="mn"):
+    """a = st (hisob varaqasi) | ro (yangi yil) | rok (tasdiq); i — do'kon indeksi; y — yil."""
+    a: str
+    i: int = 0
+    y: int = 0
+
+
+def _n(x) -> str:
+    return f"{round(float(x or 0)):,}".replace(",", " ")
+
+
+def _d(iso: str) -> str:
+    return f"{iso[8:10]}.{iso[5:7]}.{iso[:4]}" if iso and len(iso) >= 10 else (iso or "—")
+
+
+@router.message(F.text.in_(all_texts("btn_more") | all_texts("btn_manage")))
+async def open_second(message: Message, t: Dict[str, str], user: User, state: FSMContext) -> None:
+    await state.clear()
+    key = "menu_manage_title" if user.role == Role.ADMIN else "menu_more_title"
+    await message.answer(t[key], reply_markup=second_menu_kb(t, user.role, user.real_role))
+
+
+@router.message(F.text.in_(all_texts("btn_main_back")))
+async def back_main(message: Message, t: Dict[str, str], user: User, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer(t["menu_main_title"], reply_markup=main_menu_kb(t, user.role, user.real_role))
+
+
+@router.message(F.text.in_(all_texts("btn_dashboard")))
+async def dashboard(message: Message, t: Dict[str, str], user: User) -> None:
+    from app.handlers.fallback import launch_dashboard
+    from app.services.webapp_menu import DASHBOARD_ROLES
+    if user.role not in DASHBOARD_ROLES:
+        await message.answer(t["no_permission"])
+        return
+    await launch_dashboard(message, t, user)
+
+
+# ---------------- 📈 Hisobot va AI maslahat ----------------
+@router.message(F.text.in_(all_texts("btn_report_ai")))
+async def report_ai(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse=None,
+                    flows=None, shop=None, debts=None, settings=None) -> None:
+    if not has_permission(user.role, Permission.USE_AI) and user.role != Role.BOSS:
+        await message.answer(t["no_permission"])
+        return
+    await state.clear()
+    from app.services.advisor import advice_text, snapshot
+    tz = getattr(settings, "timezone", None)
+    today = datetime.now(tz).date() if tz else datetime.now().date()
+    try:
+        snap = await snapshot(warehouse, flows, shop, debts, today)
+        text = advice_text(t, snap)
+    except Exception:
+        logger.exception("Biznes maslahat tayyorlanmadi")
+        text = t["error"]
+    await message.answer(text + "\n\n" + t["adv_more"], reply_markup=second_menu_kb(t, user.role, user.real_role))
+
+
+# ---------------- 💳 Do'konlar qarzi ----------------
+@router.message(F.text.in_(all_texts("btn_debts")))
+async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None) -> None:
+    if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
+        await message.answer(t["no_permission"])
+        return
+    bals = await debts.balances(include_closed=True)
+    if not bals:
+        await message.answer(t["debts_menu_empty"])
+        return
+    total = sum(b.debt for b in bals if b.debt > 0)
+    lines = [t["debts_menu_title"].format(total=_n(total), n=sum(1 for b in bals if b.debt > 0)), ""]
+    for b in bals[:30]:
+        if b.debt > 0.009:
+            lines.append(t["debts_menu_line"].format(store=escape(b.store), debt=_n(b.debt),
+                                                     paid=_n(b.cycle_paid), bought=_n(b.cycle_purchased)))
+        else:
+            lines.append(t["debts_menu_closed"].format(store=escape(b.store), date=_d(b.last_closed)))
+    rows = [[InlineKeyboardButton(text=f"📄 {b.store}"[:60], callback_data=MnCb(a="st", i=i).pack())]
+            for i, b in enumerate(bals[:30])]
+    await message.answer("\n".join(lines) + "\n\n" + t["debts_menu_hint"],
+                         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.callback_query(MnCb.filter(F.a == "st"))
+async def statement(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User, debts=None,
+                    settings=None) -> None:
+    if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    bals = await debts.balances(include_closed=True)
+    if callback_data.i >= len(bals):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer("⏳")
+    data, name, caption = await store_statement(t, debts, bals[callback_data.i].store, getattr(settings, "timezone", None))
+    await callback.message.answer_document(BufferedInputFile(data, filename=name), caption=caption)
+
+
+async def store_statement(t: Dict[str, str], debts, store: str, tz=None):
+    """(pdf, fayl nomi, izoh): faqat oxirgi yopilishdan keyingi yozuvlar."""
+    from app.services.reports.table_pdf import debt_statement_pdf
+    entries = await debts.open_entries(store)
+    last = await debts.last_closed(store)
+    data = await asyncio.to_thread(debt_statement_pdf, t, store, entries, last, tz)
+    bal = await debts.balance(store)
+    caption = t["st_caption"].format(store=escape(store), debt=_n(bal.debt), n=len(entries),
+                                     date=_d(last) if last else "—")
+    safe = "".join(ch if ch.isalnum() else "_" for ch in store)[:40]
+    return data, f"{t['st_file']}_{safe}.pdf", caption
+
+
+# ---------------- 💰 Mening hisobim (ishchi) ----------------
+@router.message(F.text.in_(all_texts("btn_my_pay")))
+async def my_pay(message: Message, t: Dict[str, str], lang: str, user: User, attendance=None, settings=None) -> None:
+    from app.handlers.my_attendance import build_pay_text
+    tz = getattr(settings, "timezone", None)
+    today = datetime.now(tz).date() if tz else datetime.now().date()
+    try:
+        text = await build_pay_text(t, lang, user, attendance, today)
+    except Exception:
+        logger.exception("Ishchi hisobi")
+        text = t["error"]
+    await message.answer(text)
+
+
+# ---------------- 📅 Yangi yilga o'tish (Admin) ----------------
+@router.message(F.text.in_(all_texts("btn_rollover")))
+async def rollover_menu(message: Message, t: Dict[str, str], user: User, warehouse=None, settings=None) -> None:
+    if not has_permission(user.role, Permission.MANAGE_USERS) or warehouse is None:
+        await message.answer(t["no_permission"])
+        return
+    tz = getattr(settings, "timezone", None)
+    year = (datetime.now(tz) if tz else datetime.now()).year
+    text, ok = await rollover_card(t, warehouse, year)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=t["ro_btn_ok"], callback_data=MnCb(a="rok", y=year).pack()),
+        InlineKeyboardButton(text=t["wh_btn_cancel"], callback_data=MnCb(a="rno").pack())]]) if ok else None
+    await message.answer(text, reply_markup=kb)
+
+
+async def rollover_card(t: Dict[str, str], warehouse, year: int):
+    """(karta matni, bajarish mumkinmi). Faqat joriy yil uchun (1-yanvardan keyin) va hali bajarilmagan bo'lsa."""
+    from app.services.rollover import plan
+    try:
+        p = await plan(warehouse, year)
+    except Exception:
+        logger.exception("Yangi yil rejasi")
+        return t["error"], False
+    if p.done:
+        return t["ro_already"].format(year=year), False
+    if p.nothing:
+        return t["ro_nothing"].format(year=year, old=year - 1), False
+    names = ", ".join(n for n, *_x in p.carried[:5])
+    return t["ro_confirm"].format(year=year, old=year - 1, n=len(p.carried), value=_n(p.carried_value),
+                                  names=escape(names) or "—", skipped=len(p.skipped_no_price),
+                                  rows_in=p.old_rows.get(warehouse.inflow_tab, 0),
+                                  rows_out=p.old_rows.get(warehouse.outflow_tab, 0)), True
+
+
+@router.callback_query(MnCb.filter(F.a.in_({"rok", "rno"})))
+async def rollover_go(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User,
+                      warehouse=None) -> None:
+    if callback_data.a == "rno":
+        await callback.answer()
+        await callback.message.edit_reply_markup(reply_markup=None)
+        return
+    if not has_permission(user.role, Permission.MANAGE_USERS) or warehouse is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    await callback.answer("⏳")
+    await callback.message.edit_reply_markup(reply_markup=None)
+    from app.services import cache_bus
+    from app.services.rollover import rollover_new_year
+    try:
+        res = await rollover_new_year(warehouse, callback_data.y)
+    except Exception:
+        logger.exception("Yangi yilga o'tib bo'lmadi")
+        await callback.message.answer(t["error"])
+        return
+    cache_bus.invalidate_all()
+    await callback.message.answer(t["ro_done"].format(year=callback_data.y, n=len(res.carried),
+                                                      value=_n(res.carried_value), skipped=len(res.skipped_no_price),
+                                                      old=callback_data.y - 1))
