@@ -104,54 +104,25 @@ def build_xlsx(rows: Sequence[ReportRow], t: Dict[str, str], title: str, tz: Opt
 
 
 def build_pdf(rows: Sequence[ReportRow], t: Dict[str, str], title: str, tz: Optional[ZoneInfo]) -> bytes:
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-    now = datetime.now(tz).strftime("%d.%m.%Y %H:%M") if tz else datetime.now().strftime("%d.%m.%Y %H:%M")
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=28, rightMargin=28, topMargin=32, bottomMargin=36,
-                            title=_pdf_safe(title))
-    h1 = ParagraphStyle("h1", fontName=FONT_BOLD, fontSize=15, leading=19, textColor=colors.HexColor("#1F3A5F"))
-    sub = ParagraphStyle("sub", fontName=FONT, fontSize=9, leading=12, textColor=colors.HexColor("#6B7785"))
-    cell = ParagraphStyle("cell", fontName=FONT, fontSize=8.5, leading=10.5)
-    head = ParagraphStyle("head", fontName=FONT_BOLD, fontSize=8.5, leading=10.5, textColor=colors.white,
-                          alignment=1)
-
-    def p(text, style=cell):
-        return Paragraph(_pdf_safe(str(text)).replace("&", "&amp;").replace("<", "&lt;"), style)
-
-    data = [[p(h, head) for h in _headers(t)]]
-    for i, r in enumerate(rows, start=1):
-        data.append([i, p(r.name), p(r.category), r.unit, _fmt(r.stock), _fmt(r.min_stock), _fmt(r.short)])
-    table = Table(data, colWidths=[22, 185, 95, 40, 55, 60, 82], repeatRows=1)
-    style = [
-        ("FONT", (0, 0), (-1, -1), FONT, 8.5),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F3A5F")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (0, 1), (0, -1), "CENTER"),
-        ("ALIGN", (3, 1), (3, -1), "CENTER"),
-        ("ALIGN", (4, 1), (-1, -1), "RIGHT"),
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D5DCE4")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F2F6FA")]),
-        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-    ]
-    for i, r in enumerate(rows, start=1):
+    """📄 Executive: KPI (jami / tugagan / kam / yetarli), jadval va rangli holat belgilari."""
+    from app.services.reports.executive import Pill, build_exec_pdf, status_of
+    pills = {"out": t.get("pdf_st_out", "TUGAGAN"), "low": t.get("pdf_st_low", "KAM"),
+             "ok": t.get("pdf_st_ok", "YETARLI")}
+    data, red = [], []
+    counts = {"out": 0, "low": 0, "ok": 0}
+    for i, r in enumerate(rows):
+        st = status_of(r.stock, r.min_stock)
+        counts[st] += 1
+        data.append([str(i + 1), r.name, r.category, r.unit, _fmt(r.stock), _fmt(r.min_stock), _fmt(r.short),
+                     Pill(st, pills[st])])
         if r.short > 0:
-            style += [("TEXTCOLOR", (6, i), (6, i), colors.HexColor("#C62828")), ("FONT", (6, i), (6, i), FONT_BOLD, 8.5)]
-    table.setStyle(TableStyle(style))
-
-    def footer(canvas, _doc):
-        canvas.setFont(FONT, 7.5)
-        canvas.setFillColor(colors.HexColor("#6B7785"))
-        canvas.drawString(28, 20, f"Ziyo Zamir MCHJ · {now}")
-        canvas.drawRightString(A4[0] - 28, 20, str(canvas.getPageNumber()))
-
-    doc.build([Paragraph(_pdf_safe(title), h1), Spacer(1, 4),
-               Paragraph(f"{t['rep_generated']}: {now} · {t['rep_total']}: {len(rows)}", sub), Spacer(1, 10), table],
-              onFirstPage=footer, onLaterPages=footer)
-    return buf.getvalue()
+            red.append((i, 6))
+    kpis = [(t["rep_total"], str(len(rows))), (pills["out"], str(counts["out"])), (pills["low"], str(counts["low"])),
+            (pills["ok"], str(counts["ok"]))]
+    return build_exec_pdf(title, "", kpis, [{
+        "headers": _headers(t) + [t.get("col_status", "Holat")], "rows": data,
+        "widths": [22, 158, 82, 36, 50, 52, 62, 77], "right_cols": (4, 5, 6), "red_cells": red}],
+        tz=tz, page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"))
 
 
 def _fmt(x: float) -> str:

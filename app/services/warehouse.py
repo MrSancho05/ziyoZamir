@@ -264,6 +264,14 @@ class NotFoundError(Exception):
     pass
 
 
+class NegativeStockError(Exception):
+    """⚖️ To'g'rilashdan keyin qoldiq manfiy bo'lib qolardi."""
+
+    def __init__(self, product: "Product", qty: float) -> None:
+        super().__init__(product.name)
+        self.product, self.qty = product, qty
+
+
 class LastProductError(Exception):
     """Formulalar namunasi (2-qator) yo'qolmasligi uchun oxirgi mahsulotni o'chirib bo'lmaydi."""
 
@@ -750,13 +758,7 @@ class WarehouseService:
         h, col = self._supplier_col_sync(ws, values, False)
         if col is None:
             return 0
-        rows = [i for i, row in enumerate(values) if i > h and _key(_cell(row, col)) == _key(name)]
-        reqs = [{"deleteRange": {"range": {"sheetId": ws.id, "startRowIndex": r, "endRowIndex": r + 1,
-                                           "startColumnIndex": col, "endColumnIndex": col + 1},
-                                 "shiftDimension": "ROWS"}} for r in sorted(rows, reverse=True)]
-        if reqs:
-            self._sheets.spreadsheet.batch_update({"requests": reqs})
-        return len(reqs)
+        return self._compact_dir_cols(ws, values, h, col, [col], name)
 
     def _supplier_rename_sync(self, old: str, new: str) -> Dict[str, int]:
         """Справочник «Поставщики» + Приход «Поставщик / Примечание» (aynan shu do'kon yozilgan kataklar)."""
@@ -842,7 +844,9 @@ class WarehouseService:
                 except Exception:
                     logger.debug("Do'konlar ro'yxatini o'qib bo'lmadi", exc_info=True)
             names += list((await self._flow_cache()).counts.get(SUPPLIER, Counter()).keys())
-            return [n for n in dict.fromkeys(str(x).strip() for x in names) if n and not is_system_adjustment(n)]
+            from app.services.resolve import FOOD_STORE              # 🥗 qarz hisobi — Приход do'koni emas
+            return [n for n in dict.fromkeys(str(x).strip() for x in names)
+                    if n and not is_system_adjustment(n) and _key(n) != _key(FOOD_STORE)]
         if kind == RECIPIENT:
             return [n for n in dict.fromkeys(await self.directory(MASTER) + await self.directory(RESPONSIBLE))
                     if n and not is_system_adjustment(n)]
@@ -930,18 +934,34 @@ class WarehouseService:
         col = self._dir_kind_col(values[h], kind)
         if col is None:
             return 0
-        rows = [i for i, row in enumerate(values) if i > h and _key(_cell(row, col)) == _key(value)]
         cols = [col]
         if kind == PRODUCT:                         # 🌐 uz / кирилл nom ham shu qator bilan birga suriladi
             cols += [c for c in (_find_col(values[h], DIR_UZ_HEADER), _find_col(values[h], DIR_CYRL_HEADER))
                      if c is not None]
-        requests = [{"deleteRange": {"range": {"sheetId": ws.id, "startRowIndex": r, "endRowIndex": r + 1,
-                                               "startColumnIndex": c, "endColumnIndex": c + 1},
-                                     "shiftDimension": "ROWS"}} for r in sorted(rows, reverse=True) for c in cols]
-        n_rows = len(rows)
-        if requests:
-            self._sheets.spreadsheet.batch_update({"requests": requests})
-        return n_rows
+        return self._compact_dir_cols(ws, values, h, col, cols, value)
+
+    @staticmethod
+    def _compact_dir_cols(ws, values: List[List[Any]], h: int, key_col: int, cols: List[int], value: str) -> int:
+        """🗑 Справочник ustunidan qiymatni o'chirish: qolgan nomlar yuqoriga suriladi, oraliqda bo'sh katak qolmaydi.
+        `deleteRange` (katakni surish) Google Sheets Table ichida rad etiladi — shuning uchun ustun(lar)ning
+        qiymatlari qayta yoziladi (Table chegarasi, formatlar va Расход ochiladigan ro'yxati o'zgarmaydi)."""
+        body = values[h + 1:]
+        drop = {i for i, row in enumerate(body) if _key(_cell(row, key_col)) == _key(value)}
+        if not drop:
+            return 0
+        n = len(body)
+        data = []
+        for c in cols:
+            kept = [str(_cell(r, c)) for i, r in enumerate(body) if i not in drop]
+            kept += [""] * (n - len(kept))
+            letter = _col_letter(c)
+            data.append({"range": f"{letter}{h + 2}:{letter}{h + 1 + n}", "values": [[v] for v in kept]})
+        if key_col == cols[0] and len(cols) == 1:
+            # bitta ustun (Мастера / Ед. изм. / Поставщики): ichidagi bo'sh kataklar ham yopiladi
+            filled = [v[0] for v in data[0]["values"] if str(v[0]).strip()]
+            data[0]["values"] = [[v] for v in filled + [""] * (n - len(filled))]
+        ws.batch_update(data, value_input_option=ValueInputOption.raw)
+        return len(drop)
 
     async def add_directory_value(self, kind: str, value: str) -> bool:
         ok = await self._sheets.run(self._dir_append_sync, kind, value)
@@ -949,8 +969,11 @@ class WarehouseService:
         return ok
 
     async def delete_directory_value(self, kind: str, value: str) -> int:
+        """🗑 Справочник dan o'chirish (👷 usta, birlik, ...). Topilmasa — NotFoundError."""
         n = await self._sheets.run(self._dir_remove_sync, kind, value)
-        self._directory_ts = 0.0
+        self.invalidate()                                   # ombor, Dashboard, AI konteksti
+        if not n:
+            raise NotFoundError(value)
         return n
 
     async def remember_name(self, kind: str, name: str) -> None:
@@ -1838,7 +1861,7 @@ class WarehouseService:
                 logger.warning("Yangi mahsulot xabarini tayyorlab bo'lmadi", exc_info=True)
         return row
 
-    def _rename_sync(self, old: str, new: str) -> Dict[str, int]:
+    def _rename_sync(self, old: str, new: str, manual: bool = False) -> Dict[str, int]:
         """Nom BARCHA varaqlarda bir vaqtda almashtiriladi (SUMIFS formulalari buzilmaydi)."""
         ok, nk = _key(old), _key(new)
         changed: Dict[str, int] = {}
@@ -1846,10 +1869,13 @@ class WarehouseService:
         inv_values = inv.get_all_values()
         h = _header_index(inv_values, "Наименование товара", "наименование")
         name_col = self._inv_cols(inv_values[h] if inv_values else [])["name"]
-        if any(_key(_cell(r, name_col)) == nk for r in inv_values[h + 1:]) and nk != ok:
+        if not manual and any(_key(_cell(r, name_col)) == nk for r in inv_values[h + 1:]) and nk != ok:
             raise DuplicateError(new)
         targets = [(self.inventory_tab, True), (self.inflow_tab, True), (self.outflow_tab, True),
                    (self.directory_tab, False)]
+        debts = getattr(self, "debts", None)                 # 💳 «Долги магазинам {yil}»: aynan shu nom yozilgan kataklar
+        if debts is not None and getattr(debts, "ledger_tab", None):
+            targets.append((debts.ledger_tab, False))
         for title, product_col_only in targets:
             try:
                 ws = inv if title == self.inventory_tab else self._ws(title)
@@ -1872,8 +1898,51 @@ class WarehouseService:
             changed[title] = len(data)
         return changed
 
-    async def rename_product(self, old: str, new: str) -> Dict[str, int]:
-        res = await self._sheets.run(self._rename_sync, old, new)
+    async def adjust_stock(self, name: str, delta: Optional[float] = None,
+                           target: Optional[float] = None) -> Tuple[Product, float, float]:
+        """⚖️ Qoldiqni to'g'rilash / aniq qiymatga o'rnatish. «Остатки и Расходы» = SUMIFS(Приход) − SUMIFS(Расход),
+        shuning uchun qoldiq katagiga yozilmaydi: keshsiz o'qilgan joriy qoldiqdan `delta = target − stock` olinib,
+        Приход ga «Корректировка остатка (+)» yoki Расход ga «Корректировка остатка (-)» qatori yoziladi. Keyin
+        barcha keshlar tozalanadi va formula yangi qiymatni ko'rsatguncha (≤ ~4 s) qayta o'qiladi.
+        Natija: (oldingi mahsulot, qo'llangan delta, yangi qoldiq)."""
+        product = await self.product(name, force=True)
+        if product is None:
+            raise NotFoundError(name)
+        if target is not None:
+            delta = round(float(target) - product.stock, 4)
+        delta = float(delta or 0)
+        if abs(delta) < 1e-9:
+            return product, 0.0, product.stock
+        if product.stock + delta < -1e-9:
+            raise NegativeStockError(product, -delta)
+        if delta > 0:
+            # o'rtacha narx bilan: «Средняя цена» o'zgarmaydi, «Сумма остатка» to'g'ri qoladi
+            await self.save_inflow([InflowItem(name=product.name, unit=product.unit, qty=delta,
+                                               price=product.avg_price or None, supplier=ADJ_IN_NOTE)])
+        else:
+            await self.save_outflow([OutflowItem(name=product.name, unit=product.unit, qty=-delta, purpose="",
+                                                 recipient=ADJ_OUT_NOTE, stock_before=product.stock)])
+        self.invalidate()
+        expected = product.stock + delta
+        after = None
+        for i in range(4):
+            after = await self.product(product.name, force=True)
+            if after is None or abs(after.stock - expected) < 1e-6:
+                break
+            await asyncio.sleep(0.5 * (i + 1))           # formula qayta hisoblanishini kutish
+        self.invalidate()
+        return product, delta, (after.stock if after is not None else expected)
+
+    async def rename_product(self, old: str, new: str, manual: bool = False) -> Dict[str, int]:
+        """✏️ Nom BARCHA varaqlarda (Остатки / Приход / Расход / Справочник / Долги магазинам) va SQLite qarz
+        izohlarida. manual=True — nom jadvalda qo'lda o'zgartirilgan (sheet_sync): dublikat tekshiruvi yo'q."""
+        res = await self._sheets.run(self._rename_sync, old, new, manual)
+        debts = getattr(self, "debts", None)
+        if debts is not None and hasattr(debts, "rename_description"):
+            try:
+                res["sqlite_debts"] = await debts.rename_description(old, new)
+            except Exception:
+                logger.warning("Qarz izohlaridagi nomni yangilab bo'lmadi", exc_info=True)
         try:
             await self._sheets.run(self._dir_set_names_sync, new)     # 🌐 yangi nomning uz / кирилл ko'rinishi
         except Exception:

@@ -2303,6 +2303,58 @@ _V20_TEXTS = {
 }
 for _lang, _texts in _V20_TEXTS.items():
     TEXTS[_lang].update(_texts)
+
+# ---------------- v21: 🔔 Boss holati, 👷 oluvchi, 🗑 usta o'chirish, 🥗 Oziq-ovqat, 📄 PDF ----------------
+_V21_TEXTS = {
+    "uz": {
+        "ai_nb_state_on": "🔔 Bossga yuboriladi",
+        "ai_nb_state_off": "🔕 Bossga yuborilmaydi",
+        "ai_btn_mute": "🔕 Bossga yubormaslik",
+        "ai_btn_unmute": "🔔 Bossga yuborish",
+        "ai_boss_notice": "🔔 <b>Tasdiqlangan amal</b>\n👤 {who}\n\n{body}",
+        "ai_boss_notified": "🔔 Bossga yuborildi ({count})",
+        "ai_done_dir_del": "«{name}» Справочник dan o'chirildi — qolgan nomlar yuqoriga surildi.",
+        "ai_fail_dir_missing": "⚠️ «{name}» Справочник da topilmadi (allaqachon o'chirilgan bo'lishi mumkin).",
+        "ai_col_recipient": "Usta / oluvchi",
+        "rep_flow_who": " · 👷 {who}",
+        "dash_food_debt": "💳 Qarzga",
+        "dash_food_other": "🧾 Naqd",
+        "dash_food_daily": "🏪 Kundalik",
+        "yr_kpi_shop": "Oziq-ovqat xarajati (so'm)",
+        "pdf_kpi_items": "Jami mahsulot",
+        "pdf_kpi_value": "Jami qiymat",
+        "pdf_kpi_deficit": "Tanqis",
+        "pdf_page": "Sahifa {n} / {total}",
+        "pdf_st_out": "TUGAGAN",
+        "pdf_st_low": "KAM",
+        "pdf_st_ok": "YETARLI",
+    },
+    "ru": {
+        "ai_nb_state_on": "🔔 Боссу будет отправлено",
+        "ai_nb_state_off": "🔕 Боссу не отправляется",
+        "ai_btn_mute": "🔕 Не отправлять боссу",
+        "ai_btn_unmute": "🔔 Отправить боссу",
+        "ai_boss_notice": "🔔 <b>Подтверждённая операция</b>\n👤 {who}\n\n{body}",
+        "ai_boss_notified": "🔔 Отправлено боссу ({count})",
+        "ai_done_dir_del": "«{name}» удалён из Справочника — остальные имена сдвинуты вверх.",
+        "ai_fail_dir_missing": "⚠️ «{name}» не найден в Справочнике (возможно, уже удалён).",
+        "ai_col_recipient": "Мастер / получатель",
+        "rep_flow_who": " · 👷 {who}",
+        "dash_food_debt": "💳 В долг",
+        "dash_food_other": "🧾 Наличные",
+        "dash_food_daily": "🏪 Ежедневно",
+        "yr_kpi_shop": "Расходы на питание (сум)",
+        "pdf_kpi_items": "Всего товаров",
+        "pdf_kpi_value": "Общая стоимость",
+        "pdf_kpi_deficit": "Дефицит",
+        "pdf_page": "Стр. {n} / {total}",
+        "pdf_st_out": "НЕТ",
+        "pdf_st_low": "МАЛО",
+        "pdf_st_ok": "ДОСТАТОЧНО",
+    },
+}
+for _lang, _texts in _V21_TEXTS.items():
+    TEXTS[_lang].update(_texts)
 LEGACY_TEXTS.setdefault("btn_my", set()).update({"🙋 Mening davomatim", "🙋 Моя посещаемость", "🙋 Менинг давоматим"})
 
 # 👣 Qadamlar: Kirim — 1 mahsulot, 2 miqdor, 3 narx, 4 do'kon; Chiqim — 1 mahsulot, 2 miqdor, 3 usta, 4 maqsad

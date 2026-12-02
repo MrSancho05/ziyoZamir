@@ -19,7 +19,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.core.permissions import Permission
 from app.filters.permission import HasPermission
-from app.handlers.ai_confirm import draft_kb
+from app.handlers.ai_confirm import card_text, draft_kb
 from app.keyboards.callbacks import HiCb, WhCb
 from app.locales.texts import menu_texts
 from app.models import User
@@ -102,7 +102,8 @@ async def _rows(kind: str, warehouse, query: str = "", day: Optional[date] = Non
     if kind in ("in", "out"):
         entries = await warehouse.flow_entries(kind, query, day, limit=10)
         return [{"row": e.row, "date": e.day.strftime("%d.%m.%Y") if e.day else "—", "name": e.name, "qty": e.qty,
-                 "unit": e.unit, "price": e.price, "party": e.party, "purpose": e.purpose} for e in entries]
+                 "unit": e.unit, "price": e.price, "party": e.party, "purpose": e.purpose,
+                 "total": e.total} for e in entries]
     other = getattr(warehouse, "other", None)
     if other is None:
         return []
@@ -141,6 +142,8 @@ async def _show_list(target: Message, t: Dict[str, str], state: FSMContext, ware
             txt = f"{r['date'][:5]} · {r['desc'][:18]} · {_n(r['amount'])}"
         else:
             txt = f"{r['date'][:5]} · {r['name'][:18]} · {_n(r['qty'])}"
+            if kind == "out":                      # 👷 kim oldi
+                txt = f"{r['date'][:5]} · {r['name'][:16]} · {_n(r['qty'])} → {(r.get('party') or '—')[:14]}"
         buttons.append([_b(txt, "row", kind, i)])
     buttons.append(_nav(t, _b(t["wh_btn_back"], "menu")))
     await _send(target, text, InlineKeyboardMarkup(inline_keyboard=buttons), edit)
@@ -186,6 +189,8 @@ async def pick_row(callback: CallbackQuery, callback_data: HiCb, t: Dict[str, st
     elif kind == "out":
         text = t["hi_card_out"].format(row=r["row"], date=r["date"], name=escape(r["name"]), qty=_n(r["qty"]),
                                        party=escape(r["party"] or "—"), purpose=escape(r["purpose"] or "—"))
+        if r.get("total"):
+            text += f"\n💰 {_n(r['total'])} {cur}"
         acts = [_b(t["hi_btn_qty"], "ed", "qty")]
     else:
         text = t["hi_card_other"].format(row=r["row"], date=r["date"], cat=escape(r["cat"]), desc=escape(r["desc"]),
@@ -201,7 +206,7 @@ async def _deliver(target: Message, t: Dict[str, str], state: FSMContext, ctx: C
     if ctx.drafts:
         d = ctx.drafts[-1]
         d.source = "menu"
-        await target.answer(d.card, reply_markup=draft_kb(t, d))
+        await target.answer(card_text(t, d), reply_markup=draft_kb(t, d))
         return
     err = str(res.get("error") or "")
     if res.get("message"):

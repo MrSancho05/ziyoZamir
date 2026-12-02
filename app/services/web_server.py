@@ -35,7 +35,7 @@ from app.locales.texts import get_texts, month_name, weekday_short
 from app.services.categories import label as cat_label
 from app.services.inspect_reports import period_label
 from app.services.other_expenses import category_label as other_label
-from app.services.resolve import is_system_adjustment
+from app.services.resolve import FOOD_CATEGORY, FOOD_STORE, is_system_adjustment
 from app.utils.periods import SEASONS, TIMEFRAMES, TF_SEASONAL, TF_YEARLY, WINTER, Range, shifted_range
 
 logger = logging.getLogger(__name__)
@@ -114,6 +114,11 @@ class RawData:
     today_in: Optional[float] = None                            # 📥 bugungi kirim (so'm)
     today_out: Optional[float] = None                           # 📤 bugungi chiqim (so'm)
     years: List[int] = field(default_factory=list)
+    food_credit: float = 0.0                                    # 🥗 davrda qarzga olingan oziq-ovqat
+    food_debt: Optional[float] = None                           # 🥗 «Озиқ-овқат» joriy qarzi
+    food_entries: List[Dict[str, Any]] = field(default_factory=list)
+    out_detail: List[Dict[str, Any]] = field(default_factory=list)   # 📤 sana, tovar, miqdor, usta, summa
+    in_detail: List[Dict[str, Any]] = field(default_factory=list)    # 📥 sana, tovar, miqdor, do'kon, summa
     errors: List[str] = field(default_factory=list)
     built_at: float = 0.0
 
@@ -200,6 +205,22 @@ class DashboardService:
                                    for b in await self.debts.balances(include_closed=True)]
                     d.debt_history = await self.debts.history()
                     d.debt_credit, d.debt_paid = await self.debts.period_totals(rng.start, rng.end)
+                    # 🥗 «Озиқ-овқат» — doimiy karta (qarz 0 bo'lsa ham)
+                    fk = FOOD_STORE.casefold()
+                    food = next((x for x in d.debt_list if x["name"].casefold() == fk), None)
+                    if food is None:
+                        food = {"name": FOOD_STORE, "debt": 0, "purchased": 0, "paid": 0, "last": "",
+                                "last_closed": "", "cycle_purchased": 0, "cycle_paid": 0}
+                        d.debt_list.append(food)
+                    for x in d.debt_list:
+                        x["food"] = x["name"].casefold() == fk
+                    d.food_debt = float(food["debt"])
+                    s, e = rng.start.isoformat(), rng.end.isoformat()
+                    for en in await self.debts.entries(FOOD_STORE, limit=100000):
+                        if s <= en.day <= e:
+                            d.food_credit += en.purchase
+                            d.food_entries.append({"date": en.day, "kind": "debt", "desc": en.description,
+                                                   "amount": round(en.purchase or -en.paid), "who": en.who})
                 except Exception:
                     logger.exception("Dashboard: qarzlarni o'qib bo'lmadi")
                     d.errors.append("debts")
@@ -275,12 +296,28 @@ class DashboardService:
                 if is_system_adjustment(who):
                     continue                            # ⚖️ qoldiqni to'g'rilash — usta emas
                 v = float(e.total) if e.total else float(e.qty or 0) * avg.get(e.name.strip().casefold(), 0.0)
+                d.out_detail.append({"date": e.day.isoformat(), "name": e.name, "qty": _n(e.qty), "who": who,
+                                     "amount": round(v), "purpose": e.purpose})
                 agg = d.masters.setdefault(who, [0.0, 0.0])
                 agg[0] += v
                 agg[1] += 1
         except Exception:
             logger.exception("Dashboard: ustalar sarfini o'qib bo'lmadi")
             d.errors.append("masters")
+        try:                                                  # 📥 kirim qatorlari (drill-down)
+            entries = (await self._wh._sheets.run(self._wh._entries_sync, "in",
+                                                  self._wh.year_title(self._wh.inflow_base, rng.end.year))
+                       if past_year and hasattr(self._wh, "inflow_base") else await self._wh.all_entries("in"))
+            for e in entries:
+                if e.day is None or not (rng.start <= e.day <= rng.end):
+                    continue
+                d.in_detail.append({"date": e.day.isoformat(), "name": e.name, "qty": _n(e.qty),
+                                    "who": (e.party or "").strip() or "—",
+                                    "amount": round(e.total if e.total else (e.qty or 0) * (e.price or 0))})
+        except Exception:
+            logger.warning("Dashboard: kirim qatorlarini o'qib bo'lmadi", exc_info=True)
+        d.out_detail.sort(key=lambda x: x["date"], reverse=True)
+        d.in_detail.sort(key=lambda x: x["date"], reverse=True)
 
         other = getattr(self._wh, "other", None)              # 🧾 Boshqa xarajatlar («Прочие расходы»)
         if other is not None:
@@ -369,6 +406,30 @@ class DashboardService:
                               "unit": localize_unit(p.unit, lang), "stock": _n(p.stock), "min": _n(p.min_stock),
                               "price": round(p.avg_price or 0), "value": round(value), "low": bool(p.is_low)})
         warehouse.sort(key=lambda x: (not x["low"], -x["value"]))
+        # 🥗 Oziq-ovqat xarajati = kundalik (do'kon) xarajat + «Прочие расходы» oziq-ovqat + qarzga olingan oziq-ovqat
+        fcat = FOOD_CATEGORY.casefold()
+        food_other = [(dy, a) for dy, c, a in d.other_rows if (c or "").casefold() == fcat]
+        food_items = [dict(x, kind_label=t.get("dash_food_debt", "💳")) for x in d.food_entries]
+        food_items += [{"date": dy.isoformat(), "kind": "other", "kind_label": t.get("dash_food_other", "🧾"),
+                        "desc": other_label(FOOD_CATEGORY, lang), "amount": round(a), "who": ""} for dy, a in food_other]
+        food_items += [{"date": dy.isoformat(), "kind": "shop", "kind_label": t.get("dash_food_daily", "🏪"),
+                        "desc": "", "amount": round(a), "who": ""} for dy, a in d.shop_days.items() if a]
+        food_items.sort(key=lambda x: x["date"], reverse=True)
+        food_total = (d.shop_total or 0) + sum(a for _d, a in food_other) + d.food_credit
+        food_series = [round(buckets[k][0]) for k in order]
+        for dy, a in food_other:
+            k = (dy.year, dy.month) if by_month else dy
+            if k in buckets:
+                food_series[order.index(k)] += round(a)
+        for x in d.food_entries:
+            dy = date.fromisoformat(x["date"])
+            k = (dy.year, dy.month) if by_month else dy
+            if k in buckets and x["amount"] > 0:
+                food_series[order.index(k)] += x["amount"]
+
+        def detail(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+            return [dict(r, name=localize_product_name(r["name"], lang),
+                         unit=localize_unit(d.units.get(r["name"].casefold(), ""), lang)) for r in rows[:500]]
         if rng.tf.startswith("last"):
             label = t["dash_last_days"].format(n=(rng.end - rng.start).days + 1)
         return {
@@ -380,6 +441,10 @@ class DashboardService:
                       "prev_start": rng.prev_start.isoformat(), "prev_end": rng.prev_end.isoformat()},
             "kpi": {
                 "shop": {"value": d.shop_total, "prev": d.shop_prev, "delta": delta(d.shop_total, d.shop_prev)},
+                "food": {"value": round(food_total), "daily": d.shop_total or 0,
+                         "other": round(sum(a for _d, a in food_other)), "credit": round(d.food_credit),
+                         "debt": round(d.food_debt) if d.food_debt is not None else None,
+                         "delta": delta(d.shop_total, d.shop_prev)},
                 "stock_value": round(d.stock_value) if d.stock_value is not None else None,
                 "consumption": {"value": round(consumption), "prev": round(d.out_prev),
                                 "delta": delta(consumption, d.out_prev)},
@@ -394,7 +459,10 @@ class DashboardService:
             "series": {"labels": labels, "shop": [round(b[0]) for b in (buckets[k] for k in order)],
                        "outflow": [round(b[1]) for b in (buckets[k] for k in order)],
                        "other": [round(b[2]) for b in (buckets[k] for k in order)],
-                       "inflow": [round(b[3]) for b in (buckets[k] for k in order)]},
+                       "inflow": [round(b[3]) for b in (buckets[k] for k in order)], "food": food_series},
+            "food_items": food_items[:400],
+            "out_detail": detail(d.out_detail),
+            "in_detail": detail(d.in_detail),
             # 💳 Do'konlar qarzi (har bir do'kon + drill-down tarixi)
             "debts": {"total": round(d.debt_total) if d.debt_total is not None else None,
                       "stores_count": d.debt_stores, "period_credit": round(d.debt_credit),
@@ -411,7 +479,7 @@ class DashboardService:
             "top5_qty": [{"name": names[k], "qty": _n(q), "unit": d.units.get(k, ""), "value": round(v)}
                          for k, (q, v) in sorted(items.items(), key=lambda kv: (-kv[1][0], -kv[1][1]))[:5]],
             "masters": [{"name": k, "value": round(v), "count": int(c)}
-                        for k, (v, c) in sorted(d.masters.items(), key=lambda kv: -kv[1][0])[:10] if v > 0 or c],
+                        for k, (v, c) in sorted(d.masters.items(), key=lambda kv: -kv[1][0])[:15] if v > 0 or c],
             "categories": [{"name": k, "value": round(v)} for k, v in sorted(cats.items(), key=lambda kv: -kv[1])
                            if v > 0],
             "top": [{"name": names[k], "qty": _n(q), "unit": d.units.get(k, ""), "value": round(v)}

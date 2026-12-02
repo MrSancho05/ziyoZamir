@@ -348,7 +348,8 @@ def render_exec_summary(t: Dict[str, str], lang: str, d: ExecDay) -> Dict[str, s
             for r in sorted(rows, key=lambda r: -(r.amount or 0))[:8]:
                 qty = f" — {_qty(r.qty)}" if r.qty is not None else ""
                 amount = f" · {fmt_money(r.amount)} " + t["es_cur"] if r.amount else ""
-                lines.append(f"• {(pn(t, r.label) if r.label else escape(r.text))}{qty}{amount}")
+                who = f" · 👷 {escape(r.who)}" if getattr(r, "who", "") else ""      # Расход: kim oldi
+                lines.append(f"• {(pn(t, r.label) if r.label else escape(r.text))}{qty}{amount}{who}")
             if len(rows) > 8:
                 lines.append(f"… +{len(rows) - 8}")
     if d.unpriced_today or d.unpriced_total:
@@ -501,4 +502,5 @@ def unpriced_pdf(t: Dict[str, str], items: Sequence[Any], today: date, tz=None) 
             colors[i] = YELLOW
     return build_table_pdf(t["unp_pdf_title"].format(n=len(items)), t["unp_pdf_sub"],
                            [t["st_col_n"], t["st_col_date"], t["col_name"], t["unp_col_qty"], t["unp_col_days"]],
-                           rows, [24, 66, 260, 100, 80], tz, row_colors=colors, right_cols=(3, 4))
+                           rows, [24, 66, 260, 100, 80], tz, row_colors=colors, right_cols=(3, 4),
+                           kpis=[(t["unp_col_qty"], str(len(items)))], page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"))

@@ -84,11 +84,44 @@ def to_csv(lst: ListResult) -> bytes:
     return out.getvalue().encode("utf-8-sig")             # Excel kirill / o'zbek harflarini to'g'ri ochadi
 
 
-def to_pdf(lst: ListResult, tz=None) -> bytes:
-    from app.services.reports.pdf import build_text_pdf
+_STATUS = {"tugagan": "out", "тугаган": "out", "нет": "out", "kam": "low", "кам": "low", "мало": "low",
+           "yetarli": "ok", "етарли": "ok", "достаточно": "ok"}
+
+
+def to_pdf(lst: ListResult, tz=None, t: Optional[Dict[str, str]] = None) -> bytes:
+    """📄 Executive jadval: ustunlar sarlavhasi har sahifada, raqamlar o'ngga, holat — rangli belgi.
+    HTML entity lar («o&#x27;») ochiladi (executive.clean)."""
     import re
-    plain = [re.sub(r"<[^>]+>", "", f"{i}. {line}") for i, line in enumerate(lst.lines, 1)]
-    return build_text_pdf(lst.title, plain, tz)
+    from app.services.reports.executive import Pill, build_exec_pdf, clean
+    page_fmt = (t or {}).get("pdf_page", "Sahifa {n} / {total}")
+    cols = list(lst.columns)
+    if not cols or not lst.rows:
+        plain = [re.sub(r"<[^>]+>", "", f"{i}. {line}") for i, line in enumerate(lst.lines, 1)]
+        return build_exec_pdf(lst.title, lines=plain, tz=tz, page_fmt=page_fmt)
+    n = len(cols)
+    rows = [[str(i)] + [r[c] if c < len(r) else "" for c in range(n)] for i, r in enumerate(lst.rows, 1)]
+
+    def numeric(v: Any) -> bool:
+        return isinstance(v, (int, float)) or bool(re.fullmatch(r"[−+-]?[\d\s.,%]+", clean(v) or "x"))
+    right = [c + 1 for c in range(n) if all(numeric(r[c + 1]) or r[c + 1] in ("", None) for r in rows)]
+    for r in rows:
+        for c in range(1, n + 1):
+            v = r[c]
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                r[c] = (f"{v:,.2f}".rstrip("0").rstrip(".")).replace(",", " ")
+            else:
+                kind = _STATUS.get(clean(v).casefold())
+                if kind:
+                    r[c] = Pill(kind, clean(v).upper())
+    # ustun kengliklari: matn uzunligiga mutanosib (539 pt)
+    lens = [max([len(clean(h))] + [len(clean(r[c + 1])) if not isinstance(r[c + 1], Pill) else 9 for r in rows[:200]])
+            for c, h in enumerate(cols)]
+    lens = [min(max(x, 5), 48) for x in lens]
+    avail = 539 - 26
+    widths = [26] + [avail * x / sum(lens) for x in lens]
+    return build_exec_pdf(lst.title, f"{(t or {}).get('rep_total', 'Jami')}: {len(rows)}", [], [{"headers": ["№"] + cols, "rows": rows,
+                                                           "widths": widths, "right_cols": right}],
+                          tz=tz, page_fmt=page_fmt)
 
 
 def from_rows(title: str, columns: Sequence[str], rows: Sequence[Sequence[Any]], fmt, filename: str) -> ListResult:

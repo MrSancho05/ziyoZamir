@@ -58,151 +58,40 @@ def build_all_products_pdf(items: list[DeficitItem], t: dict[str, str], tz: Zone
 
 def _build_pdf(items: list[DeficitItem], t: dict[str, str], title: str, count_label: str,
                tz: ZoneInfo | None, mark_deficit: bool) -> bytes:
-    buffer = io.BytesIO()
-    c = canvas.Canvas(buffer, pagesize=A4)
-    page_w, page_h = A4
-
-    c_header = colors.HexColor("#1F3A5F")
-    c_zebra = colors.HexColor("#F2F6FA")
-    c_line = colors.HexColor("#D5DCE4")
-    c_text = colors.HexColor("#222222")
-    c_muted = colors.HexColor("#6B7785")
-    c_red = colors.HexColor("#C62828")
-
-    left, right = 36, page_w - 36
-    bottom = 50
-    fs, line_h, pad = 10, 13, 8
-    x_num = left + 18
-    x_name = left + 44
-    x_norm = right - 105
-    x_stock = right - 38
-    name_w = (x_norm - 40) - x_name
-
-    page_no = 1
-    now = pdf_now(tz)
-
-    def draw_footer() -> None:
-        c.setStrokeColor(c_line)
-        c.line(left, 38, right, 38)
-        c.setFont(FONT, 8)
-        c.setFillColor(c_muted)
-        c.drawString(left, 26, now)
-        c.drawRightString(right, 26, str(page_no))
-
-    def draw_table_header(y_top: float) -> float:
-        h = 24
-        c.setFillColor(c_header)
-        c.rect(left, y_top - h, right - left, h, fill=1, stroke=0)
-        c.setFillColor(colors.white)
-        c.setFont(FONT_BOLD, fs)
-        base = y_top - 16
-        c.drawCentredString(x_num, base, t["col_num"])
-        c.drawString(x_name, base, t["col_name"])
-        c.drawCentredString(x_norm, base, t["col_norm"])
-        c.drawCentredString(x_stock, base, t["col_stock"])
-        return y_top - h
-
-    c.setFillColor(c_header)
-    c.setFont(FONT_BOLD, 16)
-    c.drawString(left, page_h - 50, title)
-    c.setFillColor(c_muted)
-    c.setFont(FONT, 10)
-    c.drawString(left, page_h - 70, f"{count_label}: {len(items)}    |    {now}")
-
-    y = draw_table_header(page_h - 90)
-
-    for idx, item in enumerate(items, 1):
-        norm = fmt_num(item.norm)
-        stock = fmt_num(item.stock)
-
-        lines = simpleSplit(item.name, FONT, fs, name_w) or [""]
-        row_h = len(lines) * line_h + pad
-
-        if y - row_h < bottom:
-            draw_footer()
-            c.showPage()
-            page_no += 1
-            y = draw_table_header(page_h - 40)
-
-        if idx % 2 == 0:
-            c.setFillColor(c_zebra)
-            c.rect(left, y - row_h, right - left, row_h, fill=1, stroke=0)
-
-        c.setStrokeColor(c_line)
-        c.setLineWidth(0.5)
-        c.line(left, y - row_h, right, y - row_h)
-
-        base = y - pad / 2 - 9
-
-        c.setFillColor(c_muted)
-        c.setFont(FONT, fs)
-        c.drawCentredString(x_num, base, str(idx))
-
-        c.setFillColor(c_text)
-        for i, line in enumerate(lines):
-            c.drawString(x_name, base - i * line_h, line)
-
-        c.setFont(FONT_BOLD if norm != "0" else FONT, fs)
-        c.setFillColor(c_text if norm != "0" else c_muted)
-        c.drawCentredString(x_norm, base, norm)
-
-        c.setFont(FONT_BOLD, fs)
-        low = item.is_deficit if mark_deficit else stock == "0"
-        c.setFillColor(c_red if low else c_text)
-        c.drawCentredString(x_stock, base, stock)
-
-        y -= row_h
-
-    draw_footer()
-    c.save()
-    return buffer.getvalue()
+    """📄 Executive jadval: KPI qatori, №, mahsulot, Мин. остаток, Остаток, holat (TUGAGAN / KAM / YETARLI)."""
+    from app.services.reports.executive import Pill, build_exec_pdf, status_of
+    pills = {"out": t.get("pdf_st_out", "TUGAGAN"), "low": t.get("pdf_st_low", "KAM"),
+             "ok": t.get("pdf_st_ok", "YETARLI")}
+    rows, red = [], []
+    out_n = low_n = 0
+    for i, item in enumerate(items):
+        st = status_of(item.stock, item.norm)
+        if not mark_deficit and st == "ok":
+            st = "low"                                   # tanqislar ro'yxati: hammasi kamida «KAM»
+        if mark_deficit and st == "low" and not item.is_deficit:
+            st = "ok"
+        out_n += st == "out"
+        low_n += st == "low"
+        rows.append([str(i + 1), item.name, fmt_num(item.norm), fmt_num(item.stock), Pill(st, pills[st])])
+        if st != "ok":
+            red.append((i, 3))
+    kpis = [(count_label, str(len(items))), (pills["out"], str(out_n)), (pills["low"], str(low_n))]
+    if mark_deficit:
+        kpis.append((pills["ok"], str(len(items) - out_n - low_n)))
+    return build_exec_pdf(title, "", kpis, [{
+        "headers": [t["col_num"], t["col_name"], t["col_norm"], t["col_stock"], t.get("col_status", "Holat")],
+        "rows": rows, "widths": [28, 300, 66, 66, 79], "right_cols": (2, 3), "red_cells": red}],
+        tz=tz, page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"))
 
 
 def _pdf_safe(text: str) -> str:
-    """Shriftda yo'q belgilar (emoji, piktogrammalar) olib tashlanadi; tinish belgilari (— … • −) qoladi."""
-    out = []
-    for ch in text:
-        o = ord(ch)
-        if o < 0x2000 or 0x2000 <= o <= 0x206F or o == 0x2212:
-            out.append(ch)
-    return "".join(out).strip()
+    """HTML entity lar («o&#x27;» -> «o'») ochiladi; shriftda yo'q belgilar (emoji) olib tashlanadi."""
+    from app.services.reports.executive import clean
+    return clean(text)
 
 
-def build_text_pdf(title: str, lines: list[str], tz: ZoneInfo | None = None) -> bytes:
-    """Oddiy matnli hisobot (oylik yig'ma hisobot ilovasi): sarlavha, qatorlar, sahifa raqami."""
-    buffer = io.BytesIO()
-    c = canvas.Canvas(buffer, pagesize=A4)
-    page_w, page_h = A4
-    left, right, bottom = 40, page_w - 40, 50
-    c_header, c_text, c_muted = colors.HexColor("#1F3A5F"), colors.HexColor("#222222"), colors.HexColor("#6B7785")
-    now = pdf_now(tz)
-    page_no = 1
-
-    def footer() -> None:
-        c.setFont(FONT, 8)
-        c.setFillColor(c_muted)
-        c.drawString(left, 26, now)
-        c.drawRightString(right, 26, str(page_no))
-
-    c.setFillColor(c_header)
-    c.setFont(FONT_BOLD, 15)
-    c.drawString(left, page_h - 50, _pdf_safe(title))
-    y = page_h - 78
-    for raw in lines:
-        line = _pdf_safe(raw)
-        bold = bool(line) and not raw.startswith((" ", "•")) and (line.endswith(":") or line.isupper())
-        font, size = (FONT_BOLD, 11) if bold else (FONT, 10)
-        parts = simpleSplit(line, font, size, right - left) or [""]
-        for part in parts:
-            if y < bottom:
-                footer()
-                c.showPage()
-                page_no += 1
-                y = page_h - 50
-            c.setFont(font, size)
-            c.setFillColor(c_header if bold else c_text)
-            c.drawString(left, y, part)
-            y -= 14
-    footer()
-    c.save()
-    return buffer.getvalue()
+def build_text_pdf(title: str, lines: list[str], tz: ZoneInfo | None = None,
+                   page_fmt: str = "Sahifa {n} / {total}") -> bytes:
+    """Matnli hisobot (oylik yig'ma hisobot ilovasi) — executive sarlavha bandi, qalin bo'lim sarlavhalari."""
+    from app.services.reports.executive import build_exec_pdf
+    return build_exec_pdf(title, lines=lines, tz=tz, page_fmt=page_fmt)

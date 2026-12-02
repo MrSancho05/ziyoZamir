@@ -63,6 +63,40 @@ def draft_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
     return confirm_kb(t, draft.id, draft.payload.get("notify_boss", True) is not False)
 
 
+def card_text(t: Dict[str, str], draft: Draft) -> str:
+    """Karta + joriy holat: «🔔 Bossga yuboriladi» / «🔕 Bossga yuborilmaydi» (tugma bilan almashadi)."""
+    on = draft.payload.get("notify_boss", True) is not False
+    return f"{draft.card}\n\n{t['ai_nb_state_on'] if on else t['ai_nb_state_off']}"
+
+
+# 🔔 tasdiqlangandan keyin Bossga qisqa xabar (o'z xabarini yuboradigan turlardan tashqari)
+NOTICE_KINDS = {"inflow", "outflow", "adjust", "price", "other", "del_in", "del_out", "edit_in", "edit_out",
+                "del_other", "edit_other", "rename", "del_product", "product", "dir_del", "store_add",
+                "store_rename", "store_del", "debt_edit", "debt_del", "category_add"}
+
+
+async def _boss_notice(bot, repo, user: User, draft: Draft) -> int:
+    """✅ Tasdiqlangan amal haqida Boss(lar)ga (+ Admin nusxasi) darhol xabar. 🔕 holatida chaqirilmaydi."""
+    import re as _re
+    from app.services.boss_reports import send_to_bosses
+    from app.core.permissions import Role
+    if bot is None or repo is None or draft.kind not in NOTICE_KINDS or user.role == Role.BOSS:
+        return 0                                  # Bossning o'z amali — o'ziga qaytarilmaydi
+    body = _re.sub(r"<[^>]+>", "", draft.card)
+    lines = [ln for ln in body.splitlines() if ln.strip()]
+    if lines:                                     # sarlavhadagi «— tasdiqlang / подтвердите» olib tashlanadi
+        lines[0] = _re.sub(r"\s*[—-]\s*(tasdiqlang|тасдиқланг|подтвердите)\s*$", "", lines[0], flags=_re.I)
+    text = escape("\n".join(lines))
+
+    def build(bt: Dict[str, str], lang: str) -> str:
+        return bt["ai_boss_notice"].format(who=escape(user.full_name), body=text)
+    try:
+        return await send_to_bosses(bot, repo, build)
+    except Exception:
+        logger.exception("Bossga tasdiq xabarini yuborib bo'lmadi")
+        return 0
+
+
 def _n(x: Any) -> str:
     s = f"{round(float(x or 0), 2):,.2f}".rstrip("0").rstrip(".")
     return s.replace(",", " ")
@@ -320,20 +354,19 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
                                            unit=escape(product.unit))
 
     if kind == "adjust":
-        delta = float(p["delta"])
-        if product.stock + delta < -1e-9:
-            raise DraftFailed(_neg(t, product, abs(float(p.get("qty") or p.get("delta") or 0))))
-        if delta > 0:
-            await warehouse.save_inflow([InflowItem(name=p["name"], unit=p["unit"], qty=delta,
-                                                    price=product.avg_price or None, supplier=ADJ_IN_NOTE)])
-        else:
-            await warehouse.save_outflow([OutflowItem(name=p["name"], unit=p["unit"], qty=-delta, purpose="",
-                                                      recipient=ADJ_OUT_NOTE, stock_before=product.stock)])
+        from app.services.warehouse import NegativeStockError
+        target = p.get("target")                        # 🎯 «qoldig'ini 50 qil»: farq HOZIRGI qoldiqdan olinadi
+        try:
+            _old, _delta, new_stock = await warehouse.adjust_stock(
+                p["name"], delta=None if target is not None else float(p["delta"]),
+                target=float(target) if target is not None else None)
+        except NegativeStockError as exc:
+            raise DraftFailed(_neg(t, exc.product, exc.qty))
+        except NotFoundError:
+            raise DraftFailed(t["wh_not_in_catalog"])
         await _sync_days([today], flows, settings)
         await _low_alert([p["name"]], warehouse, bot, repo, user)
-        after = await warehouse.product(p["name"], force=True)
-        return t["ai_done_adjust"].format(stock=_n(after.stock if after else product.stock + delta),
-                                          unit=escape(product.unit))
+        return t["ai_done_adjust"].format(stock=_n(new_stock), unit=escape(product.unit))
 
     if kind in ("del_in", "del_out", "edit_in", "edit_out"):
         expect = p["expect"]
@@ -424,9 +457,12 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
     if kind in ("dir_add", "dir_del"):
         if kind == "dir_add":
             await warehouse.add_directory_value(p["dk"], p["value"])
-        else:
+            return t["ai_done_dir"]
+        try:
             await warehouse.delete_directory_value(p["dk"], p["value"])
-        return t["ai_done_dir"]
+        except NotFoundError:
+            raise DraftFailed(t["ai_fail_dir_missing"].format(name=escape(p["value"])))
+        return t["ai_done_dir_del"].format(name=escape(p["value"]))
 
     if kind == "price":
         try:
@@ -508,9 +544,10 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
     card = draft.card
     if callback_data.a == "nb":                    # 🔕 / 🔔 — faqat karta tugmasi almashadi
         draft.payload["notify_boss"] = draft.payload.get("notify_boss", True) is False
-        await callback.answer(t["ai_btn_unmute"] if draft.payload["notify_boss"] is False else t["ai_btn_mute"])
+        on = draft.payload["notify_boss"] is not False
+        await callback.answer(t["ai_nb_state_on"] if on else t["ai_nb_state_off"])
         try:
-            await callback.message.edit_reply_markup(reply_markup=draft_kb(t, draft))
+            await callback.message.edit_text(card_text(t, draft), reply_markup=draft_kb(t, draft))
         except Exception:
             pass
         return
@@ -538,6 +575,10 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
                                    attendance=attendance, att_store=att_store, debts=debts)
         result = t["ai_done"].format(detail=detail) + (f"\n{t['ai_quiet_done']}" if quiet else "")
         ok = True
+        if not quiet and draft.user_id is not None:
+            sent = await _boss_notice(bot, repo, user, draft)    # 🔔 darhol, tasdiqlash bilan birga
+            if sent:
+                result += "\n" + t["ai_boss_notified"].format(count=sent)
     except DraftFailed as e:
         result = e.text
     except Exception:

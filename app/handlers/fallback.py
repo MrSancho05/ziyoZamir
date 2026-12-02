@@ -13,7 +13,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from app.core.permissions import Role
 from app.keyboards import warehouse as wkb
 from app.keyboards.reply import main_menu_kb
-from app.handlers.ai_confirm import draft_kb
+from app.handlers.ai_confirm import card_text, draft_kb
 from app.handlers.ai_lists import dashboard_kb, more_kb
 from app.services import ai_lists
 from app.models import User
@@ -285,7 +285,7 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
     if reply.dashboard:
         await launch_dashboard(message, t, user)
     for draft in reply.drafts:                     # ✍️ yozish faqat tasdiqlangandan keyin
-        await message.answer(draft.card, reply_markup=draft_kb(t, draft))
+        await message.answer(card_text(t, draft), reply_markup=draft_kb(t, draft))
 
 
 def ai_dashboard_allowed(role) -> bool:

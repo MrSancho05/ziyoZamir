@@ -26,6 +26,7 @@ DEFAULT_CATEGORIES: Tuple[Tuple[str, str, str], ...] = (
     ("Офис / Помещение", "🏢 Xona / Ofis jihozlari", "🏢 Помещение / Офис"),
     ("Транспорт / Грузы", "🚚 Transport / Yuk", "🚚 Транспорт / Грузы"),
     ("Ремонт", "🔧 Ta'mirlash", "🔧 Ремонт"),
+    ("Озиқ-овқат", "🥗 Oziq-ovqat", "🥗 Питание (Озиқ-овқат)"),
     ("Прочее", "📌 Boshqa", "📌 Прочее"),
 )
 CACHE_TTL = 60.0

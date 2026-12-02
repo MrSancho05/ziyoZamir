@@ -356,7 +356,8 @@ def annual_pdf(t: Dict[str, str], s: Dict[str, Any], tz=None) -> bytes:
                           for i, (k, v) in enumerate(oc.items())], [24, 380, 110]))
     return build_sections_pdf(t["yr_title"].format(year=s["year"]), t["yr_sub"].format(
         start=s["start"][8:10] + "." + s["start"][5:7] + "." + s["start"][:4],
-        end=s["end"][8:10] + "." + s["end"][5:7] + "." + s["end"][:4]), kpis, sections, tz)
+        end=s["end"][8:10] + "." + s["end"][5:7] + "." + s["end"][:4]), kpis, sections, tz,
+        page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"))
 
 
 # ---------------- 📅 yangi yilga o'tish ----------------

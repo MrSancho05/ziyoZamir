@@ -193,6 +193,9 @@ async def main() -> None:
     cache_bus.register(warehouse.reset_caches)
     cache_bus.register(warehouse.other.reset_cache)
     cache_bus.register(dashboard.clear)
+    # 🔄 Google Sheets dagi qo'lda tahrirlar (har 15 s, bitta batchGet): keshlar + qo'lda o'zgartirilgan nomlar
+    from app.services.sheet_sync import SheetSync
+    sync_task = asyncio.create_task(SheetSync(warehouse).run())
     web_server = WebServer(create_app(dashboard, make_authorizer(settings.bot_token, repo)),
                            settings.webapp_host, settings.webapp_port)
     if set_webapp_url(settings.webapp_url):         # takroriy chaqiruv xavfsiz
@@ -210,6 +213,7 @@ async def main() -> None:
     finally:
         scheduler_task.cancel()
         ops_task.cancel()
+        sync_task.cancel()
         if menu_task is not None:
             menu_task.cancel()
         await web_server.stop()

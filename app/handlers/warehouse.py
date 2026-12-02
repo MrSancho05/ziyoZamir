@@ -1228,8 +1228,11 @@ async def confirm_action(callback: CallbackQuery, t: Dict[str, str], state: FSMC
             await warehouse.delete_product(act["name"])
             text = t["wh_del_done2"].format(name=escape(act["name"]))
         elif act.get("kind") == "ddel":
-            await warehouse.delete_directory_value(act["dk"], act["name"])
-            await callback.message.answer(t["wh_dir_deleted"].format(name=escape(act["name"])))
+            try:
+                await warehouse.delete_directory_value(act["dk"], act["name"])
+                await callback.message.answer(t["wh_dir_deleted"].format(name=escape(act["name"])))
+            except NotFoundError:
+                await callback.message.answer(t["ai_fail_dir_missing"].format(name=escape(act["name"])))
             await _show_dir_menu(callback.message, t, state, warehouse, act["dk"], edit=True)
             return
         elif act.get("kind") == "cdel":
@@ -2417,24 +2420,13 @@ async def adjust_text(message: Message, t: Dict[str, str], state: FSMContext,
                              reply_markup=kb.cancel_kb(t))
         return
     try:
-        if value > 0:
-            # o'rtacha narx bilan: «Средняя цена» o'zgarmaydi, «Сумма остатка» to'g'ri qoladi
-            await warehouse.save_inflow([InflowItem(name=product.name, unit=product.unit, qty=value,
-                                                    price=product.avg_price or None, supplier=ADJ_IN_NOTE)])
-            sheet, note = warehouse.inflow_tab, ADJ_IN_NOTE
-        else:
-            await warehouse.save_outflow([OutflowItem(name=product.name, unit=product.unit, qty=-value, purpose="",
-                                                      recipient=ADJ_OUT_NOTE, stock_before=product.stock)])
-            sheet, note = warehouse.outflow_tab, ADJ_OUT_NOTE
+        # Приход / Расход ga tuzatish qatori, keshlar tozalanadi, formula yangi qiymatni ko'rsatguncha qayta o'qiladi
+        _old, _d, new_stock = await warehouse.adjust_stock(product.name, delta=value)
+        sheet, note = (warehouse.inflow_tab, ADJ_IN_NOTE) if value > 0 else (warehouse.outflow_tab, ADJ_OUT_NOTE)
     except Exception:
         logger.exception("Qoldiqni to'g'rilab bo'lmadi")
         await message.answer(t["wh_save_error"])
         return
-    try:
-        after = await warehouse.product(product.name, force=True)
-    except Exception:
-        after = None
-    new_stock = after.stock if after is not None else product.stock + value
     delta = ("+" if value > 0 else "−") + _n(abs(value))
     await message.answer(t["wh_adj_done"].format(name=pn(t, product.name), old=_n(product.stock), new=_n(new_stock),
                                                  unit=pu(t, product.unit), delta=delta, sheet=escape(sheet),

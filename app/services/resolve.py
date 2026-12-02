@@ -26,6 +26,20 @@ def is_system_adjustment(name: str) -> bool:
     s = " ".join(str(name or "").split()).casefold()
     return bool(s) and (s in {x.casefold() for x in SYSTEM_ADJUSTMENT_RECIPIENTS} or s.startswith("корректировка остатка"))
 
+
+# 🥗 Oziq-ovqat: «Прочие расходы» kategoriyasi va qarz jurnalidagi alohida hisob (do'kon nomi)
+FOOD_STORE = "Озиқ-овқат"
+FOOD_CATEGORY = "Озиқ-овқат"
+FOOD_WORDS = ("oziq", "ovqat", "tushlik", "tushlig", "nonushta", "bozorlik", "oshxona", "ozuq", "озиқ", "овқат", "тушлик",
+              "нонушта", "бозорлик", "ошхона", "тушлиг", "продукт", "питани", "обед", "завтрак", "ужин", "столов",
+              "groceries", "food")
+
+
+def is_food(text: str) -> bool:
+    """«Oziq-ovqatga 250 ming», «ustalar tushligi», «продукты питания» -> True."""
+    low = str(text or "").lower().replace("‘", "'").replace("’", "'").replace("ʻ", "'")
+    return any(w in low for w in FOOD_WORDS)
+
 # yordamchi so'zlar (normalize dan keyin, lotin): usta, aka, do'kon, magazin...
 _FILLER = {"usta", "ustasi", "ustaga", "ustadan", "ustani", "aka", "akaga", "opa", "dokon", "dokoni", "dokonidan",
            "dokondan", "dokoniga", "dokonga", "magazin", "magazina", "magazinu", "magazine", "master", "mastera",

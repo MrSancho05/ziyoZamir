@@ -22,6 +22,7 @@ _QTY = ("кол", "miqdor", "soni", "qty")
 _SUM = ("сумма", "summa", "jami", "итог", "total", "umumiy")
 _PRICE = ("цена", "narx", "price")
 _TOTAL_WORDS = ("итог", "jami", "total", "всего", "umumiy")
+_WHO = ("ответствен", "мастер", "получател", "oluvchi", "usta")          # 👷 Расход: kim oldi
 
 
 def norm_rows(values: list[list[Any]]) -> list[tuple[str, ...]]:
@@ -105,7 +106,8 @@ def detect_header(rows: list[tuple[str, ...]]) -> int | None:
 def find_cols(header: tuple[str, ...]) -> dict[str, int | None]:
     cols: dict[str, int | None] = {"date": None, "product": None, "qty": None, "sum": None, "price": None}
     used: set[int] = set()
-    for key, synonyms in (("date", _DATE), ("product", _PRODUCT), ("qty", _QTY), ("sum", _SUM), ("price", _PRICE)):
+    for key, synonyms in (("date", _DATE), ("product", _PRODUCT), ("qty", _QTY), ("sum", _SUM), ("price", _PRICE),
+                          ("who", _WHO)):
         for i, h in enumerate(header):
             if i in used:
                 continue
@@ -123,6 +125,7 @@ class FlowRow:
     price: int | None
     amount: int | None
     text: str          # ustunlari aniqlanmagan holat uchun: "Sarlavha: qiymat | ..."
+    who: str = ""      # 👷 Расход: Мастер / Получатель
 
 
 OPENING_MARK = "Начальный остаток"
@@ -151,7 +154,7 @@ def row_info(header: tuple[str, ...], cols: dict[str, int | None], row: tuple[st
         (c for c in row if c and not _is_number(c) and parse_cell_date(c, 2000) is None), "")
     text = " | ".join(f"{header[i]}: {v}" for i, v in enumerate(row)
                       if v and i < len(header) and header[i]) or " | ".join(c for c in row if c)
-    return FlowRow(label=label, qty=qty, price=price, amount=amount, text=text)
+    return FlowRow(label=label, qty=qty, price=price, amount=amount, text=text, who=cell("who").strip())
 
 
 @dataclass(frozen=True, slots=True)

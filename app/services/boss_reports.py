@@ -160,6 +160,8 @@ def _flow_line(t: dict[str, str], r: FlowRow, cols_found: bool) -> str:
             line += t["rep_flow_price"].format(price=fmt_money(r.price))
         if r.amount is not None:
             line += t["rep_flow_amount"].format(amount=fmt_money(r.amount))
+        if getattr(r, "who", ""):                    # 👷 Расход: kim oldi (Мастер / Получатель)
+            line += t["rep_flow_who"].format(who=escape(r.who))
         return line
     return f"• {escape(r.text)}"
 

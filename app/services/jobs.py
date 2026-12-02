@@ -638,7 +638,7 @@ class OpsScheduler:
         def monthly_pdf(t: dict[str, str], lang: str):
             title = t["dg_pdf_title"].format(month=month_name(lang, data.end.month), year=data.end.year)
             try:
-                pdf = build_text_pdf(title, pdf_lines(t, lang, data), self._tz)
+                pdf = build_text_pdf(title, pdf_lines(t, lang, data), self._tz, t.get("pdf_page", "Sahifa {n} / {total}"))
             except Exception:
                 logger.exception("Oylik PDF ni yasab bo'lmadi")
                 return None

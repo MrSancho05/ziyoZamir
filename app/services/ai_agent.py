@@ -33,6 +33,7 @@ from app.services import kromka
 from app.services.categories import label as cat_label
 from app.services.categories import suggest as suggest_category
 from app.services.drafts import DRAFT_TTL, DRAFTS, Draft, DraftStore  # noqa: F401  (Draft — tashqi importlar uchun)
+from app.services.resolve import is_system_adjustment
 from app.services.i18n_names import (contains_any, exact_any, fuzzy_any, localize_product_name,
                                      localize_unit, pn, pu)
 from app.services.search import exact_match, normalize, search_products
@@ -179,6 +180,8 @@ def _neg(lang: str, name: str, stock: Any, unit: str, qty: Any) -> str:
 
 
 _OTHER_KEYWORDS = (
+    ("Озиқ-овқат", ("oziq", "ovqat", "tushlik", "nonushta", "bozorlik", "oshxona", "озиқ", "овқат", "тушлик",
+                    "продукт", "питани", "обед", "еда ", "завтрак")),
     ("Топливо / Бензин", ("benzin", "yoqilg", "yoqilgi", "propan", "metan", "dizel", "solyarka", "бензин", "топлив",
                           "газ для", "заправ")),
     ("Транспорт / Грузы", ("transport", "yuk", "taksi", "dostavka", "yetkaz", "kira", "fura", "damas", "транспорт",
@@ -427,9 +430,12 @@ class AIAgent:
                  _writer(Permission.MANAGE_WAREHOUSE), self._w_rename, True),
             Tool("draft_delete_product", "🗑 Mahsulotni katalogdan (Остатки и Расходы va Справочник) o'chirish.",
                  {"product": product}, ["product"], _writer(Permission.MANAGE_WAREHOUSE), self._w_del_product, True),
-            Tool("draft_stock_adjustment", "⚖️ Qoldiqni to'g'rilash qoralamasi: +N qo'shadi, -N ayiradi.",
-                 {"product": product, "delta": {"type": N, "description": "+N yoki -N"}},
-                 ["product", "delta"], _writer(Permission.MANAGE_WAREHOUSE), self._w_adjust, True),
+            Tool("draft_stock_adjustment", "⚖️ Qoldiqni to'g'rilash / o'rnatish qoralamasi. «qoldig'ini 50 qil», "
+                 "«omborda 50 ta qoldi», «остаток сделай 50» -> target_stock=50 (aniq yangi qoldiq; farq bot o'zi "
+                 "hisoblaydi). «10 ta qo'sh» / «5 ta ayir» -> delta=+10 / -5. Ikkalasidan BITTASINI bering.",
+                 {"product": product, "delta": {"type": N, "description": "+N yoki -N (nisbiy o'zgarish)"},
+                  "target_stock": {"type": N, "description": "Yangi aniq qoldiq (masalan 50)"}},
+                 ["product"], _writer(Permission.MANAGE_WAREHOUSE), self._w_adjust, True),
             Tool("draft_set_price", "💰 Narxi kiritilmagan kirimga narx belgilash qoralamasi.",
                  {"product": product, "price_per_unit": {"type": N, "description": "1 birlik narxi, so'm"},
                   "date": {"type": S, "description": "Kirim sanasi YYYY-MM-DD (bir nechta bo'lsa)"}},
@@ -441,10 +447,11 @@ class AIAgent:
                  ["amount"], _writer(Permission.MARK_EXPENSES), self._w_shop, True),
             Tool("draft_other_expense", "🧾 Boshqa xarajat (Прочие расходы) qoralamasi. Kategoriyani O'ZINGIZ "
                  "aniqlang: Топливо / Бензин (benzin, yoqilg'i), Офис / Помещение (svet, gaz, suv, ijara, internet), "
-                 "Транспорт / Грузы (yuk, taksi, dostavka), Ремонт (ta'mir), Прочее (boshqa — tushlik va h.k.). "
-                 "Qisqa yozuv: 450 = 450 000.",
+                 "Транспорт / Грузы (yuk, taksi, dostavka), Ремонт (ta'mir), Озиқ-овқат (oziq-ovqat, tushlik, "
+                 "bozorlik, продукты, обед — NAQD to'langan ovqat xarajati), Прочее (boshqa). QARZGA olingan "
+                 "oziq-ovqat — draft_store_purchase (store=«Озиқ-овқат»). Qisqa yozuv: 450 = 450 000.",
                  {"amount": {"type": S, "description": "Summa, foydalanuvchi yozganidek"},
-                  "category": {"type": S, "description": "Kategoriya (yuqoridagi 5 tadan biri)"},
+                  "category": {"type": S, "description": "Kategoriya (yuqoridagi 6 tadan biri)"},
                   "description": {"type": S, "description": "TO'LIQ izoh (foydalanuvchi tilida), masalan «Damas uchun "
                                                             "benzin quyildi», «Ustalar tushligi (6 kishi)», «Sex "
                                                             "elektr energiyasi uchun to'lov»"}, "date": day},
@@ -525,12 +532,13 @@ class AIAgent:
                   "amount": {"type": S, "description": "Summa (topish uchun, ixtiyoriy)"}},
                  [], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_delete, True),
             Tool("draft_store_purchase", "💳 Do'kondan QARZGA (nasiya) xarid qoralamasi: do'kon qarzi oshadi va Bossga "
-                 "xabar boradi. Masalan «Akfa do'konidan 3 mln 200 mingga qarzga furnitura olindi».",
+                 "xabar boradi. Masalan «Akfa do'konidan 3 mln 200 mingga qarzga furnitura olindi». 🥗 Qarzga OZIQ-OVQAT "+
+                 "(«Bozorchadan qarzga 400 minglik oziq-ovqat») — store=«Озиқ-овқат», description ga sotuvchi nomi.",
                  {"store": {"type": S, "description": "Do'kon nomi"},
                   "amount": {"type": S, "description": "Summa so'mda (3 200 000)"},
                   "description": {"type": S, "description": "Nima olingani (qisqa)"}, "date": day},
                  ["store", "amount"], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_purchase, True),
-            Tool("draft_store_payment", "💳 Do'kon qarziga to'lov qoralamasi. amount bo'lmasa yoki «yopildi» — butun "
+            Tool("draft_store_payment", "💳 Do'kon (yoki 🥗 «Озиқ-овқат» hisobi) qarziga to'lov qoralamasi. amount bo'lmasa yoki «yopildi» — butun "
                  "qarz yopiladi (0 so'm).",
                  {"store": {"type": S, "description": "Do'kon nomi"},
                   "amount": {"type": S, "description": "To'langan summa yoki full"}, "date": day},
@@ -687,6 +695,16 @@ class AIAgent:
                         out[label]["sum"] = _r(out[label]["sum"] + sum(r.amount or 0 for r in d.new_rows))
             except Exception:
                 logger.warning("AI: bugungi kirim/chiqimni o'qib bo'lmadi", exc_info=True)
+        try:                                                 # 👷 chiqim qatorlari: kim, nima, qancha, summa
+            rows = [e for e in await self._wh.all_entries("out") if e.day and start <= e.day <= end
+                    and not is_system_adjustment(e.party)]
+            rows.sort(key=lambda e: (e.day, e.row), reverse=True)
+            out["rasxod"]["latest_rows"] = [
+                {"date": e.day.isoformat(), "display_name": localize_product_name(e.name, ctx.lang),
+                 "qty": _r(e.qty), "recipient": e.party or "—", "total_sum": _r(e.total) if e.total else 0}
+                for e in rows[:20]]
+        except Exception:
+            logger.warning("AI: chiqim qatorlarini o'qib bo'lmadi", exc_info=True)
         return out
 
     async def _t_shop(self, ctx: Ctx, **args) -> Any:
@@ -738,9 +756,10 @@ class AIAgent:
         out = {"row": e.row, "date": e.day.isoformat() if e.day else "", "name": e.name,
                "display_name": localize_product_name(e.name, lang), "qty": _r(e.qty), "party": e.party}
         if e.kind == "in":
-            out.update(unit=e.unit, price=_r(e.price) if e.price else 0)
+            out.update(unit=e.unit, price=_r(e.price) if e.price else 0, supplier=e.party)
         else:
-            out.update(purpose=e.purpose)
+            # 👷 Расход: kim olgani (Мастер / Получатель) har doim ko'rsatiladi
+            out.update(recipient=e.party or "—", purpose=e.purpose, total_sum=_r(e.total) if e.total else 0)
         return out
 
     async def _entries(self, kind: str, product: str = "", day: Optional[date] = None, limit: int = 10):
@@ -1107,19 +1126,32 @@ class AIAgent:
         card = t["ai_d_del_product"].format(name=pn(ctx.lang, p.name), stock=_n(p.stock), unit=pu(ctx.lang, p.unit))
         return self._draft(ctx, "del_product", {"name": p.name}, card)
 
-    async def _w_adjust(self, ctx: Ctx, product: str = "", delta: Any = None) -> Any:
+    async def _w_adjust(self, ctx: Ctx, product: str = "", delta: Any = None, target_stock: Any = None) -> Any:
         t = get_texts(ctx.lang)
         p, err = await self._need_product(product)
         if err:
             return err
-        d = _num(delta)
+        target = _num(target_stock) if target_stock not in (None, "") else None
+        if target is not None:
+            if target < 0:
+                return {"error": "target_stock must be >= 0"}
+            fresh = await self._wh.product(p.name, force=True)      # 🔄 keshsiz: aynan hozirgi qoldiq
+            p = fresh or p
+            d = round(target - p.stock, 4)
+            if abs(d) < 1e-9:
+                return {"error": "stock already equals target", "stock": _r(p.stock), "unit": p.unit}
+        else:
+            d = _num(delta)
         if not d:
             return {"error": "delta must be non-zero (+N or -N)"}
         if p.stock + d < -1e-9:
             return {"error": "insufficient_stock", "stock": _r(p.stock), "unit": p.unit, "message": _neg(ctx.lang, p.name, p.stock, p.unit, abs(d))}
         card = t["ai_d_adjust"].format(name=pn(ctx.lang, p.name), stock=_n(p.stock), after=_n(p.stock + d),
                                        unit=pu(ctx.lang, p.unit), delta=("+" if d > 0 else "−") + _n(abs(d)))
-        return self._draft(ctx, "adjust", {"name": p.name, "unit": p.unit, "delta": d}, card)
+        payload = {"name": p.name, "unit": p.unit, "delta": d}
+        if target is not None:
+            payload["target"] = target                  # tasdiqlashda farq yangi qoldiqdan qayta hisoblanadi
+        return self._draft(ctx, "adjust", payload, card)
 
     async def _w_price(self, ctx: Ctx, product: str = "", price_per_unit: Any = None, date: str = "") -> Any:
         t = get_texts(ctx.lang)
@@ -1316,13 +1348,17 @@ class AIAgent:
                 lambda r: f"<b>{html.escape(str(r[1]))}</b> · {html.escape(str(r[2]))} — 📤 {_n(r[3])} "
                           f"({r[4]})", "top_mahsulotlar")
         if tool == "find_entries":
+            outs = result.get("kind") == "outflow" or any("recipient" in e for e in result.get("entries", []))
+            party_col = t["ai_col_recipient"] if outs else t["ai_col_supplier"]
             return ai_lists.from_rows(
-                title, ["row", t["ai_col_date"], t["col_name"], t["ai_col_qty"], t["ai_col_supplier"]],
+                title, ["row", t["ai_col_date"], t["col_name"], t["ai_col_qty"], party_col, t["ai_col_sum"]],
                 [[e.get("row"), e.get("date"), e.get("display_name") or e.get("name") or e.get("description"),
-                  e.get("qty", e.get("amount")), e.get("party", e.get("category", ""))]
+                  e.get("qty", e.get("amount")), e.get("recipient") or e.get("party", e.get("category", "")),
+                  e.get("total_sum") or (e.get("qty", 0) * (e.get("price") or 0) if "price" in e else "")]
                  for e in result.get("entries", [])],
-                lambda r: f"#{r[0]} · {html.escape(str(r[1]))} · <b>{html.escape(str(r[2]))}</b> — {_n(r[3])} · "
-                          f"{html.escape(str(r[4]))}", "yozuvlar")
+                lambda r: f"#{r[0]} · {html.escape(str(r[1]))} · <b>{html.escape(str(r[2]))}</b> — {_n(r[3])}"
+                          + (f" · 👷 {html.escape(str(r[4]))}" if outs else f" · {html.escape(str(r[4]))}")
+                          + (f" · 💰 {_n(r[5])}" if r[5] else ""), "yozuvlar")
         return None
 
     _LIST_KEYS = ("items", "matches", "stores", "rows", "workers", "entries")
@@ -1406,7 +1442,7 @@ class AIAgent:
         else:
             return {"error": "report must be one of: " + ", ".join(list(src) + ["last_list"])}
         stamp = self.today().strftime("%Y-%m-%d")
-        data = ai_lists.to_csv(lst) if fmt == "csv" else ai_lists.to_pdf(lst, self._tz)
+        data = ai_lists.to_csv(lst) if fmt == "csv" else ai_lists.to_pdf(lst, self._tz, get_texts(ctx.lang))
         ctx.files.append((data, f"{lst.filename}_{stamp}.{fmt}"))
         return {"status": "file_attached", "format": fmt, "rows": len(lst.rows),
                 "note": t["ai_file_note"]}
@@ -1737,9 +1773,16 @@ class AIAgent:
         if not store:
             return {"error": "store name required"}
         day = _parse_day(date, self.today())
-        canon = await self._debts.canonical_store(store)
-        cur = await self._debts.balance(canon)
         desc = _clean(description, 200) or t["ai_debt_default_desc"]
+        from app.services.resolve import FOOD_STORE, is_food
+        if is_food(store) or is_food(description):
+            # 🥗 qarzga oziq-ovqat — alohida «Озиқ-овқат» hisobi; sotuvchi nomi izohda saqlanadi
+            if not is_food(store) and store.casefold() not in desc.casefold():
+                desc = f"{store}: {desc}"[:200]
+            canon = FOOD_STORE
+        else:
+            canon = await self._debts.canonical_store(store)
+        cur = await self._debts.balance(canon)
         card = t["ai_d_debt_purchase"].format(store=html.escape(canon), desc=html.escape(desc), amount=_n(value),
                                               date=day.strftime("%d.%m.%Y"), old=_n(cur.debt),
                                               new=_n(cur.debt + value))
@@ -1846,7 +1889,8 @@ class AIAgent:
         caps = _plain(t.get(f"caps_{role.value}" if role else "caps_admin", "") or t.get("caps_admin", ""))
         common = ("Boss synonyms: boss, rahbar, direktor, xo'jayin, boshliq, шеф, руководитель. If the user says not to "
                   "notify the boss («rahbarga yuborma», «bossga tashlama», «не отправляй руководителю»), pass "
-                  "notify_boss=false to the draft tool. Masters, stores and units are matched to Справочник "
+                  "notify_boss=false to the draft tool. When listing OUTFLOWS (Расход) ALWAYS show who took each item "
+                  "(recipient / Мастер / Получатель) with date, product, quantity and sum. Masters, stores and units are matched to Справочник "
                   "automatically — never invent new ones; if a tool says the master is new, ask before "
                   "new_recipient=yes. For past dates («25-noyabr sanasiga») pass date=YYYY-MM-DD. "
                   "For advice use get_business_advice and explain with its numbers. "

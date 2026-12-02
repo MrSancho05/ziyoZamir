@@ -200,6 +200,24 @@ class SupplierDebtService:
     async def ensure_sheets(self) -> None:
         await self.ensure()
         await self._sheets.run(self._ensure_sheets_sync)
+        await self.ensure_food_store()
+
+    async def rename_description(self, old: str, new: str) -> int:
+        """✏️ Mahsulot nomi o'zgarganda: izohi aynan shu nom bo'lgan qarz yozuvlari (varaq bilan bir xil qoida)."""
+        await self.ensure()
+        rows = await self._db.fetchall("SELECT id, description FROM supplier_debts")
+        ids = [r["id"] for r in rows if _key(r["description"] or "") == _key(old)]
+        for i in ids:
+            await self._db.execute("UPDATE supplier_debts SET description = ? WHERE id = ?", (new, i))
+        if ids:
+            cache_bus.invalidate_all()
+        return len(ids)
+
+    async def ensure_food_store(self) -> None:
+        """🥗 «Озиқ-овқат» — doimiy qarz hisobi (Баланс магазинов da alohida karta, qarz 0 bo'lsa ham)."""
+        from app.services.resolve import FOOD_STORE
+        if not any(_key(s) == _key(FOOD_STORE) for s in await self.stores()):
+            await self.register_store(FOOD_STORE)
 
     def _append_sync(self, day: date, store: str, description: str, purchase: float, paid: float, who: str) -> int:
         ledger = self._ws(self.ledger_tab, LEDGER_HEADERS)
@@ -419,6 +437,9 @@ class SupplierDebtService:
     async def canonical_store(self, name: str) -> str:
         """Mavjud do'kon nomi (katta-kichik harf, kirill/lotin farqisiz) yoki yangi nom."""
         name = " ".join(str(name or "").split())[:60]
+        from app.services.resolve import FOOD_STORE, is_food
+        if is_food(name):                                   # 🥗 «oziq-ovqat qarzi» -> «Озиқ-овқат» hisobi
+            return FOOD_STORE
         exact, _similar = await self.find_store(name, include_suppliers=True)   # «Akfa do'konidan» -> «Akfa Plust»
         return exact or name
 
@@ -436,9 +457,11 @@ class SupplierDebtService:
         """(mos do'kon yoki None, o'xshash nomlar): kirill/lotin, qo'shimchalar («Akfa do'konidan»), prefiks va
         Levenshtein >= 0.72 (app/services/resolve.py). include_suppliers — Справочник «Поставщики» va Приход
         tarixidagi do'konlar ham (qarz yozuvi hali bo'lmasa ham o'sha nom olinadi)."""
-        from app.services.resolve import resolve
+        from app.services.resolve import FOOD_STORE, is_food, resolve
         if not _key(name):
             return None, []
+        if is_food(name):                                   # 🥗 «Oziq-ovqat» / «Озиқ-овқат» / «продукты»
+            return FOOD_STORE, []
         names = await self.stores()
         exact, similar = resolve(name, names)
         if exact or not include_suppliers:

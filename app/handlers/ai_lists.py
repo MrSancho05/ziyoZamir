@@ -53,7 +53,7 @@ async def on_page(callback: CallbackQuery, callback_data: AiPg, t: Dict[str, str
     if callback_data.a in ("pdf", "csv"):
         await callback.answer("⏳")
         tz = getattr(settings, "timezone", None)
-        data = ai_lists.to_csv(lst) if callback_data.a == "csv" else ai_lists.to_pdf(lst, tz)
+        data = ai_lists.to_csv(lst) if callback_data.a == "csv" else ai_lists.to_pdf(lst, tz, t)
         stamp = datetime.now(tz).strftime("%Y-%m-%d") if tz else datetime.now().strftime("%Y-%m-%d")
         name = f"{lst.filename}_{stamp}.{callback_data.a}"
         await callback.message.answer_document(BufferedInputFile(data, filename=name),
