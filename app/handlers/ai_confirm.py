@@ -24,7 +24,7 @@ from app.models import User
 from app.services import cache_bus
 from app.services.drafts import DRAFTS, Draft
 from app.services.warehouse import (ADJ_IN_NOTE, ADJ_OUT_NOTE, RECIPIENT, DuplicateError, InflowItem,
-                                    LastProductError, NotFoundError, OutflowItem)
+                                    LanguageLockError, LastProductError, NotFoundError, OutflowItem)
 from app.storage.users import UserRepository
 
 from app.services.notify import boss_muted, mute_boss
@@ -424,13 +424,17 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
     if kind == "rename" and p.get("lang") in ("uz", "cyrl"):
         try:
             await warehouse.set_localized_name(p["old"], p["lang"], p["new"])   # faqat Справочник ustuni
+        except LanguageLockError:
+            raise DraftFailed(t["ai_rename_lang_lock"])
         except NotFoundError:
             raise DraftFailed(t["wh_not_in_catalog"])
         return t["ai_done_rename_lang"].format(name=escape(p["new"]))
 
     if kind == "rename":
         try:
-            await warehouse.rename_product(p["old"], p["new"])
+            await warehouse.rename_product(p["old"], p["new"], lang=p.get("lang", "ru"))   # karta tili
+        except LanguageLockError:
+            raise DraftFailed(t["ai_rename_lang_lock"])
         except DuplicateError:
             raise DraftFailed(t["ai_fail_exists"].format(name=escape(p["new"])))
         except NotFoundError:

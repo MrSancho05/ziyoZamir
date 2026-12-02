@@ -101,6 +101,26 @@ def auto_names(name: str) -> Tuple[str, str]:
     return uz, latin_to_cyrillic(uz)
 
 
+_ANY_CYR = re.compile(r"[А-Яа-яЁёЎўҚқҒғҲҳ]")
+_UZ_CYR = re.compile(r"[ЎўҚқҒғҲҳ]")
+_LAT = re.compile(r"[A-Za-z]")
+_UZ_LAT = re.compile(r"[A-Za-z][ʻ'‘’`][a-z]|[OoGg][ʻ'‘’`]")
+
+
+def script_conflict(text: str, lang: str) -> bool:
+    """🌐 Til qulfi: nom boshqa tilning yozuvida yozilganmi?
+    uz — kirill harfi bo'lsa; cyrl — umuman kirill harfi bo'lmasa (faqat lotin); ru — o'zbek kirill (ў қ ғ ҳ) yoki
+    o'zbek lotin (o' g') belgilari bo'lsa. Brend / model nomlari (Akfix, 16mm) bloklanmaydi."""
+    s = str(text or "")
+    if lang == "uz":
+        return bool(_ANY_CYR.search(s))
+    if lang == "cyrl":
+        return bool(_LAT.search(s)) and not _ANY_CYR.search(s)
+    if lang == "ru":
+        return bool(_UZ_CYR.search(s) or _UZ_LAT.search(s))
+    return False
+
+
 def localize_product_name(name: str, lang: str) -> str:
     if lang == "ru" or not name:
         return name

@@ -2318,7 +2318,7 @@ _V21_TEXTS = {
         "ai_col_recipient": "Usta / oluvchi",
         "rep_flow_who": " · 👷 {who}",
         "dash_food_debt": "💳 Qarzga",
-        "dash_food_other": "🧾 Naqd",
+        "dash_food_other": "🧾 Qarz (Прочие)",
         "dash_food_daily": "🏪 Kundalik",
         "yr_kpi_shop": "Oziq-ovqat xarajati (so'm)",
         "pdf_kpi_items": "Jami mahsulot",
@@ -2341,7 +2341,7 @@ _V21_TEXTS = {
         "ai_col_recipient": "Мастер / получатель",
         "rep_flow_who": " · 👷 {who}",
         "dash_food_debt": "💳 В долг",
-        "dash_food_other": "🧾 Наличные",
+        "dash_food_other": "🧾 Долг (Прочие)",
         "dash_food_daily": "🏪 Ежедневно",
         "yr_kpi_shop": "Расходы на питание (сум)",
         "pdf_kpi_items": "Всего товаров",
@@ -2354,6 +2354,84 @@ _V21_TEXTS = {
     },
 }
 for _lang, _texts in _V21_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
+# ---------------- v22: 🥗 oylik oziq-ovqat PDF, 🌐 til qulfi ----------------
+_V22_TEXTS = {
+    "uz": {
+        "ox_btn_food_pdf": "📄 🥗 Oylik oziq-ovqat PDF → Boss",
+        "fr_admin_only": "⛔ Faqat Admin uchun.",
+        "fr_building": "⏳ PDF tayyorlanmoqda…",
+        "fr_sent": "✅ Oylik oziq-ovqat hisoboti Bossga yuborildi ({n}).",
+        "fr_sent_none": "⚠️ Bossga yetkazib bo'lmadi (Boss yo'q yoki botni bloklagan) — PDF faqat sizga.",
+        "fr_title": "Oylik oziq-ovqat xarajati — {month} {year}",
+        "fr_sub": "Ziyo Zamir MCHJ · «Oziq-ovqat» qarz hisobi (🔴 Faol qarz) · {month} {year}",
+        "fr_caption": ("🥗 <b>Oylik oziq-ovqat xarajati — {month} {year}</b>\n\n"
+                       "🧾 Yozuvlar: <b>{n}</b> ta\n🛒 Oy davomida olingan: <b>{purchased}</b> so'm\n"
+                       "💵 To'langan: <b>{paid}</b> so'm\n🔴 To'lanmagan jami qarz: <b>{debt}</b> so'm\n\n"
+                       "📄 Batafsil ro'yxat — PDF ilovada."),
+        "fr_cur": "so'm",
+        "fr_total": "JAMI",
+        "fr_kpi_purchased": "Oy davomida olingan",
+        "fr_kpi_paid": "To'langan",
+        "fr_kpi_debt": "To'lanmagan qarz",
+        "fr_kpi_count": "Yozuvlar",
+        "fr_table": "Kunlik oziq-ovqat yozuvlari",
+        "fr_col_n": "№",
+        "fr_col_date": "Sana",
+        "fr_col_desc": "Tavsif",
+        "fr_col_who": "Kim",
+        "fr_col_purchase": "Summa",
+        "fr_col_paid": "To'lov",
+        "fr_col_status": "Holat",
+        "fr_st_active": "FAOL QARZ",
+        "fr_st_closed": "YOPILGAN",
+        "fr_st_payment": "TO'LOV",
+        "fr_st_other": "BOSHQA",
+        "fr_empty": "Bu oyda oziq-ovqat yozuvlari yo'q",
+        "fr_note": "Jami to'lanmagan oziq-ovqat qarzi: {debt} {cur}.",
+        "fr_last_closed": "Oxirgi to'liq yopilish: {date}.",
+        "ai_rename_lang_lock": ("⚠️ Boshqa tildagi mahsulot nomini o'zgartirish mumkin emas. Avval bot tilini "
+                                "o'sha tilga o'tkazib, keyin o'zgartirishingiz mumkin."),
+    },
+    "ru": {
+        "ox_btn_food_pdf": "📄 🥗 Питание за месяц (PDF) → Босс",
+        "fr_admin_only": "⛔ Только для Админа.",
+        "fr_building": "⏳ Готовлю PDF…",
+        "fr_sent": "✅ Месячный отчёт по питанию отправлен Боссу ({n}).",
+        "fr_sent_none": "⚠️ Не удалось доставить Боссу (нет Босса или бот заблокирован) — PDF только вам.",
+        "fr_title": "Расходы на питание за месяц — {month} {year}",
+        "fr_sub": "Ziyo Zamir MCHJ · долг «Озиқ-овқат» (🔴 Активный долг) · {month} {year}",
+        "fr_caption": ("🥗 <b>Расходы на питание — {month} {year}</b>\n\n"
+                       "🧾 Записей: <b>{n}</b>\n🛒 Взято за месяц: <b>{purchased}</b> сум\n"
+                       "💵 Оплачено: <b>{paid}</b> сум\n🔴 Неоплаченный долг всего: <b>{debt}</b> сум\n\n"
+                       "📄 Подробный список — в PDF."),
+        "fr_cur": "сум",
+        "fr_total": "ИТОГО",
+        "fr_kpi_purchased": "Взято за месяц",
+        "fr_kpi_paid": "Оплачено",
+        "fr_kpi_debt": "Неоплаченный долг",
+        "fr_kpi_count": "Записей",
+        "fr_table": "Ежедневные записи по питанию",
+        "fr_col_n": "№",
+        "fr_col_date": "Дата",
+        "fr_col_desc": "Описание",
+        "fr_col_who": "Кто",
+        "fr_col_purchase": "Сумма",
+        "fr_col_paid": "Оплата",
+        "fr_col_status": "Статус",
+        "fr_st_active": "АКТИВНЫЙ ДОЛГ",
+        "fr_st_closed": "ЗАКРЫТ",
+        "fr_st_payment": "ОПЛАТА",
+        "fr_st_other": "ПРОЧИЕ",
+        "fr_empty": "В этом месяце записей по питанию нет",
+        "fr_note": "Итого неоплаченный долг за питание: {debt} {cur}.",
+        "fr_last_closed": "Последнее полное закрытие: {date}.",
+        "ai_rename_lang_lock": ("⚠️ Нельзя изменить название товара на другом языке. Сначала переключите язык бота "
+                                "на нужный язык, затем повторите изменение."),
+    },
+}
+for _lang, _texts in _V22_TEXTS.items():
     TEXTS[_lang].update(_texts)
 LEGACY_TEXTS.setdefault("btn_my", set()).update({"🙋 Mening davomatim", "🙋 Моя посещаемость", "🙋 Менинг давоматим"})
 
@@ -2384,6 +2462,8 @@ TEXTS["cyrl"].update({
     "yr_title": "Ziyo Zamir MCHJ — {year} йил якуни",
     "sa_new_file": "янги_маҳсулотлар.pdf",
     "ai_offtopic": "⚠️ Мен фақат Ziyo Zamir MCHJ омбори, харажатлари ва давомати бўйича ишга оид саволларга жавоб бераман.",
+    "ai_rename_lang_lock": ("⚠️ Бошқа тилдаги маҳсулот номини ўзгартириш мумкин эмас. Аввал бот тилини ўша тилга "
+                            "ўтказиб, кейин ўзгартиришингиз мумкин."),
 })
 TEXTS["uz"]["lang_changed"] = "Til o'zbekcha (lotin) ga o'zgartirildi 🇺🇿"
 LANG_NAMES.update({"uz": "O'zbekcha (Lotin) 🇺🇿", "cyrl": "Ўзбекча (Кирилл) 🇺🇿", "ru": "Русский 🇷🇺"})

@@ -33,6 +33,7 @@ from app.models import User
 from app.services import kromka
 from app.services.flows import FlowsService
 from app.services.i18n_names import names as loc_names
+from app.services.i18n_names import script_conflict
 from app.services.i18n_names import (contains_any, exact_any, fuzzy_any, localize_product_name, localize_unit,
                                      pn, pu)
 from app.services.categories import examples as cat_examples
@@ -49,6 +50,7 @@ from app.services.warehouse import (
     UNITS,
     DuplicateError,
     InflowItem,
+    LanguageLockError,
     LastProductError,
     NotFoundError,
     OutflowItem,
@@ -1176,6 +1178,9 @@ async def rename_text(message: Message, t: Dict[str, str], state: FSMContext,
     new = clean_text(message.text, 100)
     if not new:
         return
+    if script_conflict(new, t.get("lang_code", "uz")):       # 🌐 til qulfi: boshqa tildagi / yozuvdagi nom
+        await message.answer(t["ai_rename_lang_lock"], reply_markup=kb.cancel_kb(t))
+        return
     old = ((await state.get_data()).get("rn") or {}).get("old")
     if not old:
         await message.answer(t["wh_expired"])
@@ -1211,7 +1216,7 @@ async def confirm_action(callback: CallbackQuery, t: Dict[str, str], state: FSMC
                 await _show_edit_card(callback.message, t, state, warehouse, act["old"], edit=True)
                 return
         elif act.get("kind") == "ren":
-            changed = await warehouse.rename_product(act["old"], act["new"])
+            changed = await warehouse.rename_product(act["old"], act["new"], lang=t.get("lang_code", "ru"))
             if warehouse.product_log is not None:
                 await warehouse.product_log.rename(act["old"], act["new"])
             text = t["wh_rn_done"].format(new=escape(act["new"]), count=sum(changed.values()))
@@ -1253,6 +1258,8 @@ async def confirm_action(callback: CallbackQuery, t: Dict[str, str], state: FSMC
         text = t["wh_not_in_catalog"]
     except LastProductError:
         text = t["wh_del_last"]
+    except LanguageLockError:
+        text = t["ai_rename_lang_lock"]
     except Exception:
         logger.exception("Katalog amalini bajarib bo'lmadi")
         await callback.message.answer(t["error"])

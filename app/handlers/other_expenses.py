@@ -14,10 +14,10 @@ from aiogram.filters import StateFilter
 from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app.core.permissions import Permission
+from app.core.permissions import Permission, Role
 from app.filters.permission import HasPermission
 from app.locales.texts import all_texts, menu_texts
 from app.models import User
@@ -81,7 +81,7 @@ async def leave_on_menu(message: Message, state: FSMContext) -> None:
 
 
 async def _menu(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
-                edit: bool) -> None:
+                edit: bool, admin: bool = False) -> None:
     await state.clear()
     lines = [t["ox_title"]]
     if warehouse.other is not None:
@@ -94,12 +94,16 @@ async def _menu(target: Message, t: Dict[str, str], state: FSMContext, warehouse
         except Exception:
             logger.exception("«Прочие расходы» ni o'qib bo'lmadi")
     lines += ["", t["ox_hint"]]
-    await _show(target, "\n".join(lines), _kb([_b(t["ox_btn_add"], "add")], [_nav(t, back=False)]), edit)
+    buttons = [_b(t["ox_btn_add"], "add")]
+    if admin:                                       # 📄 🥗 oylik oziq-ovqat PDF — qo'lda Bossga yuborish
+        buttons.append(_b(t["ox_btn_food_pdf"], "fpdf"))
+    await _show(target, "\n".join(lines), _kb(buttons, [_nav(t, back=False)], cols=1), edit)
 
 
 @router.message(F.text.in_(all_texts("btn_other_exp")))
-async def open_menu(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService) -> None:
-    await _menu(message, t, state, warehouse, edit=False)
+async def open_menu(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                    user: User) -> None:
+    await _menu(message, t, state, warehouse, edit=False, admin=user.role == Role.ADMIN)
 
 
 async def _ask_cat(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
@@ -186,7 +190,7 @@ async def type_amount(message: Message, t: Dict[str, str], user: User, state: FS
 
 @router.callback_query(StateFilter(ExSt), ExCb.filter(F.a == "back"))
 async def step_back(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
-                    warehouse: WarehouseService) -> None:
+                    warehouse: WarehouseService, user: User) -> None:
     await callback.answer()
     st = await state.get_state()
     if st == ExSt.amount.state:
@@ -194,7 +198,7 @@ async def step_back(callback: CallbackQuery, t: Dict[str, str], state: FSMContex
     elif st == ExSt.desc.state:
         await _ask_cat(callback.message, t, state, edit=True)
     else:
-        await _menu(callback.message, t, state, warehouse, edit=True)
+        await _menu(callback.message, t, state, warehouse, edit=True, admin=user.role == Role.ADMIN)
 
 
 @router.callback_query(ExCb.filter(F.a == "cancel"))
@@ -202,6 +206,31 @@ async def cancel(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) 
     await state.clear()
     await callback.answer()
     await _show(callback.message, t["wh_cancelled"], None, True)
+
+
+@router.callback_query(ExCb.filter(F.a == "fpdf"))
+async def food_pdf(callback: CallbackQuery, t: Dict[str, str], user: User, warehouse: WarehouseService,
+                   repo=None, debts=None) -> None:
+    """📄 🥗 Joriy oy oziq-ovqat xarajati PDF: Bossga (Admin nusxasi bilan) va tugmani bosgan Adminga."""
+    if user.role != Role.ADMIN:
+        await callback.answer(t["fr_admin_only"], show_alert=True)
+        return
+    if debts is None or repo is None:
+        await callback.answer(t["wh_save_error"], show_alert=True)
+        return
+    await callback.answer(t["fr_building"])
+    from app.services.food_report import build_pdf, collect_month, filename, send_month_report
+    today = warehouse.today()
+    tz = getattr(warehouse, "_tz", None)
+    try:
+        n = await send_month_report(callback.bot, repo, debts, warehouse.other, today.year, today.month, tz)
+        fm = await collect_month(debts, warehouse.other, today.year, today.month)
+        await callback.message.answer_document(
+            BufferedInputFile(build_pdf(t, _lang(t), fm, tz), filename=filename(today.year, today.month)),
+            caption=t["fr_sent"].format(n=n) if n else t["fr_sent_none"])
+    except Exception:
+        logger.exception("Oylik oziq-ovqat PDF ni yuborib bo'lmadi")
+        await callback.message.answer(t["wh_save_error"])
 
 
 @router.callback_query(ExCb.filter())

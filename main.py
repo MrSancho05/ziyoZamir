@@ -121,6 +121,9 @@ async def main() -> None:
         logging.exception("Qarz varaqlarini tayyorlab bo'lmadi (keyingi yozishda qayta urinadi)")
     warehouse.debts = debts
     debts.warehouse = warehouse                        # 🏪 Справочник «Поставщики» va Приход bilan sinxron
+    if warehouse.other is not None:                    # 🥗 oziq-ovqat xarajati -> «Озиқ-овқат» qarzi
+        from app.services.food_report import FoodMirror
+        warehouse.other.food_mirror = FoodMirror(debts)
     try:
         from app.services.warehouse import sync_responsible
         await sync_responsible(warehouse, repo)        # 👥 Справочник «Ответственные» = faol Admin + Sklad

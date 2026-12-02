@@ -35,6 +35,7 @@ from app.locales.texts import get_texts, month_name, weekday_short
 from app.services.categories import label as cat_label
 from app.services.inspect_reports import period_label
 from app.services.other_expenses import category_label as other_label
+from app.services.food_report import is_mirror, plain_description
 from app.services.resolve import FOOD_CATEGORY, FOOD_STORE, is_system_adjustment
 from app.utils.periods import SEASONS, TIMEFRAMES, TF_SEASONAL, TF_YEARLY, WINTER, Range, shifted_range
 
@@ -115,6 +116,7 @@ class RawData:
     today_out: Optional[float] = None                           # 📤 bugungi chiqim (so'm)
     years: List[int] = field(default_factory=list)
     food_credit: float = 0.0                                    # 🥗 davrda qarzga olingan oziq-ovqat
+    food_paid: float = 0.0                                      # 🥗 davrda «Озиқ-овқат» ga to'langan
     food_debt: Optional[float] = None                           # 🥗 «Озиқ-овқат» joriy qarzi
     food_entries: List[Dict[str, Any]] = field(default_factory=list)
     out_detail: List[Dict[str, Any]] = field(default_factory=list)   # 📤 sana, tovar, miqdor, usta, summa
@@ -218,6 +220,9 @@ class DashboardService:
                     s, e = rng.start.isoformat(), rng.end.isoformat()
                     for en in await self.debts.entries(FOOD_STORE, limit=100000):
                         if s <= en.day <= e:
+                            d.food_paid += en.paid
+                            if en.purchase > 0 and is_mirror(en.description):
+                                continue                # «Прочие расходы» qatori allaqachon sanalgan
                             d.food_credit += en.purchase
                             d.food_entries.append({"date": en.day, "kind": "debt", "desc": en.description,
                                                    "amount": round(en.purchase or -en.paid), "who": en.who})
@@ -409,7 +414,8 @@ class DashboardService:
         # 🥗 Oziq-ovqat xarajati = kundalik (do'kon) xarajat + «Прочие расходы» oziq-ovqat + qarzga olingan oziq-ovqat
         fcat = FOOD_CATEGORY.casefold()
         food_other = [(dy, a) for dy, c, a in d.other_rows if (c or "").casefold() == fcat]
-        food_items = [dict(x, kind_label=t.get("dash_food_debt", "💳")) for x in d.food_entries]
+        food_items = [dict(x, kind_label=t.get("dash_food_debt", "💳"), desc=plain_description(x["desc"]))
+                      for x in d.food_entries]
         food_items += [{"date": dy.isoformat(), "kind": "other", "kind_label": t.get("dash_food_other", "🧾"),
                         "desc": other_label(FOOD_CATEGORY, lang), "amount": round(a), "who": ""} for dy, a in food_other]
         food_items += [{"date": dy.isoformat(), "kind": "shop", "kind_label": t.get("dash_food_daily", "🏪"),
@@ -441,7 +447,9 @@ class DashboardService:
                       "prev_start": rng.prev_start.isoformat(), "prev_end": rng.prev_end.isoformat()},
             "kpi": {
                 "shop": {"value": d.shop_total, "prev": d.shop_prev, "delta": delta(d.shop_total, d.shop_prev)},
-                "food": {"value": round(food_total), "daily": d.shop_total or 0,
+                # 🥗 asosiy qiymat — to'lanmagan (🔴 Активный долг) oziq-ovqat qarzi; spent — davr xarajati
+                "food": {"value": round(d.food_debt or 0), "spent": round(food_total), "paid": round(d.food_paid),
+                         "daily": d.shop_total or 0,
                          "other": round(sum(a for _d, a in food_other)), "credit": round(d.food_credit),
                          "debt": round(d.food_debt) if d.food_debt is not None else None,
                          "delta": delta(d.shop_total, d.shop_prev)},
@@ -466,8 +474,11 @@ class DashboardService:
             # 💳 Do'konlar qarzi (har bir do'kon + drill-down tarixi)
             "debts": {"total": round(d.debt_total) if d.debt_total is not None else None,
                       "stores_count": d.debt_stores, "period_credit": round(d.debt_credit),
-                      "period_paid": round(d.debt_paid), "stores": d.debt_list,
-                      "history": {k: [dict(r, purchase=round(r["purchase"]), paid=round(r["paid"])) for r in v]
+                      "period_paid": round(d.debt_paid),
+                      "stores": [dict(x, label=other_label(FOOD_CATEGORY, lang) if x.get("food") else x["name"])
+                                 for x in d.debt_list],
+                      "history": {k: [dict(r, purchase=round(r["purchase"]), paid=round(r["paid"]),
+                                           desc=plain_description(r.get("desc", ""))) for r in v]
                                   for k, v in d.debt_history.items()}},
             # 💰 Biznes balansi: sof ombor kapitali = ombor qiymati − do'konlar qarzi
             "capital": {"stock_value": round(d.stock_value) if d.stock_value is not None else None,
@@ -501,6 +512,17 @@ class DashboardService:
 
 
 # ---------------- aiohttp ilovasi ----------------
+LANGS = ("uz", "cyrl", "ru")
+
+
+def pick_lang(query_lang: Optional[str], user_lang: Optional[str]) -> str:
+    """?lang= (Dashboard tilini almashtirish tugmasi) > botdagi til (SQLite) > uz."""
+    for v in (query_lang, user_lang):
+        if v in LANGS:
+            return v
+    return "uz"
+
+
 Authorizer = Callable[[web.Request], Awaitable[Optional[str]]]     # None — ruxsat; aks holda xato kodi
 
 
@@ -512,6 +534,7 @@ def make_authorizer(bot_token: str, repo) -> Authorizer:
         db_user = await repo.get(int(user["id"]))
         if db_user is None or not db_user.is_active or db_user.role not in ALLOWED_ROLES:
             return "forbidden"
+        request["user_lang"] = db_user.lang          # 🌐 Dashboard tili = botdagi til (SQLite)
         return None
     return authorize
 
@@ -535,10 +558,13 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
             return web.json_response({"ok": False, "error": "bad_request"}, status=400)
         season = season if season in SEASONS else WINTER
         offset = max(-MAX_BACK, min(0, offset))
-        lang = q.get("lang", "uz") if q.get("lang") in ("uz", "ru", "cyrl") else "uz"
+        lang = pick_lang(q.get("lang"), request.get("user_lang"))
         started = time.perf_counter()
+        from app.services import sheet_sync
+        await sheet_sync.ensure_fresh()                  # 🔄 Dashboard so'rovidan oldin (5 s TTL)
         data = await service.raw(tf, season, offset, days if days in (14, 30) else 0)
         payload = service.render(data, lang, offset)
+        payload["lang"] = lang
         payload["ms"] = round((time.perf_counter() - started) * 1000, 1)
         return web.json_response(payload, headers={"Cache-Control": "no-store"})
 

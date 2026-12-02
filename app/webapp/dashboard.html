@@ -56,6 +56,9 @@
   .brand p { margin: 1px 0 0; color: var(--muted); font-size: 11.5px; letter-spacing: .3px; display: flex; gap: 6px; align-items: center; }
   .live { width: 7px; height: 7px; border-radius: 50%; background: var(--em); box-shadow: 0 0 0 0 rgba(16,185,129,.7); animation: ping 2s infinite; }
   @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,.6); } 70% { box-shadow: 0 0 0 9px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
+  .lsw { display: flex; gap: 2px; padding: 3px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel2); flex-shrink: 0; }
+  .lsw button { border: 0; background: none; color: var(--muted); font: 700 10.5px/1 inherit; padding: 6px 7px; border-radius: 9px; cursor: pointer; transition: all .25s var(--ease); }
+  .lsw button.on { background: linear-gradient(135deg, var(--em), var(--em2)); color: #04140d; box-shadow: 0 2px 10px rgba(16,185,129,.35); }
   .yearsel { appearance: none; -webkit-appearance: none; border: 1px solid var(--line2); background: var(--panel2); color: var(--text);
     border-radius: 12px; padding: 8px 28px 8px 12px; font-weight: 700; font-size: 13px; backdrop-filter: var(--glass-blur);
     background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
@@ -224,8 +227,9 @@
 <div id="app">
   <header class="hdr st" style="--idx:0">
     <div class="logo">ZZ</div>
-    <div class="brand"><h1>Ziyo Zamir · <b id="ttl">Command Center</b></h1><p><span class="live"></span><span id="subt"></span><span id="arch"></span></p></div>
-    <select class="yearsel" id="year" aria-label="Year"></select>
+    <div class="brand"><h1>Ziyo Zamir · <b id="ttl"></b></h1><p><span class="live"></span><span id="subt"></span><span id="arch"></span></p></div>
+    <div class="lsw" id="lsw" role="group"><button data-l="uz">O'Z</button><button data-l="cyrl">ЎЗ</button><button data-l="ru">РУ</button></div>
+    <select class="yearsel" id="year"></select>
   </header>
 
   <section class="glass ctrl st" style="--idx:1">
@@ -287,15 +291,19 @@
   "use strict";
   const tg = window.Telegram && window.Telegram.WebApp;
   const qs = new URLSearchParams(location.search);
-  const RAW_LANG = (qs.get("lang") || (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || "uz");
-  const LANG = RAW_LANG === "cyrl" ? "cyrl" : RAW_LANG.startsWith("ru") ? "ru" : "uz";
+  // 🌐 til: ?lang= / tanlangan tugma (sessiya) > server (botdagi til, SQLite) > Telegram language_code
+  const normLang = v => v === "cyrl" ? "cyrl" : /^ru/.test(String(v || "")) ? "ru" : /^uz/.test(String(v || "")) ? "uz" : null;
+  let pinned = normLang(qs.get("lang"));
+  try { pinned = pinned || normLang(sessionStorage.getItem("zz_lang")); } catch (e) {}
+  let LANG = pinned || normLang(tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || "uz";
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   const I18N = {
     uz: { ttl: "Ijroiya kokpiti", sub: "Jonli · Asia/Tashkent", tabs: ["Kun", "Hafta", "Oy", "Mavsum", "Yil"],
       seasons: ["❄️ Qish", "🌸 Bahor", "☀️ Yoz", "🍂 Kuz"], cur: "so'm", last14: "14 kun", last30: "30 kun", period: "Davr",
-      kStock: "Jami ombor qiymati", kToday: "Bugungi kirim / chiqim", kFood: "Oziq-ovqat xarajati & qarz", kDebt: "Do'konlar qarzi & tanqislar",
+      kStock: "Jami ombor qiymati", kToday: "Bugungi kirim / chiqim", kFood: "Oziq-ovqat xarajati (qarz)", spent: "sarflandi", noGL: "3D mavjud emas", langName: "Til", yearName: "Yil",
+      closeName: "Yopish", prevName: "Oldingi", nextName: "Keyingi", orbitName: "Aylantirish", resetName: "Qayta joylash", kDebt: "Do'konlar qarzi & tanqislar",
       inflow: "Kirim", outflow: "Chiqim", food: "Oziq-ovqat", net: "sof", debtNow: "qarz", deficit: "tanqis", items: "ta",
       stores: "do'kon", vsPrev: "oldingi davrga", flow: "📈 Kirim · Chiqim · Oziq-ovqat", ring: "💠 Sarf tuzilmasi", health: "Ombor salomatligi",
       towers: "🏙 Ombor kapitali — 3D minoralar", tip3d: "Aylantiring · chimchilab kattalashtiring · minorani bosing",
@@ -312,7 +320,8 @@
       dLow: "🚨 Tanqis mahsulotlar", dMaster: "👷 Usta: ", who: "oldi", from: "do'kon", purchase: "Xarid", payment: "To'lov", lowShort: "Tanqis" },
     ru: { ttl: "Командный центр", sub: "Live · Asia/Tashkent", tabs: ["День", "Неделя", "Месяц", "Сезон", "Год"],
       seasons: ["❄️ Зима", "🌸 Весна", "☀️ Лето", "🍂 Осень"], cur: "сум", last14: "14 дн", last30: "30 дн", period: "Период",
-      kStock: "Стоимость склада", kToday: "Сегодня приход / расход", kFood: "Питание: расходы и долг", kDebt: "Долги магазинам и дефицит",
+      kStock: "Стоимость склада", kToday: "Сегодня приход / расход", kFood: "Питание: неоплаченный долг", spent: "потрачено", noGL: "3D недоступно", langName: "Язык", yearName: "Год",
+      closeName: "Закрыть", prevName: "Назад", nextName: "Вперёд", orbitName: "Вращение", resetName: "Сброс вида", kDebt: "Долги магазинам и дефицит",
       inflow: "Приход", outflow: "Расход", food: "Питание", net: "сальдо", debtNow: "долг", deficit: "дефицит", items: "шт",
       stores: "магаз.", vsPrev: "к прошлому периоду", flow: "📈 Приход · Расход · Питание", ring: "💠 Структура расхода", health: "Здоровье склада",
       towers: "🏙 Капитал склада — 3D башни", tip3d: "Вращайте · масштабируйте · нажмите на башню",
@@ -356,8 +365,7 @@
   const deepCyrl = v => typeof v === "string" ? toCyrl(v) : Array.isArray(v) ? v.map(deepCyrl)
     : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deepCyrl(x)])) : v;
   I18N.cyrl = deepCyrl(I18N.uz);
-  const L = I18N[LANG] || I18N.uz;
-  document.documentElement.lang = LANG === "cyrl" ? "uz-Cyrl" : LANG;
+  let L = I18N[LANG] || I18N.uz;
 
   // ---------- Telegram: to'liq ekran, mavzu, haptika ----------
   const charts = {};
@@ -454,9 +462,9 @@
 
   // ---------- boshqaruv ----------
   const tabs = $("tabs"), pill = $("pill"), seasonsEl = $("seasons");
-  L.tabs.forEach((name, i) => { const b = document.createElement("button"); b.textContent = name; b.dataset.tf = TF[i]; tabs.appendChild(b); });
-  L.seasons.forEach((name, i) => { const b = document.createElement("button"); b.textContent = name; b.dataset.s = i; seasonsEl.appendChild(b); });
-  $("tseg").innerHTML = `<button data-d="0">${esc(L.period)}</button><button data-d="14">${esc(L.last14)}</button><button data-d="30">${esc(L.last30)}</button>`;
+  TF.forEach(tf => { const b = document.createElement("button"); b.dataset.tf = tf; tabs.appendChild(b); });
+  [0, 1, 2, 3].forEach(i => { const b = document.createElement("button"); b.dataset.s = i; seasonsEl.appendChild(b); });
+  $("tseg").innerHTML = `<button data-d="0"></button><button data-d="14"></button><button data-d="30"></button>`;
   function syncControls() {
     const btns = [...tabs.querySelectorAll("button")];
     btns.forEach(b => b.classList.toggle("on", b.dataset.tf === state.tf));
@@ -478,12 +486,31 @@
   $("wsearch").addEventListener("input", e => { state.wq = e.target.value; if (state.data) renderWarehouse(state.data); });
   $("wlow").onclick = () => { haptic(); state.wlow = !state.wlow; $("wlow").classList.toggle("on", state.wlow); if (state.data) renderWarehouse(state.data); };
 
-  // statik yorliqlar
-  $("ttl").textContent = L.ttl; $("subt").textContent = L.sub;
-  $("h-flow").textContent = L.flow; $("h-ring").textContent = L.ring; $("h-towers").textContent = L.towers; $("tip3d").textContent = L.tip3d;
-  $("h-debts").textContent = L.debts; $("h-masters").textContent = L.masters; $("h-other").textContent = L.other; $("h-att").textContent = L.att;
-  $("h-wh").textContent = L.wh; $("wsearch").placeholder = L.search; $("shSearch").placeholder = L.search; $("wlow").textContent = L.onlyLow;
-  $("whHead").innerHTML = `<th>${esc(L.colName)}</th><th class="r">${esc(L.colStock)}</th><th class="r hide-s">${esc(L.colMin)}</th><th class="r hide-s">${esc(L.colPrice)}</th><th class="r">${esc(L.colValue)}</th><th class="r">${esc(L.colSt)}</th>`;
+  // ---------- 🌐 statik yorliqlar (til almashganda qayta yoziladi) ----------
+  function applyStatic() {
+    document.documentElement.lang = LANG === "cyrl" ? "uz-Cyrl" : LANG;
+    [...tabs.querySelectorAll("button")].forEach((b, i) => { b.textContent = L.tabs[i]; });
+    [...seasonsEl.children].forEach((b, i) => { b.textContent = L.seasons[i]; });
+    const ts = $("tseg").children; ts[0].textContent = L.period; ts[1].textContent = L.last14; ts[2].textContent = L.last30;
+    $("ttl").textContent = L.ttl; $("subt").textContent = L.sub;
+    $("h-flow").textContent = L.flow; $("h-ring").textContent = L.ring; $("h-towers").textContent = L.towers; $("tip3d").textContent = L.tip3d;
+    $("h-debts").textContent = L.debts; $("h-masters").textContent = L.masters; $("h-other").textContent = L.other; $("h-att").textContent = L.att;
+    $("h-wh").textContent = L.wh; $("wsearch").placeholder = L.search; $("shSearch").placeholder = L.search; $("wlow").textContent = L.onlyLow;
+    $("whHead").innerHTML = `<th>${esc(L.colName)}</th><th class="r">${esc(L.colStock)}</th><th class="r hide-s">${esc(L.colMin)}</th><th class="r hide-s">${esc(L.colPrice)}</th><th class="r">${esc(L.colValue)}</th><th class="r">${esc(L.colSt)}</th>`;
+    $("lsw").setAttribute("aria-label", L.langName); $("year").setAttribute("aria-label", L.yearName);
+    $("shClose").setAttribute("aria-label", L.closeName); $("prev").setAttribute("aria-label", L.prevName); $("next").setAttribute("aria-label", L.nextName);
+    $("orbit").title = L.orbitName; $("towReset").title = L.resetName;
+    [...$("lsw").children].forEach(b => b.classList.toggle("on", b.dataset.l === LANG));
+    requestAnimationFrame(syncControls);
+  }
+  function setLang(l) {
+    if (!I18N[l]) return;
+    LANG = l; L = I18N[l]; applyStatic();
+  }
+  $("lsw").addEventListener("click", e => { const b = e.target.closest("button"); if (!b || b.dataset.l === LANG) return; haptic("medium");
+    pinned = b.dataset.l; try { sessionStorage.setItem("zz_lang", pinned); } catch (err) {}
+    setLang(pinned); if (state.data) render(state.data); load(); });
+  setLang(LANG);
 
   // ---------- 🃏 3D tilt + spotlight ----------
   function bindTilt(el) {
@@ -531,7 +558,7 @@
       { id: "stock", ico: "🏦", acc: "var(--em)", lbl: L.kStock, val: k.stock_value, sub: `<span class="chip gold">${fmt(d.warehouse_count)} ${esc(L.items)}</span><span class="chip">${esc(L.net)} <b>${compact((d.capital || {}).net)}</b></span>` },
       { id: "today", ico: "⚡", acc: "var(--blue)", lbl: L.kToday, valHtml: `<span data-count="${td.inflow || 0}" data-mode="c">0</span> <small>/</small> <span data-count="${td.outflow || 0}" data-mode="c">0</span>`,
         sub: `<span class="chip ${net >= 0 ? "up" : "down"}">Δ ${net >= 0 ? "+" : "−"}${compact(Math.abs(net))}</span><span class="chip">📥 ${esc(L.inflow)} · 📤 ${esc(L.outflow)}</span>` },
-      { id: "food", ico: "🥗", acc: "var(--gold)", lbl: L.kFood, val: f.value, sub: `<span class="chip ${f.debt > 0 ? "down" : "up"}">💳 ${esc(L.debtNow)} ${compact(f.debt || 0)}</span>${deltaChip(f.delta, true)}` },
+      { id: "food", ico: "🥗", acc: "var(--gold)", lbl: L.kFood, val: f.value, sub: `<span class="chip ${f.value > 0 ? "down" : "up"}">${f.value > 0 ? "🔴 " + esc(L.active) : "✅ " + esc(L.closed)}</span><span class="chip">${esc(L.spent)} <b>${compact(f.spent || 0)}</b></span><span class="chip up">${esc(L.paid)} <b>${compact(f.paid || 0)}</b></span>` },
       { id: "debt", ico: "🏪", acc: "var(--red)", lbl: L.kDebt, val: (k.debt || {}).value, sub: `<span class="chip">${(k.debt || {}).stores || 0} ${esc(L.stores)}</span><span class="chip ${d.low_count ? "pulse" : "up"}">🚨 ${d.low_count || 0} ${esc(L.deficit)}</span>` },
     ];
     $("kpis").innerHTML = cards.map((c, i) => `<div class="st" style="--idx:${i + 2}"><div class="kpi glass" data-k="${c.id}" style="--accent:${c.acc}">
@@ -553,7 +580,7 @@
     }
     if (k === "food") { const f = d.kpi.food || {};
       return openList(L.dFood, d.food_items || [], e => ({ d: ddmm(e.date), t: `${e.kind_label || ""} ${e.desc || L.food}`.trim(), s: e.who || "", a: fmt(e.amount), neg: e.amount < 0 }),
-        chips([[L.total, f.value || 0, "gold"], ["💳", f.credit || 0], ["🏪", f.daily || 0], ["🧾", f.other || 0]])); }
+        chips([[L.debtNow, f.value || 0, f.value > 0 ? "down" : "up"], [L.spent, f.spent || 0, "gold"], [L.paid, f.paid || 0, "up"], ["🏪", f.daily || 0], ["🧾", f.other || 0]])); }
     if (k === "debt") return openList(L.dLow, d.low || [], p => ({ d: "", t: p.name, s: `${L.colStock}: ${p.stock} ${p.unit} · ${L.colMin}: ${p.min}`, a: `<span class="sp ${p.stock <= 0 ? "out" : "low"}">${esc(p.stock <= 0 ? L.stOut : L.stLow)}</span>` }),
       chips([[L.lowShort, d.low_count || 0, "down"], ["💳", (d.kpi.debt || {}).value || 0, "gold"]]));
   }
@@ -667,7 +694,7 @@
     function resize() { if (!R) return; const w = stage.clientWidth, h = stage.clientHeight; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
     function clear() { towers.forEach(t => { group.remove(t.mesh); group.remove(t.edge); group.remove(t.cap); t.mesh.geometry.dispose(); }); towers = []; tags.forEach(t => t.remove()); tags = []; }
     function build(cats) {
-      if (!init()) { $("tipVal").textContent = window.THREE ? "WebGL —" : "⏳"; return; }   // three.js hali yuklanmagan — load da qayta
+      if (!init()) { $("tipVal").textContent = window.THREE ? L.noGL : "⏳"; return; }   // three.js hali yuklanmagan — load da qayta
       const T = R; clear(); built = performance.now();
       const list = (cats || []).filter(c => c.value > 0).slice(0, 12), max = Math.max(1, ...list.map(c => c.value));
       const pal = [0x10b981, 0xf59e0b, 0x38bdf8, 0xa78bfa, 0xf472b6, 0x34d399, 0xfcd34d, 0x60a5fa, 0x2dd4bf, 0xfb923c, 0xc084fc, 0x4ade80];
@@ -745,14 +772,14 @@
     $("debts").innerHTML = list.length ? list.map((s, i) => { const [cls, lbl] = debtStatus(s);
       const base = s.cycle_purchased || s.purchased || 0, pct = base ? Math.min(100, Math.round((s.cycle_paid || 0) * 100 / base)) : (s.debt <= 0 ? 100 : 0);
       return `<div class="dcard st ${cls} ${s.food ? "food" : ""}" style="--idx:${i}" data-n="${esc(s.name)}">
-        <div class="top"><span class="nm">${s.food ? "🥗 " : "🏪 "}${esc(s.name)}</span><span class="badge">${esc(lbl)}</span></div>
+        <div class="top"><span class="nm">${s.food ? esc(s.label || s.name) : "🏪 " + esc(s.name)}</span><span class="badge">${esc(lbl)}</span></div>
         <div class="amt"><span data-count="${s.debt}">0</span> <small style="font-size:11px;color:var(--muted)">${esc(L.cur)}</small></div>
         <div class="meta"><span>${esc(L.bought)} ${compact(s.purchased)}</span><span>${esc(L.paid)} ${compact(s.paid)}</span></div>
         <div class="bar"><b data-w="${pct}"></b></div></div>`; }).join("") : `<div class="empty">${esc(L.noData)}</div>`;
     countAll($("debts")); growBars($("debts"));
     $("debts").querySelectorAll(".dcard").forEach(el => el.onclick = () => {
       const name = el.dataset.n, hist = ((ds.history || {})[name]) || [], s = list.find(x => x.name === name) || {};
-      openList(`${s.food ? "🥗" : "🏪"} ${name}`, hist, e => ({ d: ddmm(e.date), t: e.desc || (e.purchase ? L.purchase : L.payment),
+      openList(s.food ? (s.label || name) : `🏪 ${name}`, hist, e => ({ d: ddmm(e.date), t: e.desc || (e.purchase ? L.purchase : L.payment),
         s: `${e.purchase ? "🛒 " + L.purchase : "💵 " + L.payment}${e.who ? " · " + e.who : ""}${e.closed ? " · ✅ " + ddmm(e.closed) : ""}`,
         a: e.purchase ? "+" + fmt(e.purchase) : "−" + fmt(e.paid), neg: !e.purchase }),
         chips([[L.debtNow, s.debt || 0, s.debt > 0 ? "down" : "up"], [L.bought, s.purchased || 0], [L.paid, s.paid || 0, "up"]]));
@@ -809,7 +836,8 @@
     if (!initData) { gate("🔒", L.gateTitle, L.gateText); return; }
     const id = ++state.reqId;
     document.body.classList.add("loading"); $("kpis").classList.add("skeleton");
-    const q = new URLSearchParams({ tf: state.tf, season: state.season, offset: state.offset, lang: LANG, days: state.days });
+    const q = new URLSearchParams({ tf: state.tf, season: state.season, offset: state.offset, days: state.days });
+    if (pinned) q.set("lang", pinned);                 // aks holda server botdagi tilni (SQLite) tanlaydi
     try {
       const res = await fetch("api/dashboard?" + q, { headers: { "X-Telegram-Init-Data": initData } });
       const data = await res.json().catch(() => ({ ok: false }));
@@ -817,6 +845,7 @@
       if (res.status === 403) { gate("⛔", L.noAccess, L.forbidden); return; }
       if (res.status === 401) { gate("🔒", L.gateTitle, L.gateText); return; }
       if (!data.ok) throw new Error(data.error || res.status);
+      if (data.lang && data.lang !== LANG) setLang(data.lang);
       render(data);
       if (data.errors && data.errors.length) toast(`⚠️ ${L.partial}`);
     } catch (e) {

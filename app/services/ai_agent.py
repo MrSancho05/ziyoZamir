@@ -34,6 +34,7 @@ from app.services.categories import label as cat_label
 from app.services.categories import suggest as suggest_category
 from app.services.drafts import DRAFT_TTL, DRAFTS, Draft, DraftStore  # noqa: F401  (Draft — tashqi importlar uchun)
 from app.services.resolve import is_system_adjustment
+from app.services.i18n_names import script_conflict
 from app.services.i18n_names import (contains_any, exact_any, fuzzy_any, localize_product_name,
                                      localize_unit, pn, pu)
 from app.services.search import exact_match, normalize, search_products
@@ -1103,11 +1104,10 @@ class AIAgent:
         raw = str(language or "").strip().lower()
         asked = ("cyrl" if raw in ("cyrl", "cyrillic", "kirill", "кирилл") else "uz" if raw in ("uz", "latin", "lotin")
                  else "ru" if raw in ("ru", "rus", "russian", "рус", "русский") else None)
-        if asked is not None and asked != ctx.lang:
-            # faqat foydalanuvchining joriy tilidagi ustun tahrirlanadi — boshqa til uchun avval tilni almashtirish
-            return {"error": "language mismatch", "message": t["ai_rename_switch"].format(
-                lang=LANG_NAMES_SHORT[asked], cur=LANG_NAMES_SHORT.get(ctx.lang, ctx.lang))}
         lg = ctx.lang if ctx.lang in ("uz", "cyrl", "ru") else "uz"
+        if (asked is not None and asked != lg) or script_conflict(new, lg):
+            # 🌐 til qulfi: faqat joriy bot tilidagi ustun va shu tildagi yozuv (boshqa til — avval tilni almashtirish)
+            return {"error": "language_locked", "message": t["ai_rename_lang_lock"]}
         if lg != "ru":
             card = t["ai_d_rename_lang"].format(old=html.escape(localize_product_name(p.name, lg)),
                                                 new=html.escape(new), lang=LANG_NAMES_SHORT[lg], canon=html.escape(p.name))
@@ -1116,7 +1116,7 @@ class AIAgent:
         if dup and dup != p.name:
             return {"error": "already_exists", "name": dup}
         card = t["ai_d_rename"].format(old=html.escape(p.name), new=html.escape(new))
-        return self._draft(ctx, "rename", {"old": p.name, "new": new}, card)
+        return self._draft(ctx, "rename", {"old": p.name, "new": new, "lang": "ru"}, card)
 
     async def _w_del_product(self, ctx: Ctx, product: str = "") -> Any:
         t = get_texts(ctx.lang)
@@ -2069,6 +2069,8 @@ class AIAgent:
             raise AgentDenied()
         from google.genai import types
         self._check_cooldown(user_id)
+        from app.services import sheet_sync
+        await sheet_sync.ensure_fresh()                  # 🔄 AI kontekstidan oldin: jadvaldagi qo'lda tahrirlar
         ctx = Ctx(user_id, role, lang, name)
         parts = []
         if audio:

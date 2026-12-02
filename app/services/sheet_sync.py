@@ -1,4 +1,5 @@
-"""🔄 Google Sheets ↔ bot ↔ Jonli Dashboard: qo'lda qilingan tahrirlarni sezish (har 15 s).
+"""🔄 Google Sheets ↔ SQLite ↔ bot ↔ Jonli Dashboard: qo'lda qilingan tahrirlarni sezish (har 5 s + har bir
+o'qishdan oldin: katalog, AI so'rovi, Dashboard — oxirgi tekshiruv 5 s dan eski bo'lsa).
 
 Bitta `values:batchGet` so'rovi (daqiqasiga 4 ta o'qish) bilan Остатки / Справочник / Приход / Расход /
 Прочие расходы / Долги магазинам varaqlarining barmoq izi (hash) olinadi. O'zgargan bo'lsa — barcha keshlar
@@ -6,20 +7,41 @@ Bitta `values:batchGet` so'rovi (daqiqasiga 4 ta o'qish) bilan Остатки / 
 
 ✏️ Справочник «Наименование товара (RU)» yoki Остатки «Наименование товара» katagida mahsulot nomi QO'LDA
 o'zgartirilsa (qatorlar soni o'zgarmagan, 1–3 ta katak), yangi nom Приход / Расход / Остатки / Справочник /
-Долги магазинам ga tarqatiladi — SUMIFS formulalari buzilmaydi."""
+Долги магазинам ga tarqatiladi — SUMIFS formulalari buzilmaydi. Mahsulot o'ziga xosligi — Справочник QATORI:
+eski va yangi holat qator-baqator solishtiriladi (eski matn kaliti emas).
+
+🌐 «Наименование (UZ Lotin)» / «(UZ Кирилл)» ustunlari o'zgarsa — nomlar xaritasi darhol qayta o'qiladi
+(bot, AI va Dashboard yangi o'zbekcha nomni ko'radi)."""
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import json
 import logging
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services import cache_bus
 
 logger = logging.getLogger(__name__)
 
-INTERVAL = 15.0
+INTERVAL = 5.0
+FRESH_TTL = 5.0              # o'qishdan oldingi tekshiruv: oxirgisi shundan eski bo'lsa
+UZ_HEADERS = ("Наименование (UZ Lotin)",)
+CYRL_HEADERS = ("Наименование (UZ Кирилл)",)
+
+_current: Optional["SheetSync"] = None
+
+
+def install(sync: Optional["SheetSync"]) -> None:
+    global _current
+    _current = sync
+
+
+async def ensure_fresh() -> None:
+    """Har bir o'qish / AI so'rovi / Dashboard so'rovidan oldin (5 s TTL). Xato — jim (o'qish to'xtamaydi)."""
+    if _current is not None:
+        await _current.ensure_fresh()
 MAX_RENAMES = 3              # bir vaqtda ko'p katak o'zgarsa — bu qayta tartiblash, nom almashtirish emas
 
 
@@ -62,7 +84,21 @@ class SheetSync:
         self._fps: Dict[str, str] = {}
         self._dir_names: Optional[List[str]] = None
         self._inv_names: Optional[List[str]] = None
+        self._loc_fp: Optional[str] = None
+        self._last = 0.0
+        self._lock = asyncio.Lock()
         self.renamed: List[Tuple[str, str]] = []
+
+    async def ensure_fresh(self, ttl: float = FRESH_TTL) -> None:
+        if time.monotonic() - self._last < ttl or self._lock.locked():
+            return                       # yaqinda tekshirilgan yoki hozir tekshirilmoqda (ichki chaqiruv ham)
+        async with self._lock:
+            if time.monotonic() - self._last < ttl:
+                return
+            try:
+                await self._check()
+            except Exception:
+                logger.warning("Sheets sinxron tekshiruvi (o'qishdan oldin) bajarilmadi", exc_info=True)
 
     def _tabs(self) -> Dict[str, str]:
         wh = self._wh
@@ -86,6 +122,11 @@ class SheetSync:
 
     async def check(self) -> bool:
         """Bitta tekshiruv. True — nimadir o'zgardi (keshlar tozalandi)."""
+        async with self._lock:
+            return await self._check()
+
+    async def _check(self) -> bool:
+        self._last = time.monotonic()
         tabs = self._tabs()
         data = await self._wh._sheets.run(self._read_sync, tabs)
         fps = {k: _fp(v) for k, v in data.items()}
@@ -112,18 +153,35 @@ class SheetSync:
                 self._fps = {}
                 dir_names = inv_names = None
         self._dir_names, self._inv_names = dir_names, inv_names
+        loc = _fp([_column(data.get("dir", []), UZ_HEADERS) or [], _column(data.get("dir", []), CYRL_HEADERS) or []])
+        loc_changed = self._loc_fp is not None and loc != self._loc_fp
+        self._loc_fp = loc
         if changed and not first:
             self._wh.reset_caches()
             cache_bus.invalidate_all()
+            if loc_changed or "dir" in changed:
+                try:                             # 🌐 uz / кирилл nomlar xaritasi darhol yangilanadi
+                    from app.services.warehouse import PRODUCT
+                    await self._wh.directory(PRODUCT)
+                except Exception:
+                    logger.warning("Справочник nomlarini qayta o'qib bo'lmadi", exc_info=True)
             return True
         return False
 
     async def run(self) -> None:
-        while True:
-            try:
-                await self.check()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                logger.warning("Sheets sinxronlash tekshiruvi bajarilmadi", exc_info=True)
-            await asyncio.sleep(self._interval)
+        install(self)
+        try:
+            while True:
+                wait = self._interval - (time.monotonic() - self._last)
+                if wait > 0.05:                  # o'qishdan oldingi tekshiruv yaqinda bo'lgan — takrorlamaymiz
+                    await asyncio.sleep(wait)
+                    continue
+                try:
+                    await self.check()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.warning("Sheets sinxronlash tekshiruvi bajarilmadi", exc_info=True)
+                await asyncio.sleep(self._interval)
+        finally:
+            install(None)

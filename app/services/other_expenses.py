@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
 
@@ -30,6 +30,10 @@ DEFAULT_CATEGORIES: Tuple[Tuple[str, str, str], ...] = (
     ("Прочее", "📌 Boshqa", "📌 Прочее"),
 )
 CACHE_TTL = 60.0
+
+
+def _is_food(category: str) -> bool:
+    return str(category or "").strip().casefold() == "озиқ-овқат"
 
 
 def category_label(name: str, lang: str) -> str:
@@ -72,6 +76,7 @@ class OtherExpensesService:
         self._tz = tz
         self._rows: List[OtherExpense] = []
         self._ts = 0.0
+        self.food_mirror = None      # 🥗 food_report.FoodMirror: oziq-ovqat -> «Озиқ-овқат» qarzi (main.py)
 
     @property
     def tab(self) -> str:
@@ -177,9 +182,19 @@ class OtherExpensesService:
             "sheetId": ws.id, "dimension": "ROWS", "startIndex": r.row - 1, "endIndex": r.row}}}]})
         return r
 
+    async def _mirror(self, action: str, *args) -> None:
+        if self.food_mirror is None:
+            return
+        try:
+            await getattr(self.food_mirror, action)(*args)
+        except Exception:
+            logger.exception("🥗 Oziq-ovqat qarzini (%s) «Долги магазинам» ga ko'chirib bo'lmadi", action)
+
     async def delete(self, expect: Dict[str, object]) -> OtherExpense:
         r = await self._sheets.run(self._delete_sync, expect)
         self._ts = 0.0
+        if _is_food(r.category):
+            await self._mirror("removed", r.day.isoformat(), r.amount, r.description)
         cache_bus.invalidate_all()
         return r
 
@@ -200,8 +215,14 @@ class OtherExpensesService:
         return r
 
     async def update(self, expect: Dict[str, object], fields: Dict[str, object]) -> OtherExpense:
-        r = await self._sheets.run(self._update_sync, expect, fields)
+        r = await self._sheets.run(self._update_sync, expect, fields)       # r — tahrirdan oldingi qator
         self._ts = 0.0
+        if self.food_mirror is not None:
+            new = replace(r, day=date.fromisoformat(str(fields["iso"])) if fields.get("iso") else r.day,
+                          category=str(fields.get("category") or r.category),
+                          description=str(fields.get("description") or r.description),
+                          amount=float(fields["amount"]) if fields.get("amount") is not None else r.amount)
+            await self._mirror("changed", r, new)
         cache_bus.invalidate_all()
         return r
 
@@ -233,6 +254,8 @@ class OtherExpensesService:
     async def add(self, day: date, category: str, description: str, amount: float, who: str) -> int:
         row = await self._sheets.run(self._add_sync, day, category, description, amount, who)
         self._ts = 0.0
+        if _is_food(category):                       # 🥗 oziq-ovqat — to'lanmagan qarz (🔴 Активный долг)
+            await self._mirror("added", day, description, amount, who)
         cache_bus.invalidate_all()
         return row
 

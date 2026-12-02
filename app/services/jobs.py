@@ -52,6 +52,7 @@ from app.utils.schedule import Period, last_month_end_due, last_saturday_due, pe
 
 logger = logging.getLogger(__name__)
 
+FOOD_REPORT_AT = time(21, 0)          # 🥗 oylik oziq-ovqat PDF (oy oxirgi kuni, Asia/Tashkent)
 RETRY_AFTER = timedelta(minutes=10)
 _CMP_LABEL = {"weekly": "cmp_label_week", "monthly": "cmp_label_month", "yearly": "cmp_label_year"}
 
@@ -119,7 +120,7 @@ class OpsScheduler:
                     self._auto_send, self._attendance_auto_send, self._flows_reminder, self._unpriced_watch,
                     self._flows_daily, self._activity_check, self._exec_summary, self._digests,
                     self._shop_reports,
-                    self._flows_reports, self._year_rollover):
+                    self._flows_reports, self._year_rollover, self._food_monthly):
             try:
                 await job(now)
             except Exception:
@@ -398,6 +399,19 @@ class OpsScheduler:
         if p.kind == "monthly":
             return t[f"{prefix}_monthly_title"].format(month=month_name(lang, p.end.month), year=p.end.year)
         return t[f"{prefix}_yearly_title"].format(year=p.end.year)
+
+    # ---------------- 🥗 oy oxirgi kuni 21:00 — oylik oziq-ovqat qarzi PDF Bossga ----------------
+    async def _food_monthly(self, now: datetime) -> None:
+        from app.services.food_report import is_last_day, send_month_report
+        debts = getattr(self._wh, "debts", None)
+        if debts is None or not is_last_day(now.date()):
+            return
+
+        async def job() -> bool:
+            await send_month_report(self._bot, self._repo, debts, getattr(self._wh, "other", None),
+                                    now.year, now.month, self._tz)
+            return True
+        await self._daily("food_month", now, FOOD_REPORT_AT, job)
 
     # ---------------- 📋 20:00 kunlik ijroiya xulosasi (dushanba–shanba) ----------------
     async def _exec_summary(self, now: datetime) -> None:

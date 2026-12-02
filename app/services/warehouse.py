@@ -264,6 +264,14 @@ class NotFoundError(Exception):
     pass
 
 
+class LanguageLockError(Exception):
+    """🌐 Boshqa tildagi nom ustunini (yoki boshqa yozuvdagi nomni) o'zgartirishga urinish."""
+
+    def __init__(self, lang: str, value: str = "") -> None:
+        super().__init__(lang, value)
+        self.lang, self.value = lang, value
+
+
 class NegativeStockError(Exception):
     """⚖️ To'g'rilashdan keyin qoldiq manfiy bo'lib qolardi."""
 
@@ -419,6 +427,8 @@ class WarehouseService:
             if since is not None:
                 return getattr(self, "_catalog_read_at", 0.0) >= since
             return time.monotonic() - self._catalog_ts <= CACHE_TTL
+        from app.services import sheet_sync
+        await sheet_sync.ensure_fresh()                  # 🔄 qo'lda tahrir (5 s TTL) — keshlar tozalanadi
         if not force and fresh():
             return self._catalog
         async with self._lock("catalog"):
@@ -809,8 +819,11 @@ class WarehouseService:
     async def set_localized_name(self, name: str, lang: str, value: str) -> None:
         """✏️ Bitta tildagi nomni alohida o'zgartirish. ru — kanonik nom (barcha varaqlarda, rename_product);
         uz / cyrl — faqat Справочник dagi o'z ustuni."""
+        from app.services.i18n_names import script_conflict
+        if lang not in ("uz", "cyrl", "ru") or script_conflict(value, lang):
+            raise LanguageLockError(lang, value)          # 🌐 faqat o'z tilidagi ustun va yozuv
         if lang == "ru":
-            await self.rename_product(name, value)
+            await self.rename_product(name, value, lang="ru")
             return
         ok = await self._sheets.run(self._dir_set_names_sync, name,
                                     value if lang == "uz" else None, value if lang == "cyrl" else None, False)
@@ -1933,9 +1946,15 @@ class WarehouseService:
         self.invalidate()
         return product, delta, (after.stock if after is not None else expected)
 
-    async def rename_product(self, old: str, new: str, manual: bool = False) -> Dict[str, int]:
+    async def rename_product(self, old: str, new: str, manual: bool = False,
+                             lang: Optional[str] = None) -> Dict[str, int]:
         """✏️ Nom BARCHA varaqlarda (Остатки / Приход / Расход / Справочник / Долги магазинам) va SQLite qarz
-        izohlarida. manual=True — nom jadvalda qo'lda o'zgartirilgan (sheet_sync): dublikat tekshiruvi yo'q."""
+        izohlarida. manual=True — nom jadvalda qo'lda o'zgartirilgan (sheet_sync): dublikat tekshiruvi yo'q.
+        lang — bot foydalanuvchisining tili: kanonik (RU) nomni faqat «ru» tilidagi foydalanuvchi o'zgartiradi."""
+        if lang is not None:
+            from app.services.i18n_names import script_conflict
+            if lang != "ru" or script_conflict(new, "ru"):
+                raise LanguageLockError(lang, new)
         res = await self._sheets.run(self._rename_sync, old, new, manual)
         debts = getattr(self, "debts", None)
         if debts is not None and hasattr(debts, "rename_description"):
