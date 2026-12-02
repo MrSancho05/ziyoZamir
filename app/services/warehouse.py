@@ -1164,20 +1164,22 @@ class WarehouseService:
             ws.batch_update(data, value_input_option=ValueInputOption.user_entered)
 
         requests: List[Dict[str, Any]] = []
-        if first != template_row and width:
+        # nusxa olinadigan qatorlar: namuna qatorining o'ziga yozilsa (bo'sh varaq) — undan keyingilari
+        dst_first, dst_n = (first + 1, n - 1) if first == template_row else (first, n)
+        if dst_n > 0 and width:
             # 2-qatorning formati (sana ko'rinishi, raqam formati) va ochiladigan ro'yxatlari
             for paste in ("PASTE_FORMAT", "PASTE_DATA_VALIDATION"):
                 requests.append({"copyPaste": {
                     "source": {"sheetId": ws.id, "startRowIndex": template_row - 1, "endRowIndex": template_row,
                                "startColumnIndex": 0, "endColumnIndex": width},
-                    "destination": {"sheetId": ws.id, "startRowIndex": first - 1, "endRowIndex": first - 1 + n,
+                    "destination": {"sheetId": ws.id, "startRowIndex": dst_first - 1, "endRowIndex": dst_first - 1 + dst_n,
                                     "startColumnIndex": 0, "endColumnIndex": width},
                     "pasteType": paste}})
         if width:
             for k in range(n):
                 # namunadagi sariq fon ko'chib o'tmasin; "narxi keyin" qatorlari sariq bo'yaladi
                 requests.append(self._bg_request(ws, first + k, width, YELLOW if k in highlight else None))
-        if formula_cols and first != template_row:
+        if formula_cols and dst_n > 0:
             tpl = ws.get(f"{template_row}:{template_row}", value_render_option=ValueRenderOption.formula)
             tpl_row = tpl[0] if tpl else []
             for c in formula_cols:
@@ -1186,12 +1188,12 @@ class WarehouseService:
                     continue
                 # oldindan to'ldirilgan formulani buzmaslik uchun: bo'sh kataklargagina qo'yiladi
                 if not inserted and any(str(_cell(values[r - 1], c)).strip()
-                                        for r in range(first, first + n) if r - 1 < len(values)):
+                                        for r in range(dst_first, dst_first + dst_n) if r - 1 < len(values)):
                     continue
                 requests.append({"copyPaste": {
                     "source": {"sheetId": ws.id, "startRowIndex": template_row - 1, "endRowIndex": template_row,
                                "startColumnIndex": c, "endColumnIndex": c + 1},
-                    "destination": {"sheetId": ws.id, "startRowIndex": first - 1, "endRowIndex": first - 1 + n,
+                    "destination": {"sheetId": ws.id, "startRowIndex": dst_first - 1, "endRowIndex": dst_first - 1 + dst_n,
                                     "startColumnIndex": c, "endColumnIndex": c + 1},
                     "pasteType": "PASTE_FORMULA",
                 }})

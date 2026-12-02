@@ -14,6 +14,11 @@ WORKSHEET_TTL = 120.0        # soniya: jadvalda qo'lda o'chirilgan / qayta nomla
 _STRUCTURAL = ("batch_update", "add_worksheet", "del_worksheet", "duplicate_sheet", "reorder_worksheets")
 
 
+class BackOffClient(gspread.http_client.BackOffHTTPClient):
+    """429 / 408 / 5xx: 2, 4, 8 … 64 s kutib qayta (jami ~2 daqiqa); undan keyin xato qaytadi."""
+    _MAX_BACKOFF = 64
+
+
 class CachedSpreadsheet:
     """gspread `Spreadsheet.worksheet(title)` har chaqiruvda metadata so'raydi (~0.4 s). Bu o'ram Worksheet
     obyektini eslab qoladi; tuzilmani o'zgartiradigan amallardan keyin kesh tozalanadi."""
@@ -51,7 +56,9 @@ class SheetsClient:
     chaqiruvlar alohida oqimda, bitta qulf (lock) ostida bajariladi."""
 
     def __init__(self, settings: Settings) -> None:
-        gc = gspread.service_account(filename=str(settings.credentials_file))
+        # ⏳ Google Sheets: daqiqasiga 60 o'qish chegarasi (429) — so'rov darajasida kutib qayta yuboriladi
+        # (butun amal qayta bajarilmaydi, yozuvlar ikki marta tushmaydi)
+        gc = gspread.service_account(filename=str(settings.credentials_file), http_client=BackOffClient)
         self._spreadsheet = CachedSpreadsheet(gc.open(settings.spreadsheet_name))
         self._tz = settings.timezone
         self._titles: Dict[str, Tuple[float, bool]] = {}

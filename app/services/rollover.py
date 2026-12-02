@@ -371,14 +371,17 @@ def _apply_sheets_sync(wh, new: int) -> RolloverPlan:
     adopt_year_suffix_sync(wh, old)                         # yilsiz eski varaqlar «… {old}» bo'ladi
     other = getattr(wh, "other", None)
     names = [wh.inventory_base, wh.inflow_base, wh.outflow_base]
+    created_ids = []
+    for base in names:                                       # avval HAMMA yangi varaqlar yaratiladi...
+        src, dst = f"{base} {old}", f"{base} {new}"
+        if _exists(wh, src) and not _exists(wh, dst):
+            created_ids.append(_duplicate(wh, src, dst))
+    for new_id in created_ids:                               # ...keyin formulalar ularga yo'naltiriladi (aks holda
+        _retarget(wh, new_id, old, new, names)               # hali yo'q varaqqa havola #N/A bo'lib qoladi)
     for base in names:
         src, dst = f"{base} {old}", f"{base} {new}"
-        if not _exists(wh, src):
+        if not _exists(wh, src) or not _exists(wh, dst):
             continue
-        created = not _exists(wh, dst)
-        if created:
-            new_id = _duplicate(wh, src, dst)
-            _retarget(wh, new_id, old, new, names)
         if base in (wh.inflow_base, wh.outflow_base):
             ws_new, h, olds, _news = _date_rows(wh, dst, new)
             _drop_rows(wh, ws_new, olds, keep_template=h + 2)            # yangisida — faqat yangi yil
