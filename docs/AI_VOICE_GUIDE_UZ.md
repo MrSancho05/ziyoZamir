@@ -279,6 +279,36 @@ yozuv saqlanadi, Boss / Admin ga xabar ketmaydi. Kartada tugma: **🔔 Rahbarga 
 - Narxsiz tovarlar eslatmasi endi **1 ta PDF** (narxi_yoq_tovarlar.pdf); tanqis PDF ketma-ket chiqimlarda
   **3 daqiqa** yig'ilib, bitta yangilangan fayl bo'lib keladi.
 
+## 📅 Yil varaqlari, yillik hisobot va yillarni solishtirish (v20)
+
+- Ishchi varaqlar har yil uchun alohida: **«Приход 2026», «Расход 2026», «Остатки и Расходы 2026», «Прочие расходы
+  2026», «Долги магазинам 2026», «Баланс магазинов 2026»**. «Справочник» — umumiy. Bot ishga tushganda eski yilsiz
+  varaqlarni bir marta «… 2026» ga qayta nomlaydi (formulalar o'zi yangilanadi).
+- **1-yanvar 00:05** da (yoki 🛠 Boshqaruv → 📅 Yangi yilga o'tish): Bossga **yillik PDF hisobot**
+  (`Ziyo_Zamir_Yillik_Hisobot_2026.pdf`), «… 2027» varaqlari yaratiladi, 2026 varaqlari **yashiriladi** (o'chirilmaydi).
+  Yangi yilga faqat qoldig'i > 0 va narxi > 0 tovarlar o'tadi; ochiq do'kon qarzlari «Перенос долга из 2026» bo'lib o'tadi.
+- «2026 va 2027 ni solishtir», «O'tgan yilga nisbatan qanday?» — 📅 yillar bo'yicha kirim, chiqim, ombor, ustalar,
+  xarajatlar, qarzlar.
+- Dashboard: sarlavhada **yil tanlovi**; trendda **14 / 30 kun**; bosiladigan KPI (⚠️ tanqis → ombor jadvali,
+  💳 qarz → do'konlar); **🗄 Ombor** jadvali — qidiruv va «Faqat tanqis» filtri; 🏦 kapital ulushi.
+
+## 👷 Ustalar va ⚖️ tuzatishlar
+
+- «Somadga», «Samadjon», «Самад» → **«Самат уста»**; «Bekzod» → «Бегзод уста»; «Dilmurot» → «Дилмурод уста».
+  Yangi usta faqat tasdiqlansa Справочник «Мастера» ga qo'shiladi.
+- «Корректировка остатка (+/−)» — usta emas: ro'yxatlarda, moslashda va Dashboard «Ustalar bo'yicha sarf» da yo'q.
+
+## ↩️ Xato yopilgan qarzni qaytarish
+
+- Yopilgan qarzning to'lov yozuvini o'chirsangiz yoki summasini kamaytirsangiz, sikl **to'liq qayta ochiladi**:
+  qatorlar «🔴 Активный долг», yashil fon oq bo'ladi, «Дата последнего закрытия» oldingi yopilishga qaytadi (yoki
+  bo'shaydi), Dashboard dan «yopilgan» belgisi yo'qoladi.
+
+## 🗂 Справочник ustunlari
+
+`Ед. изм. | Мастера | Ответственные | Наименование товара (RU) | Наименование (UZ Lotin) | Наименование (UZ Кирилл) | Поставщики`
+— bot ishga tushganda bir marta shu tartibga keltiradi (ma'lumotlar saqlanadi).
+
 ## Sozlamalar (.env)
 
 | O'zgaruvchi | Standart | Izoh |

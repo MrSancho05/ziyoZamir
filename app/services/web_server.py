@@ -35,6 +35,7 @@ from app.locales.texts import get_texts, month_name, weekday_short
 from app.services.categories import label as cat_label
 from app.services.inspect_reports import period_label
 from app.services.other_expenses import category_label as other_label
+from app.services.resolve import is_system_adjustment
 from app.utils.periods import SEASONS, TIMEFRAMES, TF_SEASONAL, TF_YEARLY, WINTER, Range, shifted_range
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,11 @@ class RawData:
     att: Optional[Dict[str, int]] = None
     other_rows: List[Tuple[date, str, float]] = field(default_factory=list)    # 🧾 (kun, kategoriya, summa)
     other_prev: Optional[float] = None
+    catalog: List[Any] = field(default_factory=list)            # 🗄 ombor jadvali (qidiruv / tanqis filtri)
+    archived: bool = False                                      # 📅 o'tgan yil varag'idan
+    today_in: Optional[float] = None                            # 📥 bugungi kirim (so'm)
+    today_out: Optional[float] = None                           # 📤 bugungi chiqim (so'm)
+    years: List[int] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
     built_at: float = 0.0
 
@@ -132,8 +138,28 @@ class DashboardService:
     def today(self) -> date:
         return datetime.now(self._tz).date()
 
-    async def raw(self, tf: str, season: int, offset: int) -> RawData:
-        key = (self.today(), tf, season if tf == TF_SEASONAL else 0, offset)
+    def last_days(self, days: int) -> Range:
+        """📈 Oxirgi 14 / 30 kun (bugungacha) va undan oldingi xuddi shuncha kun."""
+        end = self.today()
+        start = end - timedelta(days=days - 1)
+        return Range(tf=f"last{days}", start=start, end=end, prev_start=start - timedelta(days=days),
+                     prev_end=start - timedelta(days=1))
+
+    def years(self) -> List[int]:
+        """Dashboard yil tanlovi: yil varag'i bor yillar + joriy yil."""
+        cur = self.today().year
+        out = []
+        base = getattr(self._wh, "inventory_base", None)
+        for y in range(cur - 5, cur):
+            try:
+                if base and self._wh.year_title(base, y) == f"{base} {y}":
+                    out.append(y)
+            except Exception:
+                pass
+        return out + [cur]
+
+    async def raw(self, tf: str, season: int, offset: int, days: int = 0) -> RawData:
+        key = (self.today(), tf, season if tf == TF_SEASONAL else 0, offset, days)
         hit = self._cache.get(key)
         if hit is not None and time.monotonic() - hit.built_at < self._ttl:
             return hit
@@ -142,7 +168,8 @@ class DashboardService:
             hit = self._cache.get(key)
             if hit is not None and time.monotonic() - hit.built_at < self._ttl:
                 return hit
-            data = await self._build(shifted_range(tf, self.today(), season, offset))
+            rng = self.last_days(days) if days in (14, 30) else shifted_range(tf, self.today(), season, offset)
+            data = await self._build(rng)
             data.built_at = time.monotonic()
             if len(self._cache) > 200:
                 self._cache.clear()
@@ -152,9 +179,18 @@ class DashboardService:
     async def _build(self, rng: Range) -> RawData:
         d = RawData(rng=rng)
         catalog = []
+        today = self.today()
+        d.years = self.years()
+        past_year = rng.end.year < today.year and bool(getattr(self._wh, "has_year_tab", lambda y: False)(rng.end.year))
         try:
-            catalog = await self._wh.catalog()                          # 60 s katalog keshi
-            d.stock_value = await self._wh.stock_value(fresh=False)
+            if past_year:                                               # 📅 arxiv yil (yashirin varaqlar)
+                catalog = await self._wh.catalog_for_year(rng.end.year)
+                d.archived = True
+                d.stock_value = sum(p.value or p.stock * p.avg_price for p in catalog)
+            else:
+                catalog = await self._wh.catalog()                      # 10 s katalog keshi
+                d.stock_value = await self._wh.stock_value(fresh=False)
+            d.catalog = list(catalog)
             if self.debts is not None:
                 try:
                     d.debt_total, d.debt_stores = await self.debts.total_debt()
@@ -218,11 +254,26 @@ class DashboardService:
             logger.exception("Dashboard: davomatni o'qib bo'lmadi")
             d.errors.append("att")
 
+        if not past_year and self._flows is not None:            # 📥 / 📤 bugun (kun yopilishidan oldin ham)
+            try:
+                deltas = await self._flows.preview(today)
+                stored = await self._flows.summary(today, today)
+                for key, attr in (("inflow", "today_in"), ("outflow", "today_out")):
+                    dl, st = deltas.get(key), stored.get(key)
+                    live = sum(float(r.amount or 0) for r in (dl.new_rows if dl else []))
+                    setattr(d, attr, max(live, float(st.amount) if st else 0.0))
+            except Exception:
+                logger.warning("Dashboard: bugungi kirim / chiqimni o'qib bo'lmadi", exc_info=True)
         try:                                                  # 👷 ustalar bo'yicha material sarfi
-            for e in await self._wh.all_entries("out"):
+            entries = (await self._wh._sheets.run(self._wh._entries_sync, "out",
+                                                  self._wh.year_title(self._wh.outflow_base, rng.end.year))
+                       if past_year and hasattr(self._wh, "outflow_base") else await self._wh.all_entries("out"))
+            for e in entries:
                 if e.day is None or not (rng.start <= e.day <= rng.end):
                     continue
                 who = (e.party or "").strip() or "—"
+                if is_system_adjustment(who):
+                    continue                            # ⚖️ qoldiqni to'g'rilash — usta emas
                 v = float(e.total) if e.total else float(e.qty or 0) * avg.get(e.name.strip().casefold(), 0.0)
                 agg = d.masters.setdefault(who, [0.0, 0.0])
                 agg[0] += v
@@ -306,6 +357,20 @@ class DashboardService:
             other_cats[cat or "—"] = other_cats.get(cat or "—", 0.0) + amount
         other_total = sum(a for *_x, a in d.other_rows) if "other" not in d.errors and getattr(
             self._wh, "other", None) is not None else None
+        from app.services.i18n_names import localize_product_name, localize_unit
+        cap: Dict[str, float] = {}
+        warehouse = []
+        for p in d.catalog:
+            value = p.value or p.stock * p.avg_price
+            label_c = cat_label(p.category, lang) if p.category else other
+            if value > 0:
+                cap[label_c] = cap.get(label_c, 0.0) + value
+            warehouse.append({"name": localize_product_name(p.name, lang), "cat": label_c,
+                              "unit": localize_unit(p.unit, lang), "stock": _n(p.stock), "min": _n(p.min_stock),
+                              "price": round(p.avg_price or 0), "value": round(value), "low": bool(p.is_low)})
+        warehouse.sort(key=lambda x: (not x["low"], -x["value"]))
+        if rng.tf.startswith("last"):
+            label = t["dash_last_days"].format(n=(rng.end - rng.start).days + 1)
         return {
             "ok": True,
             "tf": rng.tf, "season": rng.season if rng.season is not None else WINTER, "offset": offset,
@@ -355,6 +420,13 @@ class DashboardService:
             "low_count": len(d.low),
             "other_categories": [{"name": other_label(c, lang), "value": round(v)} for c, v in
                                  sorted(other_cats.items(), key=lambda kv: -kv[1]) if v > 0],
+            "warehouse": warehouse[:400],
+            "warehouse_count": len(warehouse),
+            "capital_categories": [{"name": k, "value": round(v)} for k, v in sorted(cap.items(), key=lambda kv: -kv[1])],
+            "today": {"inflow": round(d.today_in) if d.today_in is not None else None,
+                      "outflow": round(d.today_out) if d.today_out is not None else None},
+            "year": rng.end.year, "years": d.years, "archived": d.archived, "days": (
+                (rng.end - rng.start).days + 1 if rng.tf.startswith("last") else 0),
             "errors": d.errors,
             "generated_at": datetime.now(self._tz).strftime("%H:%M"),
         }
@@ -390,13 +462,14 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
         try:
             season = int(q.get("season", WINTER))
             offset = int(q.get("offset", "0"))
+            days = int(q.get("days", "0") or 0)
         except ValueError:
             return web.json_response({"ok": False, "error": "bad_request"}, status=400)
         season = season if season in SEASONS else WINTER
         offset = max(-MAX_BACK, min(0, offset))
         lang = q.get("lang", "uz") if q.get("lang") in ("uz", "ru", "cyrl") else "uz"
         started = time.perf_counter()
-        data = await service.raw(tf, season, offset)
+        data = await service.raw(tf, season, offset, days if days in (14, 30) else 0)
         payload = service.render(data, lang, offset)
         payload["ms"] = round((time.perf_counter() - started) * 1000, 1)
         return web.json_response(payload, headers={"Cache-Control": "no-store"})

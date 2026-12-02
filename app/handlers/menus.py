@@ -182,7 +182,7 @@ async def rollover_card(t: Dict[str, str], warehouse, year: int):
 
 @router.callback_query(MnCb.filter(F.a.in_({"rok", "rno"})))
 async def rollover_go(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User,
-                      warehouse=None) -> None:
+                      warehouse=None, bot=None, repo=None, flows=None, shop=None) -> None:
     if callback_data.a == "rno":
         await callback.answer()
         await callback.message.edit_reply_markup(reply_markup=None)
@@ -195,7 +195,7 @@ async def rollover_go(callback: CallbackQuery, callback_data: MnCb, t: Dict[str,
     from app.services import cache_bus
     from app.services.rollover import rollover_new_year
     try:
-        res = await rollover_new_year(warehouse, callback_data.y)
+        res = await rollover_new_year(warehouse, callback_data.y, bot=bot, repo=repo, flows=flows, shop=shop)
     except Exception:
         logger.exception("Yangi yilga o'tib bo'lmadi")
         await callback.message.answer(t["error"])

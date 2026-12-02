@@ -473,6 +473,12 @@ class AIAgent:
                  "qancha qarzmiz, nimalar olingan».",
                  {"store": {"type": S, "description": "Do'kon nomi"}}, ["store"], _perm(Permission.VIEW_DEBTS),
                  self._t_statement),
+            Tool("compare_years", "📅 Yillarni solishtirish (arxiv / yashirin yil varaqlari ham): kirim, chiqim, "
+                 "ombor qiymati, eng ko'p sarflangan tovarlar, ustalar, do'kon va boshqa xarajatlar, qarzlar. "
+                 "«2026 va 2027 ni solishtir», «o'tgan yilga nisbatan qanday?». Bitta yil berilsa — o'sha yil yakuni.",
+                 {"year_a": {"type": N, "description": "Birinchi yil (bo'sh — o'tgan yil)"},
+                  "year_b": {"type": N, "description": "Ikkinchi yil (bo'sh — joriy yil)"}},
+                 [], _perm(Permission.VIEW_DEBTS), self._t_compare_years),
             Tool("get_business_advice", "📈 Biznes maslahatchi: o'lik zaxira, qarz o'sishi, eng katta xarajatlar, "
                  "tanqislar — aniq raqamlar va amaliy tavsiyalar. Natijani oddiy tilda, raqamlar bilan, 5-6 qisqa "
                  "bandda tushuntiring.", {}, [], _perm(Permission.VIEW_DEBTS), self._t_advice),
@@ -864,8 +870,11 @@ class AIAgent:
         new_party = False
         if canon:
             recipient = canon
+        elif _yes(new_recipient):
+            new_party = True                       # foydalanuvchi YANGI usta ekanini tasdiqladi
         elif similar:
-            return {"error": "ambiguous recipient — ask which master", "candidates": similar}
+            return {"error": "ambiguous recipient — ask which master, or confirm it is a NEW person "
+                             "(then new_recipient=yes)", "candidates": similar}
         elif not _yes(new_recipient):
             return {"error": "new master — not in Справочник. Ask the user to confirm adding it "
                              "(then call again with new_recipient=yes)",
@@ -1537,6 +1546,37 @@ class AIAgent:
                 "cycle_purchased": _r(b.cycle_purchased), "cycle_paid": _r(b.cycle_paid), "entries": len(entries),
                 "note": "Only transactions after the last closing date are counted."}
 
+    async def _t_compare_years(self, ctx: Ctx, year_a: Any = None, year_b: Any = None) -> Any:
+        from app.services.rollover import year_summary
+        cur = self.today().year
+        b = int(_num(year_b) or cur)
+        a = int(_num(year_a) or (b - 1))
+        if not (2000 < a <= cur and 2000 < b <= cur):
+            return {"error": "years must be between 2001 and the current year"}
+        res = {}
+        for y in dict.fromkeys((a, b)):
+            s = await year_summary(self._wh, y, flows=self._flows, shop=self._shop, debts=self._debts,
+                                   today=self.today())
+            for key in ("inflow", "outflow"):
+                for x in (s.get(key) or {}).get("top", []):
+                    x["display_name"] = localize_product_name(x["name"], ctx.lang)
+            res[str(y)] = s
+
+        def delta(path):
+            def get(y):
+                v = res.get(str(y), {})
+                for k in path:
+                    v = (v or {}).get(k) if isinstance(v, dict) else None
+                return v
+            va, vb = get(a), get(b)
+            if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and va:
+                return round((vb - va) * 100 / va, 1)
+            return None
+        ctx.analytic = True
+        return {"years": res, "change_pct": {"inflow": delta(("inflow", "sum")), "outflow": delta(("outflow", "sum")),
+                                             "shop": delta(("shop",)), "other": delta(("other", "sum"))},
+                "note": f"Current year {cur} is counted up to today."}
+
     async def _t_advice(self, ctx: Ctx) -> Any:
         from app.services.advisor import recommendations, snapshot
         snap = await snapshot(self._wh, self._flows, self._shop, self._debts, self.today())
@@ -1831,7 +1871,8 @@ class AIAgent:
                       "Akfa Plast deb o'zgartir»); change amount/description/date of a past or today credit purchase or "
                       "payment -> edit_supplier_debt_entry; delete one credit/payment row -> delete_supplier_debt_entry; "
                       "store statement PDF (only after last closing) -> get_store_statement; business advice -> "
-                      "get_business_advice; new year rollover -> draft_year_rollover; "
+                      "get_business_advice; compare years / last year -> compare_years; "
+                      "new year rollover -> draft_year_rollover; "
                       "remove a store completely -> delete_supplier_store («Akfa do'konini tizimdan butunlay o'chir»). "
                       "«kecha» = yesterday's date. If several entries match, show them with # and ask which one. To edit or delete: call find_entries "
                       "first, then use the exact `row`; if several rows match, ask which one. For compound commands "

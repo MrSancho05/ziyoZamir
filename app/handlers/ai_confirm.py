@@ -244,7 +244,7 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         return await _execute_attendance(draft, t, user, attendance, att_store, settings, bot, repo)
     if kind == "rollover":
         from app.services.rollover import rollover_new_year
-        res = await rollover_new_year(warehouse, int(p["year"]))
+        res = await rollover_new_year(warehouse, int(p["year"]), bot=bot, repo=repo, flows=flows, shop=shop)
         if res.nothing:
             raise DraftFailed(t["ro_nothing"].format(year=p["year"], old=int(p["year"]) - 1))
         return t["ro_done"].format(year=p["year"], n=len(res.carried), value=_n(res.carried_value),

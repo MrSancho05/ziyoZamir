@@ -15,6 +15,16 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 from app.services.search import normalize
 
 THRESHOLD = 0.72
+MASTER_THRESHOLD = 0.68              # ustalar: talaffuz (fonetik) o'xshashligi
+
+# 📦 tizim yozuvlari (⚖️ qoldiqni to'g'rilash) — usta EMAS: ro'yxatlar, moslash va Dashboard dan chiqariladi
+SYSTEM_ADJUSTMENT_RECIPIENTS = frozenset({"Корректировка остатка (-)", "Корректировка остатка (+)",
+                                          "Корректировка остатка"})
+
+
+def is_system_adjustment(name: str) -> bool:
+    s = " ".join(str(name or "").split()).casefold()
+    return bool(s) and (s in {x.casefold() for x in SYSTEM_ADJUSTMENT_RECIPIENTS} or s.startswith("корректировка остатка"))
 
 # yordamchi so'zlar (normalize dan keyin, lotin): usta, aka, do'kon, magazin...
 _FILLER = {"usta", "ustasi", "ustaga", "ustadan", "ustani", "aka", "akaga", "opa", "dokon", "dokoni", "dokonidan",
@@ -147,6 +157,79 @@ def canonical_unit(text: str, units: Sequence[str]) -> Optional[str]:
 
 def is_known_unit(text: str) -> bool:
     return normalize(str(text or "").rstrip(".")).replace(" ", "") in _UNIT_INDEX
+
+
+# ---------------- 👷 ustalar: fonetik moslash ----------------
+_MASTER_TITLES = {"usta", "ustasi", "ustaga", "ustadan", "ustani", "ustam", "aka", "akaga", "aga", "master", "mastera",
+                  "masteru", "bratan", "brat"}
+# o'zbek / rus yozilishidagi tez-tez almashadigan tovushlar (lotin, normalize dan keyin)
+_FOLD = (("sh", "s"), ("ch", "c"), ("ts", "c"), ("x", "h"), ("q", "k"), ("g", "k"), ("o", "a"), ("u", "a"),
+         ("e", "i"), ("y", "i"), ("d", "t"), ("b", "p"), ("z", "s"), ("v", "f"), ("w", "f"), ("j", "c"))
+
+
+def phonetic(word: str) -> str:
+    """«Somad», «Samat», «Самад» -> «samat»; «Bekzod», «Бегзод» -> «pikset»; ь / ъ / ' olib tashlanadi."""
+    w = normalize(word).replace(" ", "")
+    for a, b in _FOLD:
+        w = w.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", w)
+
+
+def master_core(name: str) -> List[str]:
+    """«Samat ustaga», «Самат уста», «Somadga» -> ["samat"] / ["somad"] (unvon va qo'shimchalarsiz)."""
+    words = [w for w in normalize(name).split() if w and w not in _MASTER_TITLES]
+    return [_strip(w) for w in words if _strip(w) not in _MASTER_TITLES] or [_strip(w) for w in normalize(name).split()]
+
+
+def _master_score(query: str, cand: str) -> float:
+    qw, cw = master_core(query), master_core(cand)
+    if not qw or not cw:
+        return 0.0
+    best = 0.0
+    q_all, c_all = phonetic("".join(qw)), phonetic("".join(cw))
+    if q_all and q_all == c_all:
+        return 1.0
+    best = max(best, 1.0 - levenshtein(q_all, c_all) / max(len(q_all), len(c_all), 1))
+    for a in qw:
+        pa = phonetic(a)
+        for b in cw:
+            pb = phonetic(b)
+            if not pa or not pb:
+                continue
+            sim = 1.0 - levenshtein(pa, pb) / max(len(pa), len(pb))
+            if len(pa) >= 4 and len(pb) >= 4 and (pb.startswith(pa) or pa.startswith(pb)) \
+                    and min(len(pa), len(pb)) / max(len(pa), len(pb)) >= 0.5:
+                sim = max(sim, 0.9)                      # «Samadjon» -> «Самат уста»
+            best = max(best, sim * (1.0 if len(qw) == 1 or len(cw) == 1 else 0.95))
+    return best
+
+
+def resolve_master_name(query: str, masters: Iterable[str],
+                        threshold: float = MASTER_THRESHOLD) -> Tuple[Optional[str], List[str]]:
+    """👷 Aytilgan ism -> Справочник «Мастера» dagi aniq nom («Samadga», «Somadga» -> «Самат уста»).
+    Tizim yozuvlari («Корректировка остатка …») hech qachon nomzod bo'lmaydi. Ikki nomzod deyarli teng bo'lsa —
+    None (foydalanuvchidan so'raladi). Mos kelmasa — None: yangi usta faqat tasdiq bilan qo'shiladi."""
+    query = " ".join(str(query or "").split())
+    cands = [c for c in dict.fromkeys(str(x).strip() for x in masters) if c and not is_system_adjustment(c)]
+    if not query or not cands or is_system_adjustment(query):
+        return None, []
+    qn = normalize(query).replace(" ", "")
+    for c in cands:
+        if normalize(c).replace(" ", "") == qn:
+            return c, [c]
+    scored = sorted(((_master_score(query, c), c) for c in cands), key=lambda x: -x[0])
+    good = [(s, c) for s, c in scored if s >= threshold]
+    if not good:
+        return None, [c for s, c in scored[:3] if s >= threshold - 0.15]
+    top = [c for s, c in good if good[0][0] - s < 0.03]
+    if len(top) > 1:
+        # bir xil odam ikki marta yozilgan («Дилмурод» va «Дилмурод уста») — Справочник dagi birinchisi
+        keys = {phonetic("".join(master_core(c))) for c in top}
+        if len(keys) == 1:
+            return min(top, key=cands.index), [c for _s, c in good[:5]]
+        if good[0][0] < 0.99:
+            return None, [c for _s, c in good[:5]]
+    return good[0][1], [c for _s, c in good[:5]]
 
 
 _SPLIT = re.compile(r"\s*[,;]\s*")

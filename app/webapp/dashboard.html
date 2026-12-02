@@ -183,6 +183,31 @@
   .tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 99px; margin-left: 6px; vertical-align: 1px; }
   .tag.ok { color: var(--good); background: rgba(52,211,153,.15); } .tag.act { color: var(--warn); background: rgba(251,191,36,.15); }
   .tx.closed { opacity: .72; }
+  /* --- v20: yil tanlovi, KPI bosish, trend 14/30, ombor jadvali --- */
+  .yearsel { border: 1px solid var(--stroke); background: var(--glass); color: var(--text); border-radius: 12px; padding: 8px 10px;
+    font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; }
+  .kpi.click { cursor: pointer; transition: transform .15s, box-shadow .25s; }
+  .kpi.click:active { transform: scale(.97); }
+  .seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--faint); }
+  .seg button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 700; padding: 6px 10px;
+    border-radius: 9px; cursor: pointer; }
+  .seg button.on { background: var(--glass-strong); color: var(--text); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .tools { display: flex; gap: 8px; margin: 10px 0 6px; flex-wrap: wrap; }
+  .tools input { flex: 1; min-width: 150px; border: 1px solid var(--stroke); background: var(--faint); color: var(--text); border-radius: 12px;
+    padding: 9px 12px; font: inherit; font-size: 14px; outline: none; }
+  .tools input:focus { border-color: var(--accent); }
+  .tools button { border: 1px solid var(--stroke); background: var(--glass); color: var(--text); border-radius: 12px; padding: 8px 12px;
+    font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; }
+  .tools button.on { border-color: var(--bad); color: var(--bad); background: rgba(251,113,133,.12); }
+  .wtable { display: grid; gap: 0; margin-bottom: 6px; max-height: 520px; overflow-y: auto; }
+  .wrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 9px 4px; border-top: 1px solid var(--faint); }
+  .wrow .nm { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wrow .meta { color: var(--muted); font-size: 11.5px; }
+  .wrow .v { text-align: right; font-weight: 700; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .wrow.low .nm { color: var(--bad); }
+  .arch { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--warn); }
+  .flash { animation: flash 1.2s ease; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 0 rgba(109,139,255,.0); } 30% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: var(--shadow); } }
   @media (max-width: 360px) { .kpi .k-val { font-size: 19px; } .tabs button { font-size: 12px; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .rise { opacity: 1; transform: none; } }
 </style>
@@ -195,9 +220,10 @@
       <div class="logo">📊</div>
       <div>
         <h1 id="t-title">Jonli Dashboard</h1>
-        <div class="sub"><span id="t-sub">Ziyo Zamir MCHJ</span></div>
+        <div class="sub"><span id="t-sub">Ziyo Zamir MCHJ</span><span class="arch" id="arch"></span></div>
       </div>
     </div>
+    <select class="yearsel" id="year" aria-label="Year"></select>
   </header>
 
   <div class="tabs glass rise" id="tabs" style="animation-delay:.05s"><div class="pill" id="pill"></div></div>
@@ -220,7 +246,7 @@
     <div class="chart sm" id="c-flow"></div>
   </div>
 
-  <div class="card glass rise" style="animation-delay:.33s">
+  <div class="card glass rise" id="debt-card" style="animation-delay:.33s">
     <h2><span id="t-debts">💳 Do'konlar qarzi</span><span class="hint" id="debt-hint"></span></h2>
     <div class="eq" id="debt-eq"></div>
     <div class="chart sm" id="c-debt"></div>
@@ -228,7 +254,8 @@
   </div>
 
   <div class="card glass rise" style="animation-delay:.35s">
-    <h2><span id="t-trend">Xarajat va sarf dinamikasi</span><span class="hint" id="t-trend-hint"></span></h2>
+    <h2><span id="t-trend">Xarajat va sarf dinamikasi</span><span class="seg" id="tseg"><button data-d="0" class="on">●</button><button data-d="14">14</button><button data-d="30">30</button></span></h2>
+    <div class="hint" id="t-trend-hint" style="color:var(--muted);font-size:12px;margin:2px 2px 0"></div>
     <div class="legend"><span><i style="background:var(--accent)"></i><span id="t-lg-shop">Do'kon</span></span>
       <span><i style="background:var(--accent2)"></i><span id="t-lg-out">Material sarfi</span></span></div>
     <div class="chart" id="c-trend"></div>
@@ -242,6 +269,11 @@
   <div class="card glass rise" style="animation-delay:.42s">
     <h2><span id="t-cats">Kategoriya bo'yicha sarf</span></h2>
     <div class="chart sm" id="c-donut"></div>
+  </div>
+
+  <div class="card glass rise" style="animation-delay:.44s">
+    <h2><span id="t-capcat">🏦 Kapital ulushi (kategoriyalar)</span><span class="hint" id="capcat-hint"></span></h2>
+    <div class="chart sm" id="c-capcat"></div>
   </div>
 
   <div class="card glass rise" style="animation-delay:.49s">
@@ -267,6 +299,12 @@
   <div class="card glass rise" style="animation-delay:.63s">
     <h2><span id="t-def">Tanqis tovarlar</span><span class="hint" id="def-count"></span></h2>
     <div class="deficit" id="deficit"></div>
+  </div>
+
+  <div class="card glass rise" id="wcard" style="animation-delay:.66s">
+    <h2><span id="t-wh">🗄 Ombor</span><span class="hint" id="wh-hint"></span></h2>
+    <div class="tools"><input id="wsearch" type="search" autocomplete="off"><button id="wlow">⚠️</button></div>
+    <div class="wtable" id="wtable"></div>
   </div>
 
   <footer id="foot">Ziyo Zamir MCHJ · Asia/Tashkent</footer>
@@ -303,7 +341,10 @@
       debts: "💳 Do'konlar qarzi", debtNow: "Joriy qarz", credit: "Davrda qarzga", paid: "Davrda to'landi",
       bought: "olingan", payd: "to'langan", last: "oxirgi", history: "Operatsiyalar tarixi", noDebts: "Do'konlarga qarz yo'q",
       top5: "🏅 Top-5 materiallar", byValue: "qiymat bo'yicha", masters: "👷 Ustalar bo'yicha sarf", ops: "amal", closed: "Yopilgan",
-      lastClosed: "Oxirgi yopilgan", paidPct: "to'langan", active: "Faol", cycle: "joriy sikl" },
+      lastClosed: "Oxirgi yopilgan", paidPct: "to'langan", active: "Faol", cycle: "joriy sikl",
+      today: "Bugun: kirim / chiqim", deficitK: "Tanqis tovarlar", capcat: "🏦 Kapital ulushi (kategoriyalar)",
+      wh: "🗄 Ombor", search: "Qidirish: nom yoki kategoriya…", onlyLow: "Faqat tanqis", archived: "arxiv",
+      trendDays: "kun", ofTotal: "dan", noMatch: "Hech narsa topilmadi" },
     ru: { title: "Живой дашборд", tabs: ["День", "Неделя", "Месяц", "Сезон", "Год"],
       seasons: ["❄️ Зима", "🌸 Весна", "☀️ Лето", "🍂 Осень"], prev: "Назад", next: "Вперёд",
       shop: "Расход магазина", stock: "Стоимость склада", cons: "Расход материалов", att: "Посещаемость",
@@ -323,7 +364,10 @@
       debts: "💳 Долги магазинам", debtNow: "Текущий долг", credit: "В долг за период", paid: "Оплачено за период",
       bought: "куплено", payd: "оплачено", last: "посл.", history: "История операций", noDebts: "Долгов магазинам нет",
       top5: "🏅 Топ-5 материалов", byValue: "по стоимости", masters: "👷 Расход по мастерам", ops: "оп.", closed: "Закрыт",
-      lastClosed: "Последнее закрытие", paidPct: "оплачено", active: "Активный", cycle: "текущий цикл" },
+      lastClosed: "Последнее закрытие", paidPct: "оплачено", active: "Активный", cycle: "текущий цикл",
+      today: "Сегодня: приход / расход", deficitK: "Дефицит", capcat: "🏦 Доля капитала (категории)",
+      wh: "🗄 Склад", search: "Поиск: название или категория…", onlyLow: "Только дефицит", archived: "архив",
+      trendDays: "дн", ofTotal: "из", noMatch: "Ничего не найдено" },
   };
   // Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (bot bilan bir xil qoidalar)
   function toCyrl(s) {
@@ -389,7 +433,7 @@
 
   // ---------- holat ----------
   const TF = ["d", "w", "m", "s", "y"];
-  const state = { tf: "w", season: currentSeason(), offset: 0, data: null, busy: false, reqId: 0 };
+  const state = { tf: "w", season: currentSeason(), offset: 0, days: 0, data: null, busy: false, reqId: 0, wq: "", wlow: false };
   try { const saved = JSON.parse(localStorage.getItem("zz_dash") || "{}"); if (TF.includes(saved.tf)) state.tf = saved.tf; if ([0,1,2,3].includes(saved.season)) state.season = saved.season; } catch (e) {}
   function currentSeason() { const m = new Date().getMonth() + 1; return m === 12 || m <= 2 ? 0 : m <= 5 ? 1 : m <= 8 ? 2 : 3; }
   function save() { try { localStorage.setItem("zz_dash", JSON.stringify({ tf: state.tf, season: state.season })); } catch (e) {} }
@@ -429,12 +473,13 @@
   $("t-trend").textContent = L.trend; $("t-lg-shop").textContent = L.lgShop; $("t-lg-out").textContent = L.lgOut;
   $("t-cap").textContent = L.cap; $("t-lg-shop2").textContent = L.lgShop; $("t-lg-other2").textContent = L.lgOther;
   $("t-lg-in2").textContent = L.lgIn; $("t-debts").textContent = L.debts; $("t-top5").textContent = L.top5; $("t-masters").textContent = L.masters;
-  $("t-cats").textContent = L.cats; $("t-other").textContent = L.otherTitle; $("t-att").textContent = L.attTitle; $("t-top").textContent = L.top; $("t-def").textContent = L.def;
+  $("t-cats").textContent = L.cats; $("t-capcat").textContent = L.capcat; $("t-wh").textContent = L.wh;
+  $("wsearch").placeholder = L.search; $("wlow").textContent = "⚠️ " + L.onlyLow; $("t-other").textContent = L.otherTitle; $("t-att").textContent = L.attTitle; $("t-top").textContent = L.top; $("t-def").textContent = L.def;
 
   const tabs = $("tabs"), pill = $("pill"), seasonsEl = $("seasons");
   L.tabs.forEach((name, i) => {
     const b = document.createElement("button"); b.textContent = name; b.dataset.tf = TF[i];
-    b.onclick = () => { if (state.tf === TF[i]) return; haptic(); state.tf = TF[i]; state.offset = 0; save(); syncControls(); load(); };
+    b.onclick = () => { if (state.tf === TF[i] && !state.days) return; haptic(); state.tf = TF[i]; state.offset = 0; state.days = 0; save(); syncControls(); load(); };
     tabs.appendChild(b);
   });
   L.seasons.forEach((name, i) => {
@@ -451,8 +496,27 @@
     [...seasonsEl.children].forEach(b => b.classList.toggle("on", Number(b.dataset.s) === state.season));
     $("next").disabled = state.offset >= 0;
   }
-  $("prev").onclick = () => { if (state.offset <= -60) return; haptic(); state.offset -= 1; syncControls(); load(); };
-  $("next").onclick = () => { if (state.offset >= 0) return; haptic(); state.offset += 1; syncControls(); load(); };
+  $("prev").onclick = () => { if (state.offset <= -60) return; haptic(); state.offset -= 1; state.days = 0; syncControls(); load(); };
+  $("next").onclick = () => { if (state.offset >= 0) return; haptic(); state.offset += 1; state.days = 0; syncControls(); load(); };
+  // 📈 trend: joriy davr / oxirgi 14 / 30 kun
+  [...$("tseg").children].forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.d); if (state.days === d) return; haptic(); state.days = d; state.offset = d ? 0 : state.offset; load();
+  });
+  // 📅 yil tanlovi: joriy yil — tanlangan davr; o'tgan yil — butun yil (arxiv varaqlari)
+  $("year").onchange = () => {
+    const y = Number($("year").value), cur = new Date().getFullYear(); haptic();
+    state.days = 0;
+    if (y >= cur) { state.offset = 0; } else { state.tf = "y"; state.offset = y - cur; }
+    save(); syncControls(); load();
+  };
+  // 🗄 ombor jadvali: qidiruv va tanqis filtri
+  $("wsearch").addEventListener("input", e => { state.wq = e.target.value; if (state.data) renderWarehouse(state.data); });
+  $("wlow").onclick = () => { haptic(); state.wlow = !state.wlow; $("wlow").classList.toggle("on", state.wlow); if (state.data) renderWarehouse(state.data); };
+  function focusCard(id, low) {
+    const el = $(id); if (!el) return;
+    if (low != null) { state.wlow = low; $("wlow").classList.toggle("on", low); if (state.data) renderWarehouse(state.data); }
+    el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  }
   // badge ustida chapga / o'ngga surish — davrlar bo'ylab yurish
   let sx = null;
   document.querySelector(".nav").addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, { passive: true });
@@ -468,13 +532,17 @@
     { id: "cons", ico: "🔧", name: L.cons, glow: "rgba(219,39,119,.30)" },
     { id: "att", ico: "👥", name: L.att, glow: "rgba(52,211,153,.35)" },
     { id: "other", ico: "🧾", name: L.other, glow: "rgba(251,191,36,.35)", wide: true },
-    { id: "debt", ico: "💳", name: L.debt, glow: "rgba(248,113,113,.35)", wide: true },
+    { id: "debt", ico: "💳", name: L.debt, glow: "rgba(248,113,113,.35)", click: () => focusCard("debt-card") },
+    { id: "today", ico: "⚡", name: L.today, glow: "rgba(109,139,255,.35)" },
+    { id: "def", ico: "⚠️", name: L.deficitK, glow: "rgba(251,113,133,.35)", click: () => focusCard("wcard", true) },
   ];
+  KPI[1].click = () => focusCard("wcard", false);
   $("kpis").innerHTML = KPI.map((k, i) => `
-    <div class="kpi glass rise${k.wide ? " wide" : ""}" style="--glow:${k.glow};animation-delay:${.15 + i * .06}s">
+    <div class="kpi glass rise${k.wide ? " wide" : ""}${k.click ? " click" : ""}" id="kp-${k.id}" style="--glow:${k.glow};animation-delay:${.15 + i * .06}s">
       <div class="k-ico">${k.ico}</div><div class="k-name">${esc(k.name)}</div>
       <div class="k-val" id="kv-${k.id}">—</div><div class="chip" id="kc-${k.id}">…</div>
     </div>`).join("");
+  KPI.forEach(k => { if (k.click) $("kp-" + k.id).onclick = () => { haptic(); k.click(); }; });
 
   function deltaChip(el, delta, invert = false) {
     if (delta == null) { el.className = "chip"; el.textContent = L.noPrev; return; }
@@ -503,6 +571,11 @@
     countUp($("kv-debt"), db.value, money);
     const dc = $("kc-debt"); dc.className = "chip " + (db.value > 0 ? "warn" : "good");
     dc.textContent = db.value == null ? "—" : `🏪 ${db.stores || 0} ${L.debtStores}`;
+    const td = d.today || {};
+    $("kv-today").innerHTML = td.inflow == null ? "—" : `${compact(td.inflow)}<small> / ${compact(td.outflow)}</small>`;
+    const tc = $("kc-today"); tc.className = "chip"; tc.textContent = td.inflow == null ? (d.archived ? L.archived : "—") : `📥 / 📤 ${L.cur}`;
+    countUp($("kv-def"), d.low_count, v => `${Math.round(v)}<small>${L.items}</small>`);
+    const fc = $("kc-def"); fc.className = "chip " + (d.low_count ? "up" : "good"); fc.textContent = d.low_count ? "⚠️ 👉" : "✅";
   }
 
   // ---------- grafiklar ----------
@@ -586,6 +659,42 @@
         itemStyle: { borderRadius: 10, shadowBlur: 22, shadowColor: "rgba(109,139,255,.35)" }, label: { show: false },
         emphasis: { scale: true, scaleSize: 8, itemStyle: { shadowBlur: 32 } }, data }],
     }, true);
+  }
+
+  function renderCapCat(d) {
+    const c = chart("c-capcat"); if (!c) return;
+    c.__render = () => renderCapCat(d);
+    const data = (d.capital_categories || []).map((x, i) => ({ name: x.name, value: x.value, itemStyle: { color: PALETTE[(i + 2) % PALETTE.length] } }));
+    const total = data.reduce((a, b) => a + b.value, 0);
+    $("capcat-hint").textContent = total ? `${compact(total)} ${L.cur}` : "";
+    if (!total) { c.clear(); c.setOption({ graphic: [{ type: "text", left: "center", top: "middle", style: { text: L.noData, fill: css("--muted"), font: "14px sans-serif" } }] }); return; }
+    c.setOption({
+      animationDuration: 1300, animationEasing: "cubicOut",
+      tooltip: { ...tooltipBase(), trigger: "item", formatter: p => `${esc(p.name)}<br>${fmt(p.value)} ${L.cur} · ${p.percent}%` },
+      legend: { bottom: 0, left: "center", icon: "circle", itemWidth: 9, itemHeight: 9, textStyle: { ...baseText(), fontSize: 11.5 }, type: "scroll" },
+      series: [{ type: "pie", roseType: "radius", radius: ["22%", "74%"], center: ["50%", "44%"], padAngle: 1,
+        itemStyle: { borderRadius: 8 }, label: { show: false }, emphasis: { scale: true, scaleSize: 6 }, data }],
+    }, true);
+  }
+
+  function renderWarehouse(d) {
+    const all = d.warehouse || [];
+    const q = state.wq.trim().toLowerCase();
+    const rows = all.filter(x => (!state.wlow || x.low) && (!q || (x.name + " " + x.cat).toLowerCase().includes(q)));
+    $("wh-hint").textContent = `${rows.length} ${L.ofTotal} ${d.warehouse_count || all.length}${d.archived ? " · " + L.archived + " " + d.year : ""}`;
+    const el = $("wtable");
+    if (!rows.length) { el.innerHTML = `<div class="empty">${L.noMatch}</div>`; return; }
+    el.innerHTML = rows.slice(0, 300).map(x => `
+      <div class="wrow${x.low ? " low" : ""}"><div style="min-width:0"><div class="nm">${x.low ? "⚠️ " : ""}${esc(x.name)}</div>
+        <div class="meta">${esc(x.cat)} · ${L.stockLbl}: ${fmt(x.stock)} ${esc(x.unit)} · ${L.norm}: ${fmt(x.min)}</div></div>
+        <div class="v">${compact(x.value)} <span class="meta">${L.cur}</span></div></div>`).join("");
+  }
+
+  function renderYears(d) {
+    const sel = $("year"), ys = d.years || [d.year];
+    sel.innerHTML = ys.map(y => `<option value="${y}"${y === d.year ? " selected" : ""}>${y}</option>`).join("");
+    $("arch").textContent = d.archived ? `🗄 ${L.archived} ${d.year}` : "";
+    [...$("tseg").children].forEach(b => b.classList.toggle("on", Number(b.dataset.d) === (d.days || 0)));
   }
 
   function renderGauge(d) {
@@ -768,7 +877,7 @@
     const id = ++state.reqId;
     document.body.classList.add("loading");
     $("kpis").classList.add("skeleton");
-    const q = new URLSearchParams({ tf: state.tf, season: state.season, offset: state.offset, lang: LANG });
+    const q = new URLSearchParams({ tf: state.tf, season: state.season, offset: state.offset, lang: LANG, days: state.days });
     try {
       const res = await fetch("api/dashboard?" + q, { headers: { "X-Telegram-Init-Data": initData } });
       const data = await res.json().catch(() => ({ ok: false }));
@@ -797,7 +906,7 @@
       : `${f(d.range.start).slice(0, 5)} — ${f(d.range.end)} · ${days} ${L.days}`;
     $("next").disabled = !d.can_next; $("prev").disabled = !d.can_prev;
     renderKpis(d); renderCapital(d); renderDebts(d); renderTrend(d); renderOther(d); renderDonut(d); renderGauge(d);
-    renderTop(d); renderTop5(d); renderMasters(d); renderDeficit(d);
+    renderTop(d); renderTop5(d); renderMasters(d); renderDeficit(d); renderCapCat(d); renderWarehouse(d); renderYears(d);
     $("foot").textContent = `${L.updated}: ${d.generated_at} · ${d.ms} ${L.ms} · Asia/Tashkent`;
   }
 

@@ -2261,6 +2261,48 @@ _V18_TEXTS = {
 }
 for _lang, _texts in _V18_TEXTS.items():
     TEXTS[_lang].update(_texts)
+
+# ---------------- v20: 📅 yil varaqlari, yillik hisobot, yillarni solishtirish ----------------
+_V20_TEXTS = {
+    "uz": {
+        "ro_confirm": "📅 <b>Yangi yilga o'tish: {year}</b>\n\n1️⃣ {old} yil yakuni bo'yicha PDF hisobot Bossga yuboriladi.\n2️⃣ «Приход {year}», «Расход {year}», «Остатки и Расходы {year}», «Прочие расходы {year}», «Долги магазинам {year}», «Баланс магазинов {year}» yaratiladi; {old} yil varaqlari <b>yashiriladi</b> (o'chirilmaydi).\n3️⃣ Yangi yilga o'tkaziladi: <b>{n}</b> ta tovar, {value} so'm ({names}…). Ochiq do'kon qarzlari ham o'tadi.\n⛔ Narxi 0 bo'lgani uchun o'tkazilmaydi: {skipped} ta.\n\nDavom etilsinmi?",
+        "ro_done": "📅 <b>{year}-yilga o'tildi.</b>\n🗂 {year} yil varaqlari yaratildi, {old} yil varaqlari yashirildi (ma'lumot saqlanadi).\n📦 O'tkazildi: {n} ta tovar ({value} so'm).\n⛔ Narxsiz o'tkazilmadi: {skipped} ta.",
+        "ro_already": "✅ {year}-yil varaqlari allaqachon ishlayapti.",
+        "ro_nothing": "ℹ️ {old}-yil varaqlari yo'q — hozir {year}-yil varaqlari ishlayapti. Keyingi o'tish 1-yanvar 00:05 da avtomatik.",
+        "yr_title": "Ziyo Zamir MCHJ — {year} yil yakuni",
+        "yr_sub": "Davr: {start} — {end} · Asia/Tashkent",
+        "yr_file": "Ziyo_Zamir_Yillik_Hisobot_{year}.pdf",
+        "yr_caption": "📊 <b>{year} yil yakuni</b> — yillik hisobot ilovada.",
+        "yr_kpi_in": "Jami kirim (so'm)", "yr_kpi_out": "Jami chiqim / sarf (so'm)", "yr_kpi_stock": "Ombor qiymati (so'm)",
+        "yr_kpi_debt": "Do'konlarga ochiq qarz (so'm)", "yr_kpi_shop": "Do'kon xarajati (so'm)",
+        "yr_kpi_other": "Boshqa xarajatlar (so'm)",
+        "yr_sec_top": "Eng ko'p sarflangan materiallar", "yr_sec_masters": "Ustalar bo'yicha sarf (tuzatishlarsiz)",
+        "yr_sec_debts": "Do'kon qarzlari — yil davomida qarzga olingan: {credit}, to'langan: {paid}",
+        "yr_sec_other": "Boshqa xarajatlar — kategoriyalar",
+        "yr_col_qty": "Miqdor", "yr_col_sum": "Summa (so'm)", "yr_col_master": "Usta", "yr_col_ops": "Amallar",
+        "dash_last_days": "Oxirgi {n} kun",
+    },
+    "ru": {
+        "ro_confirm": "📅 <b>Переход на новый год: {year}</b>\n\n1️⃣ Боссу отправляется PDF‑отчёт по итогам {old} года.\n2️⃣ Создаются «Приход {year}», «Расход {year}», «Остатки и Расходы {year}», «Прочие расходы {year}», «Долги магазинам {year}», «Баланс магазинов {year}»; листы {old} года <b>скрываются</b> (не удаляются).\n3️⃣ Переносится: <b>{n}</b> товаров на {value} сум ({names}…). Открытые долги магазинам тоже переносятся.\n⛔ Не переносятся из‑за нулевой цены: {skipped}.\n\nПродолжить?",
+        "ro_done": "📅 <b>Переход на {year} год выполнен.</b>\n🗂 Листы {year} года созданы, листы {old} года скрыты (данные сохранены).\n📦 Перенесено: {n} товаров ({value} сум).\n⛔ Без цены не перенесено: {skipped}.",
+        "ro_already": "✅ Листы {year} года уже работают.",
+        "ro_nothing": "ℹ️ Листов {old} года нет — сейчас работают листы {year} года. Следующий переход — автоматически 1 января в 00:05.",
+        "yr_title": "Ziyo Zamir MCHJ — итоги {year} года",
+        "yr_sub": "Период: {start} — {end} · Asia/Tashkent",
+        "yr_file": "Ziyo_Zamir_Godovoy_Otchet_{year}.pdf",
+        "yr_caption": "📊 <b>Итоги {year} года</b> — годовой отчёт во вложении.",
+        "yr_kpi_in": "Всего приход (сум)", "yr_kpi_out": "Всего расход (сум)", "yr_kpi_stock": "Стоимость склада (сум)",
+        "yr_kpi_debt": "Открытый долг магазинам (сум)", "yr_kpi_shop": "Расходы магазина (сум)",
+        "yr_kpi_other": "Прочие расходы (сум)",
+        "yr_sec_top": "Самые расходуемые материалы", "yr_sec_masters": "Расход по мастерам (без корректировок)",
+        "yr_sec_debts": "Долги магазинам — за год взято в долг: {credit}, оплачено: {paid}",
+        "yr_sec_other": "Прочие расходы — по категориям",
+        "yr_col_qty": "Количество", "yr_col_sum": "Сумма (сум)", "yr_col_master": "Мастер", "yr_col_ops": "Операций",
+        "dash_last_days": "Последние {n} дней",
+    },
+}
+for _lang, _texts in _V20_TEXTS.items():
+    TEXTS[_lang].update(_texts)
 LEGACY_TEXTS.setdefault("btn_my", set()).update({"🙋 Mening davomatim", "🙋 Моя посещаемость", "🙋 Менинг давоматим"})
 
 # 👣 Qadamlar: Kirim — 1 mahsulot, 2 miqdor, 3 narx, 4 do'kon; Chiqim — 1 mahsulot, 2 miqdor, 3 usta, 4 maqsad
@@ -2286,6 +2328,8 @@ TEXTS["cyrl"].update({
     "choose_language": "Iltimos, tilni tanlang / Илтимос, тилни танланг / Пожалуйста, выберите язык:",
     "sa_deficit_file": "танқис_маҳсулотлар.pdf",
     "unp_pdf_file": "нархи_йўқ_товарлар.pdf",
+    "yr_file": "Ziyo_Zamir_Yillik_Hisobot_{year}.pdf",
+    "yr_title": "Ziyo Zamir MCHJ — {year} йил якуни",
     "sa_new_file": "янги_маҳсулотлар.pdf",
     "ai_offtopic": "⚠️ Мен фақат Ziyo Zamir MCHJ омбори, харажатлари ва давомати бўйича ишга оид саволларга жавоб бераман.",
 })

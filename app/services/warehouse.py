@@ -33,6 +33,7 @@ from gspread.exceptions import WorksheetNotFound
 from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 
 from app.services import cache_bus
+from app.services.resolve import is_system_adjustment
 from app.services.categories import merge as merge_categories
 from app.services.flows_grid import parse_cell_date
 from app.services.kromka import CATEGORY as KROMKA_CATEGORY
@@ -47,9 +48,11 @@ YELLOW = {"red": 1.0, "green": 0.95, "blue": 0.6}      # "Narxi keyin kiritiladi
 UNITS = ("шт", "кг", "м", "рулон", "упак")
 # Справочник ustunlari (4 ta) va standart o'lchov birliklari
 UNIT_KIND, MASTER, PRODUCT, RESPONSIBLE = "unit", "master", "product", "responsible"
-DIR_HEADERS = ("Ед. изм.", "Мастера", "Наименование товара", "Ответственные")
+DIR_PRODUCT_HEADER = "Наименование товара (RU)"
+DIR_HEADERS = ("Ед. изм.", "Мастера", "Ответственные", DIR_PRODUCT_HEADER)
 DIR_NEEDLES = {UNIT_KIND: ("Ед. изм.", "ед. изм", "ед.изм"), MASTER: ("Мастера", "мастер"),
-               PRODUCT: ("Наименование товара", "наименование"), RESPONSIBLE: ("Ответственные", "ответствен")}
+               PRODUCT: (DIR_PRODUCT_HEADER, "Наименование товара", "наименование"),
+               RESPONSIBLE: ("Ответственные", "ответствен")}
 # Справочник: mahsulot nomining o'zbekcha ustunlari (Table4 o'ng tomonida). «Наименование товара» (rus, kanonik)
 # o'zgarmaydi — Приход / Расход / Остатки и Расходы dagi SUMIFS formulalari buzilmaydi.
 DIR_SUPPLIER_HEADER = "Поставщики"            # 🏪 do'konlar ro'yxati (Справочник o'ng tomonida)
@@ -270,10 +273,9 @@ class WarehouseService:
     def __init__(self, sheets: SheetsClient, inventory_tab: str, inflow_tab: str, outflow_tab: str,
                  directory_tab: str, tz) -> None:
         self._sheets = sheets
-        self.inventory_tab = inventory_tab
-        self.inflow_tab = inflow_tab
-        self.outflow_tab = outflow_tab
-        self.directory_tab = directory_tab
+        # asosiy nomlar; haqiqiy varaq — joriy yil: «Приход 2026» (yo'q bo'lsa — eski «Приход»)
+        self.inventory_base, self.inflow_base, self.outflow_base = inventory_tab, inflow_tab, outflow_tab
+        self.directory_tab = directory_tab                 # Справочник — barcha yillar uchun umumiy
         self._tz = tz
         self._catalog: List[Product] = []
         self._catalog_ts = 0.0
@@ -286,6 +288,46 @@ class WarehouseService:
         self.product_log = None        # storage.tracking.ProductLog: 🆕 yangi qo'shilgan mahsulotlar
         self.unpriced_store = None     # storage.tracking.UnpricedStore: narxsiz kirimlar nazorati
         self.other = None              # services.other_expenses.OtherExpensesService: 🧾 Boshqa xarajatlar
+
+    # ---------- 📅 yil varaqlari ----------
+    def year_title(self, base: str, year: Optional[int] = None) -> str:
+        fn = getattr(self._sheets, "year_title", None)
+        year = year or getattr(self, "_year_override", None)         # 📅 yangi yilga o'tish paytida
+        return fn(base, year) if fn is not None else base
+
+    @property
+    def inventory_tab(self) -> str:
+        return self.year_title(self.inventory_base)
+
+    @inventory_tab.setter
+    def inventory_tab(self, value: str) -> None:
+        self.inventory_base = value
+
+    @property
+    def inflow_tab(self) -> str:
+        return self.year_title(self.inflow_base)
+
+    @inflow_tab.setter
+    def inflow_tab(self, value: str) -> None:
+        self.inflow_base = value
+
+    @property
+    def outflow_tab(self) -> str:
+        return self.year_title(self.outflow_base)
+
+    @outflow_tab.setter
+    def outflow_tab(self, value: str) -> None:
+        self.outflow_base = value
+
+    async def catalog_for_year(self, year: int) -> List[Product]:
+        """📅 Arxiv yil katalogi (Dashboard yil tanlovi): «Остатки и Расходы {yil}» varag'i; bo'lmasa — joriy."""
+        title = self.year_title(self.inventory_base, year)
+        if title != f"{self.inventory_base} {year}" or title == self.inventory_tab:
+            return await self.catalog()                  # shu yil varag'i yo'q yoki joriy yil
+        return await self._sheets.run(self._read_catalog, title)
+
+    def has_year_tab(self, year: int) -> bool:
+        return self.year_title(self.inventory_base, year) == f"{self.inventory_base} {year}"             and f"{self.inventory_base} {year}" != self.inventory_tab
 
     # ---------- umumiy ----------
     def _ws(self, title: str):
@@ -334,8 +376,8 @@ class WarehouseService:
             "value": _find_col(header, "Сумма остатка (сум)", "сумма остатка"),
         }
 
-    def _read_catalog(self) -> List[Product]:
-        values = self._values(self._ws(self.inventory_tab))
+    def _read_catalog(self, title: Optional[str] = None) -> List[Product]:
+        values = self._values(self._ws(title or self.inventory_tab))
         h = _header_index(values, "Наименование товара", "наименование")
         if not values:
             return []
@@ -425,7 +467,7 @@ class WarehouseService:
                 if price:
                     cache.last_price[_key(name)] = price        # pastdagi qator = eng oxirgi
                 sup = str(_cell(row, c_sup)).strip()
-                if sup and sup != ADJ_IN_NOTE:
+                if sup and not is_system_adjustment(sup):
                     cache.counts[SUPPLIER][sup] += 1
         except WorksheetNotFound:
             logger.warning("'%s' varag'i topilmadi", self.inflow_tab)
@@ -436,7 +478,7 @@ class WarehouseService:
             c_who = _find_col(header, "Ответственный", "ответствен")
             for row in values[h + 1:]:
                 who = str(_cell(row, c_who)).strip()
-                if who and who != ADJ_OUT_NOTE:
+                if who and not is_system_adjustment(who):
                     cache.counts[RECIPIENT][who] += 1
         except WorksheetNotFound:
             logger.warning("'%s' varag'i topilmadi", self.outflow_tab)
@@ -587,6 +629,47 @@ class WarehouseService:
         if data:
             ws.batch_update(data, value_input_option=ValueInputOption.raw)
         return bool(data)
+
+    # ---------- 🗂 Справочник ustunlari tartibi ----------
+    def _dir_reorder_sync(self) -> bool:
+        """Bir martalik / idempotent: «Ответственные» nom ustunlaridan OLDIN, keyin uch til ketma-ket:
+        Ответственные | Наименование товара (RU) | Наименование (UZ Lotin) | Наименование (UZ Кирилл).
+        Qolgan ustunlar (Ед. изм., Мастера, Поставщики) o'z tartibida. Barcha kataklar saqlanadi."""
+        try:
+            ws = self._ws(self.directory_tab)
+        except WorksheetNotFound:
+            return False
+        values = ws.get_all_values(value_render_option=ValueRenderOption.formula)
+        if not values:
+            return False
+        h = self._dir_header_index(values)
+        header = list(values[h])
+        group = [self._dir_kind_col(header, RESPONSIBLE), self._dir_kind_col(header, PRODUCT),
+                 _find_col(header, DIR_UZ_HEADER), _find_col(header, DIR_CYRL_HEADER)]
+        group = [c for c in group if c is not None]
+        width = max(len(r) for r in values)
+        order: List[int] = []
+        for c in range(width):
+            if c in group:
+                if group[0] not in order:
+                    order += group
+                continue
+            order.append(c)
+        pcol = self._dir_kind_col(header, PRODUCT)
+        renamed = pcol is not None and str(header[pcol]).strip() != DIR_PRODUCT_HEADER
+        if order == list(range(width)) and not renamed:
+            return False
+        out = []
+        for i, row in enumerate(values):
+            row = list(row) + [""] * (width - len(row))
+            new = [row[c] for c in order]
+            if i == h and pcol is not None:
+                new[order.index(pcol)] = DIR_PRODUCT_HEADER
+            out.append(new)
+        ws.update(out, f"A1:{rowcol_to_a1(len(out), width)}", value_input_option=ValueInputOption.user_entered)
+        self._directory_ts = 0.0
+        logger.info("Справочник ustunlari qayta tartiblandi: %s", out[h])
+        return True
 
     # ---------- 👥 Справочник «Ответственные» = faol Admin va Sklad nazoratchilari ----------
     def _responsible_sync(self, names: List[str]) -> int:
@@ -759,14 +842,18 @@ class WarehouseService:
                 except Exception:
                     logger.debug("Do'konlar ro'yxatini o'qib bo'lmadi", exc_info=True)
             names += list((await self._flow_cache()).counts.get(SUPPLIER, Counter()).keys())
-            return [n for n in dict.fromkeys(str(x).strip() for x in names) if n and n not in (ADJ_IN_NOTE,)]
+            return [n for n in dict.fromkeys(str(x).strip() for x in names) if n and not is_system_adjustment(n)]
         if kind == RECIPIENT:
-            return [n for n in dict.fromkeys(await self.directory(MASTER) + await self.directory(RESPONSIBLE)) if n]
+            return [n for n in dict.fromkeys(await self.directory(MASTER) + await self.directory(RESPONSIBLE))
+                    if n and not is_system_adjustment(n)]
         return await self.directory(kind)
 
     async def resolve_name(self, kind: str, name: str):
-        """(kanonik nom yoki None, o'xshashlar). «Samadga» -> «Самад Уста»; «Akfa do'konidan» -> «Akfa Plust»."""
-        from app.services.resolve import resolve
+        """(kanonik nom yoki None, o'xshashlar). Usta: fonetik («Somadga» -> «Самат уста», >= 0.68);
+        do'kon: «Akfa do'konidan» -> «Akfa Plust» (>= 0.72)."""
+        from app.services.resolve import resolve, resolve_master_name
+        if kind == RECIPIENT:
+            return resolve_master_name(name, await self.known_names(kind))
         return resolve(name, await self.known_names(kind))
 
     async def canonical_unit(self, unit: str) -> Optional[str]:
@@ -795,11 +882,11 @@ class WarehouseService:
     async def top_names(self, kind: str, limit: int = 6) -> List[str]:
         """Справочник dagi nomlar (Мастера), Приход/Расход da eng ko'p ishlatilgani birinchi.
         Do'konlar (SUPPLIER) — Приход tarixidan."""
-        names = await self.directory(kind)
+        names = [n for n in await self.directory(kind) if not is_system_adjustment(n)]
         counts = (await self._flow_cache()).counts.get(kind, Counter())
         by_key = {_key(k): v for k, v in counts.items()}
         if not names:
-            names = [n for n, _ in counts.most_common(limit)]
+            names = [n for n, _ in counts.most_common(limit + 3) if not is_system_adjustment(n)][:limit]
         order = {n: i for i, n in enumerate(names)}
         ranked = sorted(names, key=lambda n: (-by_key.get(_key(n), 0), order[n]))
         return ranked[:limit]
@@ -1610,6 +1697,11 @@ class WarehouseService:
         except Exception:
             logger.warning("Manfiy qoldiq himoyasini qo'yib bo'lmadi", exc_info=True)
         try:
+            if await self._sheets.run(self._dir_reorder_sync):            # 🗂 Ответственные | RU | UZ | Кирилл
+                logger.info("Справочник: ustunlar tartibi yangilandi")
+        except Exception:
+            logger.warning("Справочник ustunlarini qayta tartiblab bo'lmadi", exc_info=True)
+        try:
             filled = await self._sheets.run(self._dir_lang_sync)          # 🌐 Справочник uz / кирилл ustunlari
             if filled:
                 logger.info("Справочник: %s ta uz / кирилл nom to'ldirildi", filled)
@@ -1842,9 +1934,9 @@ class WarehouseService:
                                      str(_cell(row, c["purpose"])).strip()))
         return h, c, out
 
-    def _entries_sync(self, kind: str) -> List[FlowEntry]:
+    def _entries_sync(self, kind: str, title: Optional[str] = None) -> List[FlowEntry]:
         try:
-            values = self._values(self._ws(self._entry_tab(kind)))
+            values = self._values(self._ws(title or self._entry_tab(kind)))
         except WorksheetNotFound:
             return []
         return self._parse_entries(kind, values)[2] if values else []

@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
 
 from gspread.exceptions import WorksheetNotFound
@@ -49,9 +49,11 @@ class OtherExpense:
     amount: float
     who: str
     row: int = 0                 # varaqdagi qator raqami (1 dan)
+    tab: str = ""                # qaysi varaqda («Прочие расходы 2026»)
 
     def expect(self) -> Dict[str, object]:
-        return {"row": self.row, "iso": self.day.isoformat(), "amount": self.amount, "description": self.description}
+        return {"row": self.row, "iso": self.day.isoformat(), "amount": self.amount, "description": self.description,
+                "tab": self.tab}
 
 
 @dataclass
@@ -65,18 +67,41 @@ class OtherSummary:
 class OtherExpensesService:
     def __init__(self, sheets: SheetsClient, tab: str, tz) -> None:
         self._sheets = sheets
-        self.tab = tab
+        self.base = tab
         self._tz = tz
         self._rows: List[OtherExpense] = []
         self._ts = 0.0
 
-    def _ws(self):
+    @property
+    def tab(self) -> str:
+        fn = getattr(self._sheets, "year_title", None)
+        return fn(self.base) if fn is not None else self.base
+
+    @tab.setter
+    def tab(self, value: str) -> None:
+        self.base = value
+
+    def _titles(self) -> List[str]:
+        """O'qiladigan varaqlar: yilsiz eski nom + oxirgi yillar («Прочие расходы 2025 / 2026 / 2027»)."""
+        fn = getattr(self._sheets, "year_title", None)
+        if fn is None:
+            return [self.base]
+        year = datetime.now(self._tz).year if self._tz else date.today().year
+        out = []
+        for y in range(year - 4, year + 1):
+            t = fn(self.base, y)
+            if t not in out:
+                out.append(t)
+        return out
+
+    def _ws(self, title: Optional[str] = None):
         """Varaq bo'lmasa yaratiladi va sarlavhalar yoziladi."""
         ss = self._sheets.spreadsheet
+        title = title or self.tab
         try:
-            ws = ss.worksheet(self.tab)
+            ws = ss.worksheet(title)
         except WorksheetNotFound:
-            ws = ss.add_worksheet(self.tab, rows=500, cols=len(HEADERS))
+            ws = ss.add_worksheet(title, rows=500, cols=len(HEADERS))
             ws.update([list(HEADERS)], "A1:E1", value_input_option=ValueInputOption.raw)
             try:
                 ss.batch_update({"requests": [
@@ -86,8 +111,11 @@ class OtherExpensesService:
                     {"updateSheetProperties": {"properties": {"sheetId": ws.id, "gridProperties": {"frozenRowCount": 1}},
                                                "fields": "gridProperties.frozenRowCount"}}]})
             except Exception:
-                logger.warning("«%s» sarlavhasini formatlab bo'lmadi", self.tab, exc_info=True)
-            logger.info("«%s» varag'i yaratildi", self.tab)
+                logger.warning("«%s» sarlavhasini formatlab bo'lmadi", title, exc_info=True)
+            logger.info("«%s» varag'i yaratildi", title)
+            forget = getattr(self._sheets, "forget_titles", None)
+            if forget is not None:
+                forget()
         return ws
 
     @staticmethod
@@ -97,7 +125,16 @@ class OtherExpensesService:
                 "who": _find_col(header, "Ответственный", "ответствен")}
 
     def _read_sync(self) -> List[OtherExpense]:
-        ws = self._ws()
+        out: List[OtherExpense] = []
+        for title in self._titles():
+            try:
+                out += self._read_one(title)
+            except WorksheetNotFound:
+                continue
+        return out
+
+    def _read_one(self, title: str) -> List[OtherExpense]:
+        ws = self._sheets.spreadsheet.worksheet(title) if title != self.tab else self._ws()
         values = ws.get_all_values(value_render_option=ValueRenderOption.unformatted)
         if not values:
             return []
@@ -112,15 +149,16 @@ class OtherExpensesService:
                 continue
             out.append(OtherExpense(day=day, category=str(_cell(row, c["cat"])).strip(),
                                     description=str(_cell(row, c["desc"])).strip(), amount=amount,
-                                    who=str(_cell(row, c["who"])).strip(), row=i))
+                                    who=str(_cell(row, c["who"])).strip(), row=i, tab=ws.title))
         return out
 
     def reset_cache(self) -> None:
         self._ts = 0.0
 
     def _locate(self, expect: Dict[str, object]) -> Tuple[object, OtherExpense]:
-        ws = self._ws()
-        rows = self._read_sync()
+        title = str(expect.get("tab") or self.tab)
+        ws = self._ws(title)
+        rows = self._read_one(title)
         def same(r: OtherExpense) -> bool:
             return (r.day.isoformat() == expect.get("iso") and abs(r.amount - float(expect.get("amount") or 0)) < 1e-6
                     and r.description == expect.get("description"))

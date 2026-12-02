@@ -77,6 +77,12 @@ async def main() -> None:
         logging.exception("«%s» varag'ini tekshirib bo'lmadi", settings.other_expenses_tab)
     report_cache = ReportCache(db)
     try:
+        # 📅 bir martalik: «Приход» -> «Приход 2026» va h.k. (formulalar havolalarini Google Sheets o'zi yangilaydi)
+        from app.services.rollover import adopt_year_suffix
+        await adopt_year_suffix(warehouse, datetime.now(settings.timezone).year)
+    except Exception:
+        logging.exception("Varaqlarni yil bilan nomlab bo'lmadi (bot eski nomlar bilan ishlaydi)")
+    try:
         # yetishmagan ustunlar jadval OXIRIGA qo'shiladi (o'rtaga hech qachon); qayta ishga tushirish xavfsiz
         await warehouse.migrate_schema()
     except Exception:

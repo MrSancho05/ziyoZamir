@@ -32,9 +32,11 @@ SUMMARY_HEADERS = ("Магазин", "Всего куплено (сум)", "Вс
                    "Последняя операция", "Статус", "Дата последнего закрытия")
 GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}       # #D9EAD3 — yopilgan sikl
 YELLOW = {"red": 1.0, "green": 0xF2 / 255, "blue": 0xCC / 255}             # #FFF2CC — qisman to'lov
-CYCLE_ACTIVE = "Активный"
+CYCLE_ACTIVE = "🔴 Активный долг"
+WHITE = {"red": 1.0, "green": 1.0, "blue": 1.0}                            # #FFFFFF — qayta ochilgan sikl
 CYCLE_PARTIAL = "🟡 Частичная оплата"
 CYCLE_CLOSED = "✅ Закрыт ({date})"
+CARRY_DESC = "Перенос долга из"                  # 📅 yangi yil: o'tgan yildan ko'chirilgan ochiq qarz
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS supplier_debts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,6 +114,38 @@ class SupplierDebtService:
         self._tz = tz
         self._ready = False
 
+    # ---------- 📅 yil varaqlari ----------
+    def _year_title(self, base: str, year: Optional[int] = None) -> str:
+        fn = getattr(self._sheets, "year_title", None)
+        year = year or getattr(self, "_year_override", None)         # 📅 yangi yilga o'tish paytida
+        return fn(base, year) if fn is not None else base
+
+    @property
+    def ledger_tab(self) -> str:
+        return self._year_title(LEDGER_TAB)
+
+    @property
+    def summary_tab(self) -> str:
+        return self._year_title(SUMMARY_TAB)
+
+    def _all_year_tabs(self) -> List[Tuple[str, Tuple[str, ...]]]:
+        from datetime import datetime as _dt
+        year = _dt.now(self._tz).year if self._tz else date.today().year
+        out: List[Tuple[str, Tuple[str, ...]]] = []
+        for base, headers in ((LEDGER_TAB, LEDGER_HEADERS), (SUMMARY_TAB, SUMMARY_HEADERS)):
+            for y in range(year - 4, year + 1):
+                title = self._year_title(base, y)
+                if (title, headers) not in out:
+                    out.append((title, headers))
+        return out
+
+    def ledger_for(self, e: "DebtEntry") -> str:
+        """Yozuv o'z yili varag'ida: 2026 yozuvi — «Долги магазинам 2026» (yashirin arxiv bo'lsa ham)."""
+        try:
+            return self._year_title(LEDGER_TAB, int(str(e.day)[:4]))
+        except ValueError:
+            return self.ledger_tab
+
     async def ensure(self) -> None:
         if not self._ready:
             for stmt in [s for s in SCHEMA.split(";") if s.strip()]:
@@ -140,7 +174,7 @@ class SupplierDebtService:
                     {"updateSheetProperties": {"properties": {"sheetId": ws.id,
                                                               "gridProperties": {"frozenRowCount": 1}},
                                                "fields": "gridProperties.frozenRowCount"}}]
-                date_col = 0 if title == LEDGER_TAB else 4
+                date_col = 0 if title.startswith(LEDGER_TAB) else 4
                 requests.append({"repeatCell": {
                     "range": {"sheetId": ws.id, "startRowIndex": 1, "startColumnIndex": date_col,
                               "endColumnIndex": date_col + 1},
@@ -153,7 +187,7 @@ class SupplierDebtService:
             return ws
 
     def _ensure_sheets_sync(self) -> None:
-        for title, headers in ((LEDGER_TAB, LEDGER_HEADERS), (SUMMARY_TAB, SUMMARY_HEADERS)):
+        for title, headers in ((self.ledger_tab, LEDGER_HEADERS), (self.summary_tab, SUMMARY_HEADERS)):
             ws = self._ws(title, headers)
             head = (ws.get_all_values() or [[]])[0]
             missing = [(i, h) for i, h in enumerate(headers) if i >= len(head) or not str(head[i]).strip()]
@@ -168,7 +202,7 @@ class SupplierDebtService:
         await self._sheets.run(self._ensure_sheets_sync)
 
     def _append_sync(self, day: date, store: str, description: str, purchase: float, paid: float, who: str) -> int:
-        ledger = self._ws(LEDGER_TAB, LEDGER_HEADERS)
+        ledger = self._ws(self.ledger_tab, LEDGER_HEADERS)
         values = ledger.get_all_values()
         last = max([1] + [i + 1 for i, r in enumerate(values) if i > 0 and any(str(x).strip() for x in r)])
         r = last + 1
@@ -181,13 +215,13 @@ class SupplierDebtService:
         if paid and not purchase:
             self._paint_sync(ledger, [r], YELLOW)
         # «Баланс магазинов»: do'kon qatori bo'lmasa — formulalar bilan qo'shiladi
-        summary = self._ws(SUMMARY_TAB, SUMMARY_HEADERS)
+        summary = self._ws(self.summary_tab, SUMMARY_HEADERS)
         svalues = summary.get_all_values()
         if not any(_key(x[0]) == _key(store) for x in svalues[1:] if x and str(x[0]).strip()):
             sr = max([1] + [i + 1 for i, x in enumerate(svalues) if i > 0 and x and str(x[0]).strip()]) + 1
             if summary.row_count < sr:
                 summary.add_rows(100)
-            lt = LEDGER_TAB.replace("'", "''")
+            lt = self.ledger_tab.replace("'", "''")
             summary.update([[store,
                              f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})",
                              f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
@@ -223,7 +257,7 @@ class SupplierDebtService:
         return (same_day or hits)[0]
 
     def _edit_sync(self, e: "DebtEntry", day: str, desc: str, purchase: float, paid: float) -> Optional[int]:
-        ledger = self._ws(LEDGER_TAB, LEDGER_HEADERS)
+        ledger = self._ws(self.ledger_for(e), LEDGER_HEADERS)
         r = self._locate(ledger.get_all_values(), e)
         if r is None:
             return None
@@ -247,22 +281,91 @@ class SupplierDebtService:
     def _close_sync(self, store: str, entries: List["DebtEntry"], day: date) -> List[Tuple[int, int]]:
         """✅ Sikl yopildi: shu sikl qatorlari «✅ Закрыт (DD.MM.YYYY)» + yashil; «Баланс магазинов» G = sana.
         Qaytaradi: (entry id, varaq qatori)."""
-        ledger = self._ws(LEDGER_TAB, LEDGER_HEADERS)
-        values = ledger.get_all_values()
         label = CYCLE_CLOSED.format(date=day.strftime("%d.%m.%Y"))
         found: List[Tuple[int, int]] = []
+        by_tab: Dict[str, List["DebtEntry"]] = {}
         for e in entries:
-            r = self._locate(values, e)
-            if r is not None:
-                found.append((e.id, r))
-        if found:
-            ledger.batch_update([{"range": f"I{r}", "values": [[label]]} for _i, r in found],
-                                value_input_option=ValueInputOption.raw)
-            self._paint_sync(ledger, [r for _i, r in found], GREEN)
+            by_tab.setdefault(self.ledger_for(e), []).append(e)
+        for tab in set(by_tab) | {self.ledger_tab}:
+            ledger = self._ws(tab, LEDGER_HEADERS)
+            values = ledger.get_all_values()
+            rows = []
+            for e in by_tab.get(tab, []):
+                r = self._locate(values, e)
+                if r is not None:
+                    rows.append(r)
+                    if tab == self.ledger_tab:
+                        found.append((e.id, r))
+            if tab == self.ledger_tab:          # 📅 o'tgan yildan ko'chirilgan qarz qatori ham yopiladi
+                rows += [i + 1 for i, row in enumerate(values) if i > 0 and len(row) > 2 and _key(row[1]) == _key(store)
+                         and str(row[2]).startswith(CARRY_DESC) and not str(row[8] if len(row) > 8 else "").startswith("✅")]
+            if rows:
+                ledger.batch_update([{"range": f"I{r}", "values": [[label]]} for r in rows],
+                                    value_input_option=ValueInputOption.raw)
+                self._paint_sync(ledger, rows, GREEN)
         sr = self._summary_row_sync(store)
-        self._ws(SUMMARY_TAB, SUMMARY_HEADERS).update([[day.isoformat()]], f"G{sr}",
+        self._ws(self.summary_tab, SUMMARY_HEADERS).update([[day.isoformat()]], f"G{sr}",
                                                       value_input_option=ValueInputOption.user_entered)
         return found
+
+    def _reopen_sync(self, store: str, entries: List["DebtEntry"], last_closed: str) -> List[Tuple[int, int]]:
+        """↩️ Yopilgan sikl bekor: qatorlar «🔴 Активный долг» (qisman to'lovlar — «🟡 Частичная оплата»),
+        fon oq (#FFFFFF; qisman to'lov — sariq); «Дата последнего закрытия» = oldingi yopilish yoki bo'sh."""
+        found: List[Tuple[int, int, bool]] = []
+        by_tab: Dict[str, List["DebtEntry"]] = {}
+        for e in entries:
+            by_tab.setdefault(self.ledger_for(e), []).append(e)
+        for tab, items in by_tab.items():
+            ledger = self._ws(tab, LEDGER_HEADERS)
+            values = ledger.get_all_values()
+            rows: List[Tuple[int, int, bool]] = []
+            for e in items:
+                r = self._locate(values, e)
+                if r is not None:
+                    rows.append((e.id, r, bool(e.paid and not e.purchase)))
+            if rows:
+                ledger.batch_update([{"range": f"I{r}", "values": [[CYCLE_PARTIAL if pay else CYCLE_ACTIVE]]}
+                                     for _i, r, pay in rows], value_input_option=ValueInputOption.raw)
+                self._paint_sync(ledger, [r for _i, r, pay in rows if not pay], WHITE)
+                self._paint_sync(ledger, [r for _i, r, pay in rows if pay], YELLOW)
+            if tab == self.ledger_tab:
+                found += rows
+        sr = self._summary_row_sync(store)
+        self._ws(self.summary_tab, SUMMARY_HEADERS).update([[last_closed or ""]], f"G{sr}",
+                                                      value_input_option=ValueInputOption.user_entered)
+        return [(i, r) for i, r, _p in found]
+
+    async def _reopen_if_broken(self, store: str, closed_on: str) -> int:
+        """Yopilgan sikldagi yozuv o'chirilsa / o'zgartirilsa va do'kon qarzi endi 0 bo'lmasa — o'sha sikl
+        to'liq qayta ochiladi (SQLite, varaq ranglari va holati, «Дата последнего закрытия», Dashboard)."""
+        if not closed_on:
+            return 0
+        bal = await self.balance(store)
+        if bal.debt <= 0.009:
+            return 0
+        rows = await self._db.fetchall("SELECT * FROM supplier_debts WHERE closed_on = ?", (closed_on,))
+        entries = [self._entry(r) for r in rows if _key(r["store"]) == _key(store)]
+        for e in entries:
+            await self._db.execute("UPDATE supplier_debts SET closed_on = NULL WHERE id = ?", (e.id,))
+        prev = ""
+        for r in await self._db.fetchall("SELECT store, MAX(closed_on) AS c FROM supplier_debts "
+                                         "WHERE closed_on IS NOT NULL GROUP BY store"):
+            if _key(r["store"]) == _key(store):
+                prev = r["c"] or ""
+        for r in await self._db.fetchall("SELECT name FROM supplier_stores"):
+            if _key(r["name"]) == _key(store):
+                await self._db.execute("UPDATE supplier_stores SET last_closed = ? WHERE name = ?",
+                                       (prev or None, r["name"]))
+        try:
+            found = await self._sheets.run(self._reopen_sync, store, entries, prev)
+            for i, r in found:
+                await self._db.execute("UPDATE supplier_debts SET sheet_row = ? WHERE id = ?", (r, i))
+        except Exception:
+            logger.exception("Qayta ochilgan siklni varaqda belgilab bo'lmadi")
+        logger.info("↩️ %s: %s dagi yopilish bekor qilindi (%d ta yozuv), qarz %.0f", store, closed_on, len(entries),
+                    bal.debt)
+        cache_bus.invalidate_all()
+        return len(entries)
 
     def _delete_rows_sync(self, title: str, headers: Tuple[str, ...], rows: List[int]) -> int:
         """Qatorlar butunlay o'chiriladi (deleteDimension, pastdan yuqoriga) — jadval ichida bo'sh qator qolmaydi."""
@@ -276,7 +379,7 @@ class SupplierDebtService:
 
     def _summary_row_sync(self, store: str) -> int:
         """«Баланс магазинов» da do'kon qatori (yo'q bo'lsa — SUMIFS formulalari bilan, qarz 0)."""
-        summary = self._ws(SUMMARY_TAB, SUMMARY_HEADERS)
+        summary = self._ws(self.summary_tab, SUMMARY_HEADERS)
         svalues = summary.get_all_values()
         for i, x in enumerate(svalues):
             if i > 0 and x and _key(x[0]) == _key(store):
@@ -284,7 +387,7 @@ class SupplierDebtService:
         sr = max([1] + [i + 1 for i, x in enumerate(svalues) if i > 0 and x and str(x[0]).strip()]) + 1
         if summary.row_count < sr:
             summary.add_rows(100)
-        lt = LEDGER_TAB.replace("'", "''")
+        lt = self.ledger_tab.replace("'", "''")
         summary.update([[store,
                          f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})",
                          f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
@@ -296,9 +399,9 @@ class SupplierDebtService:
 
     def _rename_sync(self, old: str, new: str) -> Dict[str, int]:
         out: Dict[str, int] = {}
-        for title, headers in ((LEDGER_TAB, LEDGER_HEADERS), (SUMMARY_TAB, SUMMARY_HEADERS)):
+        for title, headers in self._all_year_tabs():        # 📅 arxiv (yashirin) yillar ham — yozuvlar topilsin
             ws = self._ws(title, headers)
-            col = 1 if title == LEDGER_TAB else 0
+            col = 1 if title.startswith(LEDGER_TAB) else 0
             data = [{"range": rowcol_to_a1(i + 1, col + 1), "values": [[new]]}
                     for i, row in enumerate(ws.get_all_values()) if i > 0 and len(row) > col and _key(row[col]) == _key(old)]
             if data:
@@ -307,8 +410,8 @@ class SupplierDebtService:
         return out
 
     def _store_rows_sync(self, store: str) -> Tuple[List[int], List[int]]:
-        ledger = self._ws(LEDGER_TAB, LEDGER_HEADERS).get_all_values()
-        summary = self._ws(SUMMARY_TAB, SUMMARY_HEADERS).get_all_values()
+        ledger = self._ws(self.ledger_tab, LEDGER_HEADERS).get_all_values()
+        summary = self._ws(self.summary_tab, SUMMARY_HEADERS).get_all_values()
         return ([i + 1 for i, r in enumerate(ledger) if i > 0 and len(r) > 1 and _key(r[1]) == _key(store)],
                 [i + 1 for i, r in enumerate(summary) if i > 0 and r and _key(r[0]) == _key(store)])
 
@@ -417,17 +520,23 @@ class SupplierDebtService:
         iso = e.day if day is None else day.isoformat()
         row = await self._sheets.run(self._edit_sync, e, iso, desc, purchase, paid)
         if row is None:
-            logger.warning("«%s» da #%s yozuv topilmadi — faqat SQLite yangilandi", LEDGER_TAB, e.id)
+            logger.warning("«%s» da #%s yozuv topilmadi — faqat SQLite yangilandi", self.ledger_tab, e.id)
         await self._db.execute(
             "UPDATE supplier_debts SET day = ?, description = ?, purchase = ?, paid = ?, sheet_row = ? WHERE id = ?",
             (iso, desc, purchase, paid, row or e.sheet_row, e.id))
+        await self._reopen_if_broken(e.store, e.closed_on)     # ✏️ yopilgan siklni buzgan bo'lsa — qayta ochiladi
         cache_bus.invalidate_all()
         return await self.entry(e.id)
 
-    async def _after_sheet_delete(self, rows: List[int]) -> None:
-        """O'chirilgan qatorlardan pastdagilarning SQLite dagi qator raqamlari suriladi."""
+    async def _after_sheet_delete(self, rows: List[int], tab: Optional[str] = None) -> None:
+        """O'chirilgan qatorlardan pastdagilarning SQLite dagi qator raqamlari suriladi (faqat shu varaqdagilar)."""
+        tab = tab or self.ledger_tab
+        same = [self._entry(x) for x in await self._db.fetchall("SELECT * FROM supplier_debts WHERE sheet_row > 0")]
+        ids = [e.id for e in same if self.ledger_for(e) == tab]
         for r in sorted(set(rows), reverse=True):
-            await self._db.execute("UPDATE supplier_debts SET sheet_row = sheet_row - 1 WHERE sheet_row > ?", (r,))
+            for i in ids:
+                await self._db.execute("UPDATE supplier_debts SET sheet_row = sheet_row - 1 "
+                                       "WHERE id = ? AND sheet_row > ?", (i, r))
 
     async def delete_entry(self, entry_id: int) -> DebtEntry:
         """🗑 Bitta xarid / to'lov: varaqdan qator butunlay (deleteDimension) + SQLite."""
@@ -435,15 +544,18 @@ class SupplierDebtService:
         if e is None:
             raise LookupError(entry_id)
 
+        tab = self.ledger_for(e)
+
         def work() -> Optional[int]:
-            r = self._locate(self._ws(LEDGER_TAB, LEDGER_HEADERS).get_all_values(), e)
+            r = self._locate(self._ws(tab, LEDGER_HEADERS).get_all_values(), e)
             if r is not None:
-                self._delete_rows_sync(LEDGER_TAB, LEDGER_HEADERS, [r])
+                self._delete_rows_sync(tab, LEDGER_HEADERS, [r])
             return r
         r = await self._sheets.run(work)
         await self._db.execute("DELETE FROM supplier_debts WHERE id = ?", (e.id,))
         if r is not None:
-            await self._after_sheet_delete([r])
+            await self._after_sheet_delete([r], tab)
+        await self._reopen_if_broken(e.store, e.closed_on)     # 🗑 xato yopilish / to'lov — to'liq qaytariladi
         cache_bus.invalidate_all()
         return e
 
@@ -476,8 +588,8 @@ class SupplierDebtService:
 
         def work() -> Tuple[int, int, List[int]]:
             led, summ = self._store_rows_sync(store)
-            self._delete_rows_sync(LEDGER_TAB, LEDGER_HEADERS, led)
-            self._delete_rows_sync(SUMMARY_TAB, SUMMARY_HEADERS, summ)
+            self._delete_rows_sync(self.ledger_tab, LEDGER_HEADERS, led)
+            self._delete_rows_sync(self.summary_tab, SUMMARY_HEADERS, summ)
             return len(led), len(summ), led
         n_led, n_sum, led_rows = await self._sheets.run(work)
         ids = [r["id"] for r in await self._db.fetchall("SELECT id, store FROM supplier_debts")

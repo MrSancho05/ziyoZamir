@@ -563,7 +563,8 @@ class OpsScheduler:
             return
         from app.services.rollover import rollover_new_year
         try:
-            res = await rollover_new_year(self._wh, now.year)
+            res = await rollover_new_year(self._wh, now.year, bot=self._bot, repo=self._repo, flows=self._flows,
+                                          shop=self._shop)
         except Exception:
             logger.exception("Yangi yilga o'tib bo'lmadi — 30 daqiqadan keyin qayta uriniladi")
             self._retry_at["year_rollover"] = now + timedelta(minutes=30)

@@ -70,7 +70,9 @@ class FlowsService:
 
     def _read(self, key: str) -> list[list[str]] | None:
         try:
-            return self._sheets.spreadsheet.worksheet(self._tabs[key]).get_all_values()
+            fn = getattr(self._sheets, "year_title", None)          # «Приход 2026» (yo'q bo'lsa — «Приход»)
+            title = fn(self._tabs[key]) if fn is not None else self._tabs[key]
+            return self._sheets.spreadsheet.worksheet(title).get_all_values()
         except WorksheetNotFound:
             return None
 
