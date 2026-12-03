@@ -25,6 +25,8 @@ class User:
     status: str
     worker_name: str | None = None   # ishchining yo'qlama jadvalidagi ismi (admin bog'laydi)
     real_role: Role | None = None    # 🎭 Rolni sinash: admin vaqtincha boshqa rolda bo'lsa — haqiqiy roli
+    phone: str | None = None         # 📱 tasdiqlangan telefon raqami (audit)
+    master_name: str | None = None   # 🧰 Usta: Справочник «Мастера» dagi ism (chiqimda oluvchi)
 
     @property
     def is_active(self) -> bool:

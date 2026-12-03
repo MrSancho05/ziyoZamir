@@ -151,6 +151,16 @@ class Database:
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(users)")}
             if "worker_name" not in cols:      # eski bazani yangilash
                 self._conn.execute("ALTER TABLE users ADD COLUMN worker_name TEXT")
+            # 📱 telefon (bir marta tasdiqlanadi) va 🧰 Usta profili (Справочник «Мастера» dagi ism)
+            for col in ("phone TEXT", "master_name TEXT"):
+                if col.split()[0] not in cols:
+                    self._conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
+            # 👤 audit: kim kiritdi (ID, ism, @username, telefon)
+            acols = {r[1] for r in self._conn.execute("PRAGMA table_info(audit_log)")}
+            for col in ("created_by_user_id INTEGER", "created_by_name TEXT", "created_by_username TEXT",
+                        "created_by_phone TEXT"):
+                if col.split()[0] not in acols:
+                    self._conn.execute(f"ALTER TABLE audit_log ADD COLUMN {col}")
             self._conn.commit()
 
     def _run(self, sql: str, params: Sequence[Any], mode: str) -> Any:

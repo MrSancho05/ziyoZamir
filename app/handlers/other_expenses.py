@@ -219,14 +219,14 @@ async def food_pdf(callback: CallbackQuery, t: Dict[str, str], user: User, wareh
         await callback.answer(t["wh_save_error"], show_alert=True)
         return
     await callback.answer(t["fr_building"])
-    from app.services.food_report import build_pdf, collect_month, filename, send_month_report
+    from app.services.store_report import build_pdf, collect, filename, send_month_report
     today = warehouse.today()
     tz = getattr(warehouse, "_tz", None)
     try:
-        n = await send_month_report(callback.bot, repo, debts, warehouse.other, today.year, today.month, tz)
-        fm = await collect_month(debts, warehouse.other, today.year, today.month)
+        n = await send_month_report(callback.bot, repo, debts, today.year, today.month, tz)
+        rep = await collect(debts, today.year, today.month)
         await callback.message.answer_document(
-            BufferedInputFile(build_pdf(t, _lang(t), fm, tz), filename=filename(today.year, today.month)),
+            BufferedInputFile(build_pdf(t, _lang(t), rep, tz), filename=filename(today.year, today.month)),
             caption=t["fr_sent"].format(n=n) if n else t["fr_sent_none"])
     except Exception:
         logger.exception("Oylik oziq-ovqat PDF ni yuborib bo'lmadi")

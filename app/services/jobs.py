@@ -402,14 +402,14 @@ class OpsScheduler:
 
     # ---------------- 🥗 oy oxirgi kuni 21:00 — oylik oziq-ovqat qarzi PDF Bossga ----------------
     async def _food_monthly(self, now: datetime) -> None:
-        from app.services.food_report import is_last_day, send_month_report
+        from app.services.food_report import is_last_day
+        from app.services.store_report import send_month_report
         debts = getattr(self._wh, "debts", None)
         if debts is None or not is_last_day(now.date()):
             return
 
-        async def job() -> bool:
-            await send_month_report(self._bot, self._repo, debts, getattr(self._wh, "other", None),
-                                    now.year, now.month, self._tz)
+        async def job() -> bool:                 # 📑 har bir do'kon + 🥗 Oziq-ovqat — bitta PDF
+            await send_month_report(self._bot, self._repo, debts, now.year, now.month, self._tz)
             return True
         await self._daily("food_month", now, FOOD_REPORT_AT, job)
 

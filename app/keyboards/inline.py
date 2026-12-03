@@ -136,6 +136,10 @@ def user_card_kb(t: dict[str, str], target: User, is_self: bool) -> InlineKeyboa
                                 AccessCb(action="set", uid=target.id, role=r.value)))
         if target.role == Role.WORKER:
             buttons.append(_btn(t["btn_link"], AccessCb(action="link", uid=target.id)))
+        if target.role == Role.MASTER:
+            buttons.append(_btn(t["btn_mlink"], AccessCb(action="mlink", uid=target.id)))
+    buttons.append(_btn(t["btn_phone_edit"], AccessCb(action="phone", uid=target.id)))
+    if not is_self:
         buttons.append(_btn(t["btn_delete"], AccessCb(action="del", uid=target.id)))
     return _grid(buttons, [[_btn(t["back"], AccessCb(action="list"))]])
 
@@ -278,8 +282,8 @@ def my_kb(t: dict[str, str]) -> InlineKeyboardMarkup:
     return _kb([[_btn(t["my_btn_this"], MyCb(action="this")), _btn(t["my_btn_prev"], MyCb(action="prev"))]])
 
 
-def link_names_kb(t: dict[str, str], uid: int, names: list[str]) -> InlineKeyboardMarkup:
-    buttons = [_btn(_short(name), AccessCb(action="linkset", uid=uid, role=str(i))) for i, name in enumerate(names)]
+def link_names_kb(t: dict[str, str], uid: int, names: list[str], action: str = "linkset") -> InlineKeyboardMarkup:
+    buttons = [_btn(_short(name), AccessCb(action=action, uid=uid, role=str(i))) for i, name in enumerate(names)]
     return _grid(buttons, [[_btn(t["back"], AccessCb(action="open", uid=uid))]])
 
 

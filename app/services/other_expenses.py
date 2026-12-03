@@ -186,7 +186,9 @@ class OtherExpensesService:
         if self.food_mirror is None:
             return
         try:
-            await getattr(self.food_mirror, action)(*args)
+            from app.services import audit_trail
+            with audit_trail.quiet():
+                await getattr(self.food_mirror, action)(*args)
         except Exception:
             logger.exception("🥗 Oziq-ovqat qarzini (%s) «Долги магазинам» ga ko'chirib bo'lmadi", action)
 
@@ -196,6 +198,8 @@ class OtherExpensesService:
         if _is_food(r.category):
             await self._mirror("removed", r.day.isoformat(), r.amount, r.description)
         cache_bus.invalidate_all()
+        from app.services import audit_trail
+        await audit_trail.log("del_other", r.description, {"date": r.day, "category": r.category, "amount": r.amount})
         return r
 
     def _update_sync(self, expect: Dict[str, object], fields: Dict[str, object]) -> OtherExpense:
@@ -224,6 +228,8 @@ class OtherExpensesService:
                           amount=float(fields["amount"]) if fields.get("amount") is not None else r.amount)
             await self._mirror("changed", r, new)
         cache_bus.invalidate_all()
+        from app.services import audit_trail
+        await audit_trail.log("edit_other", r.description, {"date": r.day, "old_amount": r.amount, "fields": fields})
         return r
 
     async def rows(self, force: bool = False) -> List[OtherExpense]:
@@ -257,6 +263,8 @@ class OtherExpensesService:
         if _is_food(category):                       # 🥗 oziq-ovqat — to'lanmagan qarz (🔴 Активный долг)
             await self._mirror("added", day, description, amount, who)
         cache_bus.invalidate_all()
+        from app.services import audit_trail
+        await audit_trail.log("other", description, {"date": day, "category": category, "amount": amount})
         return row
 
     async def summary(self, start: date, end: date) -> OtherSummary:

@@ -22,7 +22,7 @@ from app.services.sheets import SheetsClient
 logger = logging.getLogger(__name__)
 
 GAP_ROWS = 2
-YELLOW = {"red": 1.0, "green": 0.95, "blue": 0.4}      # summa kiritilmagan kunlar
+AMBER = {"red": 1.0, "green": 0xF2 / 255, "blue": 0xCC / 255}     # #FFF2CC — yakshanba kuni kiritilgan summa
 
 
 class NoBlockError(Exception):
@@ -53,20 +53,40 @@ class ShopService:
         self._tab_format = tab_format
         self._tz = tz
         self._painted: set[tuple[int, int]] = set()
-        # (yil, oy) -> {kun: kiritilmagan(sariq)mi}; jadvalga oxirgi yozilgan holat
-        self._marks: dict[tuple[int, int], dict[int, bool]] = {}
+        # (yil, oy) -> {kun: rang}; jadvalga oxirgi yozilgan holat
+        self._marks: dict[tuple[int, int], dict[int, str]] = {}
+        self.food_sync = None    # 🥗 food_report.ShopFoodSync: kun summasi -> «Озиқ-овқат» qarzi (main.py)
 
     # ---------------- ommaviy (async) ----------------
     async def get_day(self, day: date) -> tuple[bool, int | None] | None:
         """(kiritilganmi, summa). Blok yo'q bo'lsa None. Hech narsa yaratmaydi."""
         return await self._sheets.run(self._get_day, day)
 
+    async def _food(self, day: date, amount: int | None) -> None:
+        """🥗 3 varaq sinxron: Магазин kun summasi -> «Долги магазинам» / «Баланс магазинов» (Озиқ-овқат)."""
+        if self.food_sync is None:
+            return
+        from app.services import audit_trail
+        try:
+            with audit_trail.quiet():                    # 🧾 audit — «shop» yozuvining o'zi yetarli
+                await self.food_sync.day_changed(day, amount)
+        except Exception:
+            logger.exception("🥗 Oziq-ovqat qarzini Магазин bilan sinxronlab bo'lmadi: %s", day)
+
+    async def _audit(self, action: str, day: date, **details) -> None:
+        from app.services import audit_trail
+        await audit_trail.log(action, day.isoformat(), details)
+
     async def set_day(self, day: date, amount: int, create: bool) -> None:
         await self._sheets.run(self._set_day, day, amount, create)
+        await self._food(day, amount)
+        await self._audit("shop", day, amount=amount)
         cache_bus.invalidate_all()                       # Dashboard / hisobotlar darhol yangi summa bilan
 
     async def clear_day(self, day: date) -> int:
         old = await self._sheets.run(self._clear_day, day)
+        await self._food(day, None)
+        await self._audit("clear_shop", day, old=old)
         cache_bus.invalidate_all()
         return old
 
@@ -74,6 +94,8 @@ class ShopService:
         """Kiritilgan summaga delta qo'shadi (manfiy bo'lsa ayiradi). (eski, yangi) qaytaradi.
         O'qish va yozish bitta qulf ostida bajariladi."""
         res = await self._sheets.run(self._adjust_day, day, delta)
+        await self._food(day, res[1])
+        await self._audit("shop", day, old=res[0], amount=res[1], delta=delta)
         cache_bus.invalidate_all()
         return res
 
@@ -186,26 +208,27 @@ class ShopService:
         return datetime.now(self._tz).date() if self._tz else date.today()
 
     def _sync_colors(self, ws, block: ShopBlock, year: int, month: int) -> None:
-        """Summa kiritilmagan kunlarni (bugungi va undan oldingi, yakshanbasiz) sariq qiladi,
-        kiritilganlarini oq qaytaradi. Faqat o'zgargan kunlar yoziladi (birinchi marta hammasi)."""
+        """Ranglar: ish kunlari — oq (#FFFFFF); yakshanba — qizil, summa yozilsa — och sariq (#FFF2CC).
+        Faqat o'zgargan kunlar yoziladi (birinchi marta hammasi)."""
         try:
-            today = self._today()
             dim = calendar.monthrange(year, month)[1]
             key = (year, month)
             prev = self._marks.get(key)
-            cur: dict[int, bool] = {}
+            cur: dict[int, str] = {}
             requests = []
             c1 = block.amount_col + 1
+            colors = {"white": WHITE, "red": RED, "amber": AMBER}
             for d, row in block.day_rows.items():
                 if d > dim:
                     continue
                 dt = date(year, month, d)
-                if dt.weekday() == 6:                      # yakshanba: qizil, tegilmaydi
-                    continue
-                missing = dt <= today and not block.amounts.get(d)
-                cur[d] = missing
-                if prev is None or prev.get(d) != missing:
-                    requests.append(_fill(ws.id, row - 1, row, 0, c1, YELLOW if missing else WHITE))
+                if dt.weekday() == 6:
+                    mark = "amber" if block.amounts.get(d) else "red"
+                else:
+                    mark = "white"
+                cur[d] = mark
+                if prev is None or prev.get(d) != mark:
+                    requests.append(_fill(ws.id, row - 1, row, 0, c1, colors[mark]))
             if requests:
                 self._sheets.spreadsheet.batch_update({"requests": requests})
             self._marks[key] = cur

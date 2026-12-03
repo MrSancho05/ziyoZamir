@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta
 from html import escape
 
 from aiogram import Bot, F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 
 from app.core.permissions import Permission, Role
@@ -41,6 +42,9 @@ def _card_text(t: dict[str, str], u: User) -> str:
     )
     if u.role == Role.WORKER:
         text += "\n" + t["card_worker_line"].format(name=escape(u.worker_name) if u.worker_name else "—")
+    text += "\n" + t["card_phone_line"].format(phone=escape(u.phone) if u.phone else t["card_phone_none"])
+    if u.role == Role.MASTER:
+        text += "\n" + t["card_master_line"].format(name=escape(u.master_name) if u.master_name else "—")
     return text
 
 
@@ -204,6 +208,65 @@ async def delete_user(callback: CallbackQuery, callback_data: AccessCb, t: dict[
 
     ut = get_texts(target.lang)
     await safe_send(bot, target.id, ut["access_revoked_user"], reply_markup=ReplyKeyboardRemove())
+
+
+# ---------------- 📱 telefon va 🧰 Usta profili ----------------
+@router.callback_query(AccessCb.filter(F.action == "phone"))
+async def ask_phone(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str], repo: UserRepository,
+                    state: FSMContext) -> None:
+    target = await repo.get(callback_data.uid)
+    if target is None:
+        await callback.answer(t["already_processed"], show_alert=True)
+        return
+    from app.handlers.profile import PhoneEdit
+    await state.set_state(PhoneEdit.waiting)
+    await state.update_data(uid=target.id)
+    await callback.message.answer(t["phone_admin_prompt"].format(
+        name=escape(target.full_name), phone=escape(target.phone or "—")))
+    await callback.answer()
+
+
+async def _masters(warehouse) -> list[str]:
+    from app.services.warehouse import MASTER
+    try:
+        return list(await warehouse.directory(MASTER)) if warehouse is not None else []
+    except Exception:
+        return []
+
+
+@router.callback_query(AccessCb.filter(F.action == "mlink"))
+async def show_master_list(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str],
+                           repo: UserRepository, warehouse=None) -> None:
+    target = await repo.get(callback_data.uid)
+    if target is None or target.role != Role.MASTER:
+        await callback.answer(t["already_processed"], show_alert=True)
+        return
+    names = await _masters(warehouse)
+    if not names:
+        await callback.answer(t["mlink_none"], show_alert=True)
+        return
+    await callback.message.edit_text(t["mlink_title"].format(name=escape(target.full_name)),
+                                     reply_markup=link_names_kb(t, target.id, names, action="mset"))
+    await callback.answer()
+
+
+@router.callback_query(AccessCb.filter(F.action == "mset"))
+async def set_master_link(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str], user: User,
+                          repo: UserRepository, warehouse=None) -> None:
+    target = await repo.get(callback_data.uid)
+    names = await _masters(warehouse)
+    try:
+        name = names[int(callback_data.role)]
+    except (ValueError, IndexError):
+        name = None
+    if target is None or target.role != Role.MASTER or name is None:
+        await callback.answer(t["already_processed"], show_alert=True)
+        return
+    await repo.set_master_name(target.id, name)
+    updated = await repo.get(target.id)
+    await callback.message.edit_text(
+        _card_text(t, updated), reply_markup=user_card_kb(t, updated, is_self=target.id == user.id))
+    await callback.answer(t["mlink_done"].format(name=target.full_name, master=name))
 
 
 # ---------------- ishchini yo'qlama jadvalidagi ism bilan bog'lash ----------------

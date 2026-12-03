@@ -12,8 +12,10 @@ from app.handlers import (
     fallback,
     history,
     language,
+    master,
     my_attendance,
     other_expenses,
+    profile,
     reports,
     roles,
     shop,
@@ -25,6 +27,8 @@ from app.handlers import (
 router = Router(name="root")
 router.include_routers(
     roles.router,       # 🎭 Rolni sinash / 🔙 Adminga qaytish / ❓ Yordam
+    profile.router,     # 📱 telefonni tasdiqlash (request_contact) / Admin: telefonni tahrirlash
+    master.router,      # 🧰 Usta: faqat 3 tugma va o'z chiqimi (boshqa bo'limlardan OLDIN)
     menus.router,       # 🧸 ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 / 💳 / 📊 / 💰 / 📅
     reports.router,     # Boss/Admin hisobotlari: Batafsil <-> Qisqacha (joyida tahrirlash)
     warehouse.router,

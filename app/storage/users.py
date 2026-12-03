@@ -19,6 +19,8 @@ def _to_user(row: sqlite3.Row) -> User:
         lang=row["lang"],
         status=row["status"],
         worker_name=row["worker_name"],
+        phone=row["phone"] if "phone" in row.keys() else None,
+        master_name=row["master_name"] if "master_name" in row.keys() else None,
     )
 
 
@@ -62,6 +64,15 @@ class UserRepository:
 
     async def set_worker_name(self, user_id: int, name: str | None) -> None:
         await self._db.execute("UPDATE users SET worker_name = ? WHERE id = ?", (name, user_id))
+
+    async def set_phone(self, user_id: int, phone: str | None) -> None:
+        await self._db.execute("UPDATE users SET phone = ? WHERE id = ?", (phone or None, user_id))
+
+    async def set_master_name(self, user_id: int, name: str | None) -> None:
+        await self._db.execute("UPDATE users SET master_name = ? WHERE id = ?", (name or None, user_id))
+
+    async def all_users(self) -> list[User]:
+        return [_to_user(r) for r in await self._db.fetchall(f"SELECT * FROM users {_ORDER}")]
 
     async def delete(self, user_id: int) -> None:
         await self._db.execute("DELETE FROM users WHERE id = ?", (user_id,))

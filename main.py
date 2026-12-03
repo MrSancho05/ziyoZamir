@@ -114,6 +114,8 @@ async def main() -> None:
 
     # repo, store, sheets, settings handlerlarga nomi bo'yicha avtomatik uzatiladi
     # 💳 Do'konlarga qarzlar: «Долги магазинам» + «Баланс магазинов» (yo'q bo'lsa yaratiladi) + SQLite
+    from app.services import audit_trail
+    audit_trail.install(db)                            # 🧾 kim kiritdi: har bir operatsion yozuv
     debts = SupplierDebtService(sheets, db, settings.timezone)
     try:
         await debts.ensure_sheets()
@@ -124,6 +126,8 @@ async def main() -> None:
     if warehouse.other is not None:                    # 🥗 oziq-ovqat xarajati -> «Озиқ-овқат» qarzi
         from app.services.food_report import FoodMirror
         warehouse.other.food_mirror = FoodMirror(debts)
+    from app.services.food_report import ShopFoodSync
+    shop.food_sync = ShopFoodSync(debts)                # 🥗 Магазин {yil} -> Долги / Баланс магазинов (3 varaq)
     try:
         from app.services.warehouse import sync_responsible
         await sync_responsible(warehouse, repo)        # 👥 Справочник «Ответственные» = faol Admin + Sklad

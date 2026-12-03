@@ -14,7 +14,7 @@ _MAIN: Dict[Role, Tuple[str, ...]] = {
     Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage"),
     Role.BOSS: ("btn_dashboard", "btn_debts", "btn_report_ai"),
     Role.WORKER: ("btn_my", "btn_my_pay"),
-    Role.MASTER: ("btn_outflow", "btn_deficit"),
+    Role.MASTER: ("btn_m_take", "btn_m_stock", "btn_m_mine"),     # 🧰 Usta: faqat o'z chiqimi
 }
 # Ikkinchi ekran (⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 Hisobot): (ruxsat, kalit) — faqat ruxsati borlari
 _SECOND: Tuple[Tuple[Optional[Permission], str], ...] = (
@@ -66,7 +66,16 @@ def main_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[Ro
     kb.adjust(2)
     if real_role == Role.ADMIN and role != Role.ADMIN:
         kb.row(KeyboardButton(text=t["btn_admin_back"]))    # 1 bosishda admin rejimiga qaytish
+    if needs_phone():
+        kb.row(KeyboardButton(text=t["btn_share_phone"], request_contact=True))   # 📱 bir martalik
     return kb.as_markup(resize_keyboard=True)
+
+
+def needs_phone() -> bool:
+    """Joriy foydalanuvchining telefoni hali tasdiqlanmagan (📱 tugma asosiy menyuda turadi)."""
+    from app.services.actor import current
+    a = current()
+    return a.user_id is not None and not a.phone
 
 
 def second_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[Role] = None) -> ReplyKeyboardMarkup:

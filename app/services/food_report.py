@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 # «Прочие расходы» dan ko'chirilgan qarz yozuvi izohining oxiri (Dashboard ikki marta sanamasligi uchun)
 MIRROR_TAG = " · Прочие расходы"
+# «Магазин {yil}» kunlik summasidan ko'chirilgan qarz yozuvi (Dashboard kunlik summani alohida sanaydi)
+SHOP_TAG = " · Магазин"
+_TAGS = (MIRROR_TAG, SHOP_TAG)
 
 
 def is_food_category(category: str) -> bool:
@@ -31,13 +34,57 @@ def mirror_description(description: str) -> str:
     return d if d.endswith(MIRROR_TAG) else d + MIRROR_TAG
 
 
-def is_mirror(description: str) -> bool:
+def shop_description(day: date) -> str:
+    return f"{FOOD_CATEGORY} {day.strftime('%d.%m.%Y')}{SHOP_TAG}"
+
+
+def is_other_mirror(description: str) -> bool:
     return str(description or "").endswith(MIRROR_TAG)
+
+
+def is_shop_mirror(description: str) -> bool:
+    return str(description or "").endswith(SHOP_TAG)
+
+
+def is_mirror(description: str) -> bool:
+    """Boshqa varaqdan ko'chirilgan (Прочие расходы yoki Магазин) — Dashboard ikki marta sanamaydi."""
+    return is_other_mirror(description) or is_shop_mirror(description)
 
 
 def plain_description(description: str) -> str:
     d = str(description or "")
-    return d[: -len(MIRROR_TAG)] if d.endswith(MIRROR_TAG) else d
+    for tag in _TAGS:
+        if d.endswith(tag):
+            return d[: -len(tag)]
+    return d
+
+
+class ShopFoodSync:
+    """🥗 «Магазин {yil}» kun summasi <-> «Озиқ-овқат» qarz yozuvi (Долги магазинам + Баланс магазинов).
+    Bir kun — bitta yozuv: yangi summa -> xarid; o'zgardi -> tahrir; tozalandi -> o'chirish (ranglar va sikl
+    holati supplier_debts tomonidan qayta hisoblanadi)."""
+
+    def __init__(self, debts) -> None:
+        self.debts = debts
+
+    async def day_changed(self, day: date, amount) -> None:
+        from app.services import actor
+        mine = [e for e in await self.debts.entries(FOOD_STORE, day=day, limit=10_000)
+                if is_shop_mirror(e.description) and e.purchase > 0]
+        amount = float(amount or 0)
+        if amount <= 0:
+            for e in mine:
+                await self.debts.delete_entry(e.id)
+            return
+        if not mine:
+            await self.debts.ensure_food_store()
+            await self.debts.purchase(day, FOOD_STORE, shop_description(day), amount, actor.current().label)
+            return
+        first, extra = mine[0], mine[1:]
+        if abs(first.purchase - amount) >= 0.5:
+            await self.debts.edit_entry(first.id, amount=amount)
+        for e in extra:                                          # dublikat bo'lib qolgan bo'lsa
+            await self.debts.delete_entry(e.id)
 
 
 class FoodMirror:
@@ -48,7 +95,7 @@ class FoodMirror:
 
     async def _find(self, iso: str, amount: float, description: str = ""):
         found = [e for e in await self.debts.entries(FOOD_STORE, day=date.fromisoformat(iso), limit=10_000)
-                 if is_mirror(e.description) and abs(e.purchase - float(amount)) < 0.5 and not e.closed_on]
+                 if is_other_mirror(e.description) and abs(e.purchase - float(amount)) < 0.5 and not e.closed_on]
         exact = [e for e in found if plain_description(e.description).strip() == str(description or "").strip()]
         return (exact or found or [None])[0]
 

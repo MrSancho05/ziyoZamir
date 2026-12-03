@@ -35,7 +35,9 @@ YELLOW = {"red": 1.0, "green": 0xF2 / 255, "blue": 0xCC / 255}             # #FF
 CYCLE_ACTIVE = "🔴 Активный долг"
 WHITE = {"red": 1.0, "green": 1.0, "blue": 1.0}                            # #FFFFFF — qayta ochilgan sikl
 CYCLE_PARTIAL = "🟡 Частичная оплата"
+CYCLE_PAID = "🟢 Оплачено"                         # joriy siklda xarid to'liq qoplangan (sikl hali ochiq)
 CYCLE_CLOSED = "✅ Закрыт ({date})"
+AUDIT_COLS = ("created_by_user_id", "created_by_name", "created_by_username", "created_by_phone")
 CARRY_DESC = "Перенос долга из"                  # 📅 yangi yil: o'tgan yildan ko'chirilgan ochiq qarz
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS supplier_debts (
@@ -151,7 +153,9 @@ class SupplierDebtService:
             for stmt in [s for s in SCHEMA.split(";") if s.strip()]:
                 await self._db.execute(stmt)
             # 🔁 sikllar: yozuv qaysi kuni yopilgan; do'kon oxirgi marta qachon 0 ga tushgan
-            for table, col in (("supplier_debts", "closed_on"), ("supplier_stores", "last_closed")):
+            cols = [("supplier_debts", "closed_on"), ("supplier_stores", "last_closed")]
+            cols += [("supplier_debts", c) for c in AUDIT_COLS]          # 👤 kim kiritdi (audit)
+            for table, col in cols:
                 try:
                     await self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
                 except Exception:
@@ -295,6 +299,88 @@ class SupplierDebtService:
                 self._sheets.spreadsheet.batch_update({"requests": reqs})
             except Exception:
                 logger.warning("Qarz qatorlarini bo'yab bo'lmadi", exc_info=True)
+
+    @staticmethod
+    def _fill_req(sheet_id: int, rows: List[int], color: Dict[str, float], ncols: int) -> List[Dict[str, Any]]:
+        return [{"repeatCell": {"range": {"sheetId": sheet_id, "startRowIndex": r - 1, "endRowIndex": r,
+                                          "startColumnIndex": 0, "endColumnIndex": ncols},
+                                "cell": {"userEnteredFormat": {"backgroundColor": color}},
+                                "fields": "userEnteredFormat.backgroundColor"}} for r in sorted(set(rows))]
+
+    def _recolor_sync(self, store: str, plan: List[Tuple["DebtEntry", str, Dict[str, float]]],
+                      summary_color: Dict[str, float]) -> List[Tuple[int, int]]:
+        """🎨 Joriy sikl qatorlari: holat (I) + fon; «Баланс магазинов» do'kon qatori foni. Bitta batch."""
+        found: List[Tuple[int, int]] = []
+        reqs: List[Dict[str, Any]] = []
+        by_tab: Dict[str, list] = {}
+        for item in plan:
+            by_tab.setdefault(self.ledger_for(item[0]), []).append(item)
+        for tab, items in by_tab.items():
+            ledger = self._ws(tab, LEDGER_HEADERS)
+            values = ledger.get_all_values()
+            labels, paints = [], {}
+            for e, label, color in items:
+                r = self._locate(values, e)
+                if r is None:
+                    continue
+                row = values[r - 1]
+                if (row[8] if len(row) > 8 else "") != label:
+                    labels.append({"range": f"I{r}", "values": [[label]]})
+                paints.setdefault(id(color), (color, []))[1].append(r)
+                if tab == self.ledger_tab:
+                    found.append((e.id, r))
+            if labels:
+                ledger.batch_update(labels, value_input_option=ValueInputOption.raw)
+            for color, rows in paints.values():
+                reqs += self._fill_req(ledger.id, rows, color, len(LEDGER_HEADERS))
+        try:
+            sr = self._summary_row_sync(store)
+            reqs += self._fill_req(self._ws(self.summary_tab, SUMMARY_HEADERS).id, [sr], summary_color,
+                                   len(SUMMARY_HEADERS))
+        except Exception:
+            logger.warning("«Баланс магазинов» qatorini topib bo'lmadi", exc_info=True)
+        if reqs:
+            try:
+                self._sheets.spreadsheet.batch_update({"requests": reqs})
+            except Exception:
+                logger.warning("Qarz ranglarini yangilab bo'lmadi", exc_info=True)
+        return found
+
+    async def recolor(self, store: str) -> None:
+        """🎨 Ranglar va holatlar qarz holatiga mos: yangi to'lanmagan — oq, qisman — #FFF2CC, to'liq — #D9EAD3.
+        To'lov / yopilish o'chirilsa ham shu yerdan to'g'ri holatga qaytadi. Xato — jim (yozuv saqlangan)."""
+        from app.services.debt_months import allocate, purchase_status
+        try:
+            entries = await self.open_entries(store)
+            covered = allocate(entries)
+            look = {"paid": (CYCLE_PAID, GREEN), "partial": (CYCLE_PARTIAL, YELLOW),
+                    "open": (CYCLE_ACTIVE, WHITE), "payment": (CYCLE_PARTIAL, YELLOW)}
+            plan = [(e, *look[purchase_status(e, covered)]) for e in entries]
+            bal = await self.balance(store)
+            summary = GREEN if bal.debt <= 0.009 else (YELLOW if bal.cycle_paid > 0.009 else WHITE)
+            found = await self._sheets.run(self._recolor_sync, store, plan, summary)
+            for i, r in found:
+                await self._db.execute("UPDATE supplier_debts SET sheet_row = ? WHERE id = ?", (r, i))
+        except Exception:
+            logger.warning("%s: qarz ranglarini yangilab bo'lmadi", store, exc_info=True)
+
+    async def month_debts(self, store: str):
+        """📅 {(yil, oy): qolgan qarz} — joriy sikl, oyma-oy (eng eskisi birinchi)."""
+        from app.services.debt_months import month_outstanding
+        return month_outstanding(await self.open_entries(await self.canonical_store(store)))
+
+    async def close_months(self, store: str, months, day: date, who: str) -> List[Tuple[Tuple[int, int], float]]:
+        """💸 Tanlangan oylar qarzini yopish: har oy uchun «Оплата за MM.YYYY» to'lovi (aynan o'sha oy qoldig'i).
+        Hammasi yopilsa — sikl avtomatik ✅ Закрыт. Qaytaradi: [((yil, oy), summa)]."""
+        from app.services.debt_months import month_outstanding, pay_note
+        store = await self.canonical_store(store)
+        done = []
+        for m in sorted(set(tuple(x) for x in months)):
+            rest = month_outstanding(await self.open_entries(store)).get(m, 0.0)
+            if rest > 0.009:
+                await self.record(day, store, pay_note(*m), 0, rest, who)
+                done.append((m, rest))
+        return done
 
     def _close_sync(self, store: str, entries: List["DebtEntry"], day: date) -> List[Tuple[int, int]]:
         """✅ Sikl yopildi: shu sikl qatorlari «✅ Закрыт (DD.MM.YYYY)» + yashil; «Баланс магазинов» G = sana.
@@ -548,8 +634,22 @@ class SupplierDebtService:
             "UPDATE supplier_debts SET day = ?, description = ?, purchase = ?, paid = ?, sheet_row = ? WHERE id = ?",
             (iso, desc, purchase, paid, row or e.sheet_row, e.id))
         await self._reopen_if_broken(e.store, e.closed_on)     # ✏️ yopilgan siklni buzgan bo'lsa — qayta ochiladi
+        await self._settle(e.store, day or date.fromisoformat(e.day))
         cache_bus.invalidate_all()
+        from app.services import audit_trail
+        await audit_trail.log("debt_edit", e.store, {"id": e.id, "date": iso, "description": desc,
+                                                     "old": e.amount, "purchase": purchase, "paid": paid})
         return await self.entry(e.id)
+
+    async def _settle(self, store: str, day: date) -> None:
+        """Tahrir / o'chirishdan keyin: qarz 0 ga tushgan bo'lsa — sikl yopiladi; ranglar qayta hisoblanadi."""
+        try:
+            bal = await self.balance(store)
+            if bal.debt <= 0.009 and (bal.cycle_purchased > 0.009 or bal.cycle_paid > 0.009):
+                await self.close_cycle(store, day)
+        except Exception:
+            logger.warning("%s: siklni tekshirib bo'lmadi", store, exc_info=True)
+        await self.recolor(store)
 
     async def _after_sheet_delete(self, rows: List[int], tab: Optional[str] = None) -> None:
         """O'chirilgan qatorlardan pastdagilarning SQLite dagi qator raqamlari suriladi (faqat shu varaqdagilar)."""
@@ -579,7 +679,11 @@ class SupplierDebtService:
         if r is not None:
             await self._after_sheet_delete([r], tab)
         await self._reopen_if_broken(e.store, e.closed_on)     # 🗑 xato yopilish / to'lov — to'liq qaytariladi
+        await self.recolor(e.store)                             # 🎨 qisman / to'liq ranglar qaytariladi
         cache_bus.invalidate_all()
+        from app.services import audit_trail
+        await audit_trail.log("debt_del", e.store, {"id": e.id, "date": e.day, "description": e.description,
+                                                    "purchase": e.purchase, "paid": e.paid})
         return e
 
     async def rename_store(self, old: str, new: str) -> Dict[str, int]:
@@ -637,17 +741,25 @@ class SupplierDebtService:
         except Exception:
             logger.exception("Qarz jurnalini Google Sheets ga yozib bo'lmadi (hech narsa saqlanmadi)")
             raise
+        from app.services import actor as _actor
+        a = _actor.current()
         await self._db.execute(
-            "INSERT INTO supplier_debts (created_at, day, store, description, purchase, paid, who, sheet_row) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (int(time.time()), day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who, row))
+            "INSERT INTO supplier_debts (created_at, day, store, description, purchase, paid, who, sheet_row, "
+            "created_by_user_id, created_by_name, created_by_username, created_by_phone) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (int(time.time()), day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who, row,
+             a.user_id, a.name or who, a.username, a.phone))
         await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
                                (store, int(time.time())))
         bal = await self.balance(store)
         if paid and bal.debt <= 0.009:
             await self.close_cycle(store, day)               # ✅ qarz to'liq yopildi
             bal = await self.balance(store)
+        await self.recolor(store)                            # 🎨 oq / #FFF2CC / #D9EAD3
         cache_bus.invalidate_all()
+        from app.services import audit_trail
+        await audit_trail.log("debt_purchase" if purchase else "debt_pay", store,
+                              {"date": day, "description": description, "purchase": purchase, "paid": paid})
         return bal
 
     async def open_entries(self, store: str) -> List["DebtEntry"]:

@@ -245,7 +245,10 @@ def build_exec_pdf(title: str, subtitle: str = "", kpis: Sequence[Sequence[Any]]
         tb = data_table(s["headers"], s["rows"], s["widths"], s.get("right_cols", ()), s.get("total"),
                         s.get("row_colors"), s.get("red_cells", ()))
         if s.get("heading"):
-            story += [KeepTogether([Paragraph(para_text(s["heading"]), STYLES["h2"]), Spacer(1, 5)])]
+            head = [Paragraph(para_text(s["heading"]), STYLES["h2"]), Spacer(1, 5)]
+            if s.get("note"):
+                head += [Paragraph(para_text(s["note"]), STYLES["sub"]), Spacer(1, 5)]
+            story += [KeepTogether(head)]
         story += [tb, Spacer(1, 14)]
     for raw in lines:
         line = clean(raw)

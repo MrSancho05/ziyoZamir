@@ -134,12 +134,12 @@ def compute_shop_stats(blocks: dict[tuple[int, int], ShopBlock | None], start: d
     d = start
     while d <= end:
         block = blocks.get((d.year, d.month))
-        if block is not None and d.weekday() != 6 and d.day in block.day_rows:
-            amount = block_amount(block, d.day)
-            if amount is None:
-                missing.append(d)
-            else:
+        if block is not None and d.day in block.day_rows:
+            amount = block_amount(block, d.day) if (d.weekday() != 6 or block.amounts.get(d.day)) else None
+            if amount is not None:
                 per_day[d] = amount
+            elif d.weekday() != 6:                  # yakshanba ixtiyoriy: kiritilmasa «kiritilmagan» emas
+                missing.append(d)
         d += timedelta(days=1)
     return ShopStats(total=sum(per_day.values()), per_day=per_day, missing=missing,
                      months_missing=months_missing)

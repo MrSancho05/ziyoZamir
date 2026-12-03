@@ -9,6 +9,7 @@ from app.keyboards.callbacks import LangCb
 from app.keyboards.inline import language_kb
 from app.locales.texts import get_texts
 from app.services.access import guess_lang
+from app.services.actor import reset_actor, set_actor
 from app.storage.memory import UserStore
 from app.storage.users import UserRepository
 
@@ -51,7 +52,12 @@ class AccessMiddleware(BaseMiddleware):
             data["user"] = user
             data["lang"] = user.lang
             data["t"] = get_texts(user.lang)
-            return await handler(event, data)
+            # 👤 audit: shu update davomida har bir yozuv «kim kiritdi» ni biladi
+            token = set_actor(user.id, user.full_name, user.username or "", user.phone or "")
+            try:
+                return await handler(event, data)
+            finally:
+                reset_actor(token)
 
         # ---- Ruxsati yo'q foydalanuvchi ----
         lang = user.lang if user else guess_lang(tg_user.language_code)

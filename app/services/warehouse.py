@@ -1303,14 +1303,23 @@ class WarehouseService:
 
     async def save_inflow(self, items: List[InflowItem], day: Optional[date] = None) -> List[int]:
         past = self._past(day)
-        rows = await self._sheets.run(self._inflow_sync, items, (past or self.today()).isoformat(), past)
+        iso = (past or self.today()).isoformat()
+        rows = await self._sheets.run(self._inflow_sync, items, iso, past)
         self.invalidate()
+        from app.services import audit_trail
+        await audit_trail.log("inflow", ", ".join(i.name for i in items)[:200], {"date": iso, "items": [
+            {"name": i.name, "qty": i.qty, "unit": i.unit, "price": i.price, "supplier": i.supplier} for i in items]})
         return rows
 
     async def save_outflow(self, items: List[OutflowItem], day: Optional[date] = None) -> List[int]:
         past = self._past(day)
-        rows = await self._sheets.run(self._outflow_sync, items, (past or self.today()).isoformat(), past)
+        iso = (past or self.today()).isoformat()
+        rows = await self._sheets.run(self._outflow_sync, items, iso, past)
         self.invalidate()
+        from app.services import audit_trail
+        await audit_trail.log("outflow", ", ".join(i.name for i in items)[:200], {"date": iso, "items": [
+            {"name": i.name, "qty": i.qty, "unit": i.unit, "recipient": i.recipient, "purpose": i.purpose}
+            for i in items]})
         return rows
 
     async def low_stock(self, names: Sequence[str]) -> List[Product]:
@@ -2089,6 +2098,8 @@ class WarehouseService:
     async def delete_entry(self, expect: Dict[str, Any]) -> FlowEntry:
         e = await self._sheets.run(self._delete_entry_sync, expect)
         self.invalidate()
+        from app.services import audit_trail
+        await audit_trail.log(f"del_{e.kind}", e.name, {"date": e.day, "qty": e.qty, "party": e.party})
         return e
 
     def _update_entry_sync(self, expect: Dict[str, Any], fields: Dict[str, Any]) -> FlowEntry:
@@ -2128,6 +2139,8 @@ class WarehouseService:
     async def update_entry(self, expect: Dict[str, Any], fields: Dict[str, Any]) -> FlowEntry:
         e = await self._sheets.run(self._update_entry_sync, expect, fields)
         self.invalidate()
+        from app.services import audit_trail
+        await audit_trail.log(f"edit_{e.kind}", e.name, {"date": e.day, "old_qty": e.qty, "fields": fields})
         return e
 
     async def delete_product(self, name: str) -> int:

@@ -361,7 +361,7 @@ class AIAgent:
                  ["start_date"], execs, self._t_new),
             Tool("warehouse_movements", "Davr bo'yicha kirim (Приход) va chiqim (Расход): soni, summasi, eng katta "
                  "mahsulotlar; bugungi qatorlar ham.", period, ["start_date"], execs, self._t_flows),
-            Tool("shop_expenses", "🏪 Do'kon xarajati davr bo'yicha: jami, kunlar, summa kiritilmagan kunlar.",
+            Tool("shop_expenses", "🥗 Oziq-ovqat xarajati davr bo'yicha: jami, kunlar, summa kiritilmagan kunlar.",
                  period, ["start_date"], _perm(Permission.VIEW_EXPENSES, Permission.MARK_EXPENSES), self._t_shop),
             Tool("other_expenses", "🧾 Boshqa xarajatlar (Прочие расходы) davr bo'yicha: jami, kategoriyalar.",
                  period, ["start_date"], _perm(Permission.VIEW_EXPENSES, Permission.MANAGE_WAREHOUSE),
@@ -441,16 +441,20 @@ class AIAgent:
                  {"product": product, "price_per_unit": {"type": N, "description": "1 birlik narxi, so'm"},
                   "date": {"type": S, "description": "Kirim sanasi YYYY-MM-DD (bir nechta bo'lsa)"}},
                  ["product", "price_per_unit"], _writer(Permission.MANAGE_WAREHOUSE), self._w_price, True),
-            Tool("draft_shop_expense", "🏪 Kunlik do'kon xarajati (yangi yoki o'zgartirish; kun summasi "
-                 "almashtiriladi). Qisqa yozuv: 450 = 450 000. Bossga yuborilgan kun uchun sabab (reason) majburiy.",
+            Tool("draft_shop_expense", "🥗 Oziq-ovqat xarajati («Магазин» varag'i + «Озиқ-овқат» qarzi) — YAGONA "
+                 "ovqat hisobi: oziq-ovqat, bozorlik, bozorcha, tushlik, non, go'sht, продукты, питание, обед. Bugun "
+                 "yoki o'tgan sana («mana bu kuni mana buncha bo'ldi», «3-dekabr 450»), yakshanba ham mumkin. "
+                 "mode=set — kun summasi almashtiriladi (tuzatish), mode=add — kun summasiga qo'shiladi («yana 50 "
+                 "ming bozorlik»). Qisqa yozuv: 450 = 450 000. Bossga yuborilgan kun uchun sabab (reason) majburiy.",
                  {"amount": {"type": S, "description": "Summa, foydalanuvchi yozganidek"}, "date": day,
+                  "mode": {"type": S, "description": "set (default) | add"},
                   "reason": {"type": S, "description": "Tuzatish sababi (Bossga yuborilgan kun uchun)"}},
                  ["amount"], _writer(Permission.MARK_EXPENSES), self._w_shop, True),
             Tool("draft_other_expense", "🧾 Boshqa xarajat (Прочие расходы) qoralamasi. Kategoriyani O'ZINGIZ "
                  "aniqlang: Топливо / Бензин (benzin, yoqilg'i), Офис / Помещение (svet, gaz, suv, ijara, internet), "
                  "Транспорт / Грузы (yuk, taksi, dostavka), Ремонт (ta'mir), Озиқ-овқат (oziq-ovqat, tushlik, "
-                 "bozorlik, продукты, обед — NAQD to'langan ovqat xarajati), Прочее (boshqa). QARZGA olingan "
-                 "oziq-ovqat — draft_store_purchase (store=«Озиқ-овқат»). Qisqa yozuv: 450 = 450 000.",
+                 "bozorlik, продукты, обед), Прочее (boshqa). 🥗 HAR QANDAY oziq-ovqat (naqd yoki qarzga) — "
+                 "draft_shop_expense (mode=add). Qisqa yozuv: 450 = 450 000.",
                  {"amount": {"type": S, "description": "Summa, foydalanuvchi yozganidek"},
                   "category": {"type": S, "description": "Kategoriya (yuqoridagi 6 tadan biri)"},
                   "description": {"type": S, "description": "TO'LIQ izoh (foydalanuvchi tilida), masalan «Damas uchun "
@@ -533,8 +537,8 @@ class AIAgent:
                   "amount": {"type": S, "description": "Summa (topish uchun, ixtiyoriy)"}},
                  [], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_delete, True),
             Tool("draft_store_purchase", "💳 Do'kondan QARZGA (nasiya) xarid qoralamasi: do'kon qarzi oshadi va Bossga "
-                 "xabar boradi. Masalan «Akfa do'konidan 3 mln 200 mingga qarzga furnitura olindi». 🥗 Qarzga OZIQ-OVQAT "+
-                 "(«Bozorchadan qarzga 400 minglik oziq-ovqat») — store=«Озиқ-овқат», description ga sotuvchi nomi.",
+                 "xabar boradi. Masalan «Akfa do'konidan 3 mln 200 mingga qarzga furnitura olindi». 🥗 OZIQ-OVQAT "
+                 "(bozorlik, bozorcha, продукты) — bu tool EMAS, draft_shop_expense (mode=add).",
                  {"store": {"type": S, "description": "Do'kon nomi"},
                   "amount": {"type": S, "description": "Summa so'mda (3 200 000)"},
                   "description": {"type": S, "description": "Nima olingani (qisqa)"}, "date": day},
@@ -546,6 +550,32 @@ class AIAgent:
                  ["store"], _writer(Permission.MANAGE_DEBTS), self._w_debt_payment, True),
             Tool("draft_settle_all_debts", "💳 BARCHA do'konlar qarzini 0 ga tushirish qoralamasi.", {}, [],
                  _writer(Permission.MANAGE_DEBTS), self._w_debt_settle_all, True),
+            Tool("draft_close_debt", "💸 Do'kon (yoki 🥗 Oziq-ovqat) qarzini OY BO'YICHA yopish qoralamasi. "
+                 "mode=all — butun qarz («Akfa qarzi to'liq yopildi»); mode=month — faqat bitta oy («Noyabr oyidagi "
+                 "Akfa qarzi yopildi», «ноябрьский долг закрыт»); mode=except — bitta oydan TASHQARI hammasi "
+                 "(«Dekabr oyidan tashqari oziq-ovqat qarzi yopildi», «кроме декабря»). Karta: yopiladigan oylar, "
+                 "ochiq qoladigan oy va aniq summa.",
+                 {"store": {"type": S, "description": "Do'kon nomi yoki «Oziq-ovqat»"},
+                  "mode": {"type": S, "description": "all | month | except"},
+                  "month": {"type": S, "description": "Oy (noyabr / ноябрь / 11 / 2026-11) — month va except uchun"},
+                  "year": {"type": S, "description": "Yil (ixtiyoriy)"}},
+                 ["store", "mode"], _writer(Permission.MANAGE_DEBTS), self._w_close_debt, True),
+            Tool("audit_who_entered", "🧾 Kim kiritdi? Mahsulot / do'kon / sana / izoh bo'yicha yozuvlarni KIM kiritgani "
+                 "(ism, @username, telefon, vaqt, amal). «Bu ma'lumotni kim kiritdi?», «Petlya chiqimini kim "
+                 "yozgan?», «12-dekabr oziq-ovqatni kim kiritdi?» (sana YYYY-MM-DD ko'rinishida).",
+                 {"query": {"type": S, "description": "Mahsulot / do'kon nomi, sana (YYYY-MM-DD) yoki izoh"}},
+                 ["query"], lambda role: ai_allowed(role), self._r_audit_who),
+            Tool("audit_user_entries", "🧾 Falonchi nimalar kiritgan? Foydalanuvchi (ism, @username, telefon yoki ID) "
+                 "kiritgan oxirgi yozuvlar: ism, @username, telefon va yozuvlar ro'yxati.",
+                 {"user": {"type": S, "description": "Ism, @username, telefon yoki Telegram ID"},
+                  "limit": {"type": N, "description": "Nechta (default 20)"}},
+                 ["user"], lambda role: ai_allowed(role), self._r_audit_user),
+            Tool("send_month_debt_report", "📑 Oylik qarzlar PDF (HAR BIR do'kon + 🥗 Oziq-ovqat: kunma-kun yozuvlar, "
+                 "oyda qarzga olingan, to'langan, keyingi oyga o'tgan qoldiq) — Bossga yuborish qoralamasi. "
+                 "«Oylik qarz hisobotini Bossga yubor», «noyabr oyi do'konlar hisobotini yubor».",
+                 {"month": {"type": S, "description": "Oy (ixtiyoriy; bo'lmasa — joriy oy)"},
+                  "year": {"type": S, "description": "Yil (ixtiyoriy)"}},
+                 [], _writer(Permission.MANAGE_DEBTS), self._w_month_report, True),
             Tool("draft_attendance", "📝 Yo'qlama qoralamasi (Google Sheets dagi ishchilar ro'yxati bo'yicha). "
                  "«Bugun hamma keldi, faqat Sardor kelmadi» -> everyone_present=yes, absent=Sardor. Ismlar vergul bilan.",
                  {"date": day,
@@ -1185,7 +1215,7 @@ class AIAgent:
         return self._draft(ctx, "price", {"row": r.row, "name": r.name, "qty": r.qty,
                                           "iso": r.day.isoformat() if r.day else "", "price": price}, card)
 
-    async def _w_shop(self, ctx: Ctx, amount: Any = None, date: str = "", reason: str = "") -> Any:
+    async def _w_shop(self, ctx: Ctx, amount: Any = None, date: str = "", reason: str = "", mode: str = "") -> Any:
         t = get_texts(ctx.lang)
         value = _money(amount)
         if value is None or value <= 0:
@@ -1196,11 +1226,16 @@ class AIAgent:
             return {"error": "future date"}
         found = await self._shop.get_day(day)
         old = found[1] if found and found[0] and found[1] is not None else None
+        added = 0
+        if str(mode or "").strip().lower().startswith(("add", "qo'sh", "qosh", "доб", "+")) and old:
+            added, value = value, int(old) + int(value)          # ➕ kun summasiga qo'shiladi
         sent = bool(self._pending is not None and await self._pending.is_sent("shop", day.isoformat()) is True)
         reason = _clean(reason, 200)
         if sent and not reason:
             return {"error": "reason required: this day was already reported to the Boss (ask the reason)"}
         card = t["ai_d_shop"].format(date=day.strftime("%d.%m.%Y"), old=_n(old) if old else "—", amount=_n(value))
+        if added:
+            card += t["ai_d_shop_added"].format(add=_n(added))
         if sent:
             card += t["ai_d_shop_audit"].format(reason=html.escape(reason))
         return self._draft(ctx, "shop", {"iso": day.isoformat(), "amount": value, "old": old or 0, "audit": sent,
@@ -1220,6 +1255,9 @@ class AIAgent:
         k = normalize(category or "")
         cat = next((c for c, uz, ru in OTHER if k and (k in normalize(c) or k in normalize(uz) or k in normalize(ru))),
                    None) or _guess_other_category(f"{category} {desc}")
+        from app.services.food_report import is_food_category
+        if is_food_category(cat) and self._shop is not None:  # 🥗 yagona oziq-ovqat hisobi (Магазин + qarz)
+            return await self._w_shop(ctx, amount, date, mode="add")
         if len(desc.split()) < 3:                      # «benzin» -> «Yoqilg'i: benzin xarajati»
             desc = f"{_plain(other_label(cat, ctx.lang)).split(' ', 1)[-1]}: {desc}"
         today = self.today()
@@ -1775,6 +1813,8 @@ class AIAgent:
         day = _parse_day(date, self.today())
         desc = _clean(description, 200) or t["ai_debt_default_desc"]
         from app.services.resolve import FOOD_STORE, is_food
+        if (is_food(store) or is_food(description)) and self._shop is not None:
+            return await self._w_shop(ctx, amount, date, mode="add")     # 🥗 yagona oziq-ovqat hisobi
         if is_food(store) or is_food(description):
             # 🥗 qarzga oziq-ovqat — alohida «Озиқ-овқат» hisobi; sotuvchi nomi izohda saqlanadi
             if not is_food(store) and store.casefold() not in desc.casefold():
@@ -1808,6 +1848,91 @@ class AIAgent:
         card = t["ai_d_debt_pay"].format(store=html.escape(canon), amount=_n(value), old=_n(cur.debt),
                                          new=_n(cur.debt - value), date=day.strftime("%d.%m.%Y"))
         return self._draft(ctx, "debt_pay", {"store": canon, "amount": value, "iso": day.isoformat()}, card)
+
+    @staticmethod
+    def _audit_rows(rows) -> list:
+        from datetime import datetime as _dt
+        out = []
+        for r in rows:
+            out.append({"when": _dt.fromtimestamp(int(r["created_at"])).strftime("%d.%m.%Y %H:%M"),
+                        "action": r.get("action"), "target": r.get("target"), "source": r.get("source"),
+                        "name": r.get("created_by_name") or r.get("user_name"),
+                        "username": ("@" + r["created_by_username"]) if r.get("created_by_username") else None,
+                        "phone": r.get("created_by_phone"), "user_id": r.get("created_by_user_id") or r.get("user_id"),
+                        "details": r.get("details")})
+        return out
+
+    async def _r_audit_who(self, ctx: Ctx, query: str = "") -> Any:
+        from app.services import audit_trail
+        rows = await audit_trail.who_entered(_clean(query, 80), limit=20)
+        if not rows:
+            return {"found": 0, "note": "no audit records match (audit started with v23; older entries have only "
+                                        "the «Кто внёс» column in the sheets)"}
+        return {"found": len(rows), "entries": self._audit_rows(rows)}
+
+    async def _r_audit_user(self, ctx: Ctx, user: str = "", limit: Any = 20) -> Any:
+        from app.services import audit_trail
+        try:
+            n = max(1, min(50, int(float(limit or 20))))
+        except (TypeError, ValueError):
+            n = 20
+        rows = await audit_trail.by_user(_clean(user, 80), limit=n)
+        if not rows:
+            return {"found": 0, "note": "no records by this user"}
+        return {"found": len(rows), "entries": self._audit_rows(rows)}
+
+    def _month_label(self, lang: str, ym) -> str:
+        from app.locales.texts import month_name
+        return f"{month_name(lang, int(ym[1]))} {int(ym[0])}"
+
+    async def _w_close_debt(self, ctx: Ctx, store: str = "", mode: str = "", month: str = "", year: Any = "") -> Any:
+        """💸 To'liq / bitta oy / bitta oydan tashqari — qarzni oylar bo'yicha yopish kartasi."""
+        if self._debts is None:
+            return {"error": "not configured"}
+        from app.services.month_words import find_month
+        t = get_texts(ctx.lang)
+        canon = await self._debts.canonical_store(_clean(store, 60))
+        months = await self._debts.month_debts(canon)
+        if not months:
+            return {"error": "this store has no debt", "store": canon}
+        m = str(mode or "").strip().lower()
+        m = "except" if m.startswith(("exc", "tash", "кром", "крoм", "бошқа")) else             "month" if m.startswith(("mon", "oy", "мес", "ой")) else "all"
+        target = None
+        if m != "all":
+            target = find_month(f"{month} {year or ''}", self.today())
+            if target is None:
+                return {"error": "month not understood", "open_months": [f"{y}-{mo:02d}" for y, mo in months]}
+            if target not in months:
+                return {"error": "this month has no open debt",
+                        "open_months": {f"{y}-{mo:02d}": _r(v) for (y, mo), v in months.items()}}
+        close = [k for k in months if (m == "all" or (m == "month" and k == target) or (m == "except" and k != target))]
+        if not close:
+            return {"error": "nothing to close (only the excluded month has debt)"}
+        keep = target if m == "except" else None
+        total = round(sum(months[k] for k in close), 2)
+        debt = round(sum(months.values()), 2)
+        lines = "\n".join(f"✅ {self._month_label(ctx.lang, k)}: {_n(months[k])}" for k in close)
+        left = [k for k in months if k not in close]
+        open_lines = "\n".join(f"⏳ {self._month_label(ctx.lang, k)}: {_n(months[k])}" for k in left) or "—"
+        card = t["ai_d_close_months"].format(store=html.escape(canon), lines=lines, open=open_lines,
+                                             amount=_n(total), old=_n(debt), new=_n(debt - total))
+        return self._draft(ctx, "debt_close_months",
+                           {"store": canon, "months": [list(k) for k in close], "keep": list(keep) if keep else None,
+                            "amount": total, "iso": self.today().isoformat()}, card)
+
+    async def _w_month_report(self, ctx: Ctx, month: str = "", year: Any = "") -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        from app.services.month_words import find_month
+        today = self.today()
+        ym = find_month(f"{month} {year or ''}", today) if str(month or "").strip() else (today.year, today.month)
+        if ym is None:
+            return {"error": "month not understood"}
+        if ym > (today.year, today.month):
+            return {"error": "future month"}
+        t = get_texts(ctx.lang)
+        card = t["ai_d_month_report"].format(month=self._month_label(ctx.lang, ym))
+        return self._draft(ctx, "store_month_pdf", {"year": ym[0], "month": ym[1]}, card)
 
     async def _w_debt_settle_all(self, ctx: Ctx) -> Any:
         if self._debts is None:
@@ -1927,7 +2052,7 @@ class AIAgent:
             f"Reply in {language}; if the user writes in another "
             "language, reply in that language.\n"
             "DOMAIN LOCK: answer ONLY about this factory's work: warehouse stock, inflows/outflows (Приход/Расход), "
-            "product catalog and prices, store expenses (Do'kon xarajati), other operational expenses (Прочие "
+            "product catalog and prices, store expenses (Oziq-ovqat xarajati), other operational expenses (Прочие "
             "расходы), supplier store debts, staff attendance and payroll, reports / PDF / CSV, the Live Dashboard, "
             "changing the bot language, and how to use this bot. For ANYTHING "
             "else (general chat, weather, news, jokes, coding, recipes, personal advice, politics, translations, math "
@@ -2058,6 +2183,24 @@ class AIAgent:
         if now - self._last.get(user_id, 0.0) < COOLDOWN:
             raise AgentCooldown()
         self._last[user_id] = now
+
+    async def transcribe(self, audio: bytes) -> str:
+        """🎙 Ovozli xabar -> matn (🧰 Usta uchun: AI vositalarisiz, faqat so'zma-so'z yozib beradi)."""
+        if self._client is None or not audio:
+            return ""
+        from google.genai import types
+        parts = [types.Part.from_bytes(data=audio, mime_type="audio/ogg"),
+                 types.Part(text="Transcribe this Uzbek or Russian voice message word for word. Output ONLY the "
+                                 "transcript, keep numbers as digits, no comments.")]
+        async with self._sem:
+            for model in [m for m in (self.model, self.fallback_model) if m]:
+                try:
+                    resp = await asyncio.wait_for(self._client.aio.models.generate_content(
+                        model=model, contents=[types.Content(role="user", parts=parts)]), 30)
+                    return " ".join(str(getattr(resp, "text", "") or "").split())[:300]
+                except Exception:
+                    logger.warning("Ovozni matnga o'girib bo'lmadi (%s)", model, exc_info=True)
+        return ""
 
     async def ask(self, user_id: int, role: Optional[Role], lang: str, text: str = "",
                   audio: Optional[bytes] = None, image: Optional[bytes] = None,

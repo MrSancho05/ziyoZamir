@@ -96,8 +96,6 @@ async def _today_entered(target: Message, t: dict[str, str], shop: ShopService,
                          settings: Settings) -> bool | None:
     """Bugungi xarajat kiritilganmi (yakshanba: False). Jadvalni o'qib bo'lmasa None (xabar yuboriladi)."""
     day = _today(settings)
-    if day.weekday() == 6:
-        return False
     try:
         return await shop.is_entered(day)
     except Exception:
@@ -158,9 +156,6 @@ async def open_today(callback: CallbackQuery, t: dict[str, str], user: User, sto
     """"Bugungi xarajatni kiritish" va soat 10:00 dagi eslatmadagi tugma."""
     await callback.answer()
     day = _today(settings)
-    if day.weekday() == 6:
-        await callback.message.answer(t["shop_sunday"])
-        return
     try:
         found = await shop.get_day(day)
     except Exception:
@@ -179,9 +174,6 @@ async def adjust_menu(callback: CallbackQuery, t: dict[str, str], user: User, st
     """"Bugungi do'kon xarajatini o'zgartirish" bosildi: bitta "Qo'shish yoki ayirish" tugmasi."""
     store.clear_awaiting(user.id)
     day = _today(settings)
-    if day.weekday() == 6:
-        await callback.answer(t["shop_sunday"], show_alert=True)
-        return
     try:
         found = await shop.get_day(day)
     except Exception:
@@ -239,7 +231,7 @@ async def _show_calendar(callback: CallbackQuery, t: dict[str, str], lang: str, 
     for week in calendar.Calendar(firstweekday=0).monthdayscalendar(year, month):
         row = []
         for d in week:
-            if d == 0 or date(year, month, d).weekday() == 6:      # bo'sh katak / yakshanba
+            if d == 0:                                            # bo'sh katak
                 row.append(("·", "noop", 0))
                 continue
             dt = date(year, month, d)
@@ -248,6 +240,8 @@ async def _show_calendar(callback: CallbackQuery, t: dict[str, str], lang: str, 
                 label = f"🚫{d}"
             elif status == "rec":
                 label = f"✅{d}"
+            elif dt.weekday() == 6:                               # yakshanba: ixtiyoriy (eslatmasiz)
+                label = f"☀️{d}"
             elif dt <= today:
                 label = f"⚠️{d}"
             else:
@@ -291,8 +285,8 @@ async def navigate(callback: CallbackQuery, callback_data: ShopCb, t: dict[str, 
 async def choose_day(callback: CallbackQuery, callback_data: ShopCb, t: dict[str, str], user: User,
                      store: UserStore, shop: ShopService, settings: Settings) -> None:
     day = _from_ymd(callback_data.idx)
-    if day is None or day.weekday() == 6:
-        await callback.answer(t["shop_sunday"] if day else t["no_data"], show_alert=True)
+    if day is None:
+        await callback.answer(t["no_data"], show_alert=True)
         return
     today = _today(settings)
     if (day.year, day.month) != (today.year, today.month):
@@ -313,7 +307,7 @@ async def choose_day(callback: CallbackQuery, callback_data: ShopCb, t: dict[str
 async def edit_again(callback: CallbackQuery, callback_data: ShopCb, t: dict[str, str], user: User,
                      store: UserStore, shop: ShopService) -> None:
     day = _from_ymd(callback_data.idx)
-    if day is None or day.weekday() == 6:
+    if day is None:
         await callback.answer(t["no_data"], show_alert=True)
         return
     await callback.answer()

@@ -39,6 +39,7 @@ KIND_PERMISSION = {
     "rename": W, "del_product": W, "dir_add": W, "dir_del": W, "shop": E, "clear_shop": E,
     "attendance": Permission.MARK_ATTENDANCE, "debt_purchase": W, "debt_pay": Permission.MANAGE_DEBTS,
     "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
+    "debt_close_months": Permission.MANAGE_DEBTS, "store_month_pdf": Permission.MANAGE_DEBTS,
     "store_add": W, "store_rename": W, "store_del": W, "debt_edit": W, "debt_del": W,
     "rollover": Permission.MANAGE_USERS,
 }
@@ -287,6 +288,28 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])
         return await _execute_store_crud(draft, t, debts)
+    if kind == "debt_close_months":
+        if debts is None:
+            raise DraftFailed(t["ai_fail_generic"])
+        from app.services.debt_months import month_outstanding
+        months = [tuple(x) for x in p["months"]]
+        cur = month_outstanding(await debts.open_entries(p["store"]))
+        if abs(sum(cur.get(k, 0.0) for k in months) - float(p["amount"])) > 1:
+            raise DraftFailed(t["ai_fail_moved"])            # tasdiqlashgacha qarz o'zgargan
+        done = await debts.close_months(p["store"], months, date.fromisoformat(p["iso"]), user.full_name)
+        if not done:
+            raise DraftFailed(t["ai_fail_moved"])
+        paid = sum(a for _k, a in done)
+        bal = await debts.balance(p["store"])
+        await _debt_alert(bot, repo, "debt_alert_paid", user, bal.store, "", paid, date.fromisoformat(p["iso"]),
+                          bal.debt)
+        return t["ai_done_close_months"].format(n=len(done), amount=_n(paid), debt=_n(bal.debt))
+    if kind == "store_month_pdf":
+        if debts is None or bot is None or repo is None:
+            raise DraftFailed(t["ai_fail_generic"])
+        from app.services.store_report import send_month_report
+        n = await send_month_report(bot, repo, debts, int(p["year"]), int(p["month"]), settings.timezone)
+        return t["fr_sent"].format(n=n) if n else t["fr_sent_none"]
     if kind in ("debt_purchase", "debt_pay", "debt_settle_all"):
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])
@@ -574,7 +597,8 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
     ok = False
     quiet = draft.payload.get("notify_boss", True) is False
     try:
-        with mute_boss(quiet):                     # 🔕 Boss / Admin xabarlari yuborilmaydi (yozuv — odatdagidek)
+        from app.services import audit_trail
+        with mute_boss(quiet), audit_trail.quiet():   # 🔕 Boss xabarlari; 🧾 audit — pastda bitta yozuv
             detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
                                    attendance=attendance, att_store=att_store, debts=debts)
         result = t["ai_done"].format(detail=detail) + (f"\n{t['ai_quiet_done']}" if quiet else "")
