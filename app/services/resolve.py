@@ -35,6 +35,26 @@ FOOD_WORDS = ("oziq", "ovqat", "tushlik", "tushlig", "nonushta", "bozorlik", "os
               "groceries", "food")
 
 
+# 🥗 Eski / muqobil nomlar — hammasi bitta «Озиқ-овқат» hisobi (kategoriya ham, qarz do'koni ham)
+FOOD_ALIASES = frozenset({
+    "do'kon xarajati", "dokon xarajati", "do'kon xarajatlari", "докон харажати", "дўкон харажати",
+    "дукон харажати", "дўкон харажатлари", "bozorlik", "bozorcha", "бозорлик", "бозорча", "озиқ-овқат",
+    "озик-овкат", "oziq-ovqat", "oziq ovqat", "oziqovqat", "озиқ овқат", "питание", "питание (озиқ-овқат)",
+    "питание (oziq-ovqat)"})
+
+
+def food_label_key(text: str) -> str:
+    import re
+    s = str(text or "").replace("‘", "'").replace("’", "'").replace("ʻ", "'").replace("ʼ", "'").replace("`", "'")
+    s = re.sub(r"^[^\w(]+", "", s.strip())                 # boshidagi emoji / belgilar («🥗 Oziq-ovqat»)
+    return " ".join(s.split()).casefold()
+
+
+def is_food_label(text: str) -> bool:
+    """Kategoriya / do'kon nomi aynan oziq-ovqat hisobimi: «Do'kon xarajati», «Bozorlik», «🥗 Oziq-ovqat» -> True."""
+    return food_label_key(text) in FOOD_ALIASES
+
+
 def is_food(text: str) -> bool:
     """«Oziq-ovqatga 250 ming», «ustalar tushligi», «продукты питания» -> True."""
     low = str(text or "").lower().replace("‘", "'").replace("’", "'").replace("ʻ", "'")

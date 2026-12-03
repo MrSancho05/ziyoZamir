@@ -202,6 +202,7 @@ async def main() -> None:
     dashboard = DashboardService(shop=shop, flows=flows, attendance=attendance, warehouse=warehouse,
                                  tz=settings.timezone)
     dashboard.debts = debts                          # 💳 do'konlarga qarz KPI
+    dashboard.food = food_ledger                     # 🥗 «Магазин» kataklari — faol oziq-ovqat qarzi
     # 3 qatlamli kesh: har qanday yozishdan keyin ombor, «Прочие расходы» va Dashboard birga tozalanadi
     cache_bus.register(warehouse.reset_caches)
     cache_bus.register(warehouse.other.reset_cache)
@@ -209,6 +210,9 @@ async def main() -> None:
     # 🔄 Google Sheets dagi qo'lda tahrirlar (har 15 s, bitta batchGet): keshlar + qo'lda o'zgartirilgan nomlar
     from app.services.sheet_sync import SheetSync
     sync_task = asyncio.create_task(SheetSync(warehouse).run())
+    # 🥗 eski nomlar -> «Озиқ-овқат» (bir marta) + «Магазин» kataklari -> «Долги / Баланс магазинов» (har 30 s)
+    from app.services.food_unify import FoodSheetSync
+    food_task = asyncio.create_task(FoodSheetSync(shop, food_ledger, warehouse.other, debts, settings.timezone).run())
     web_server = WebServer(create_app(dashboard, make_authorizer(settings.bot_token, repo)),
                            settings.webapp_host, settings.webapp_port)
     if set_webapp_url(settings.webapp_url):         # takroriy chaqiruv xavfsiz
@@ -227,6 +231,7 @@ async def main() -> None:
         scheduler_task.cancel()
         ops_task.cancel()
         sync_task.cancel()
+        food_task.cancel()
         if menu_task is not None:
             menu_task.cancel()
         await web_server.stop()

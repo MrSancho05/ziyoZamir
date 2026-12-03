@@ -304,7 +304,7 @@
       seasons: ["❄️ Qish", "🌸 Bahor", "☀️ Yoz", "🍂 Kuz"], cur: "so'm", last14: "14 kun", last30: "30 kun", period: "Davr",
       kStock: "Jami ombor qiymati", kToday: "Bugungi kirim / chiqim", kFood: "Oziq-ovqat xarajati (qarz)", spent: "sarflandi", noGL: "3D mavjud emas", langName: "Til", yearName: "Yil",
       closeName: "Yopish", prevName: "Oldingi", nextName: "Keyingi", orbitName: "Aylantirish", resetName: "Qayta joylash", kDebt: "Do'konlar qarzi & tanqislar",
-      inflow: "Kirim", outflow: "Chiqim", food: "Oziq-ovqat", net: "sof", debtNow: "qarz", deficit: "tanqis", items: "ta",
+      inflow: "Kirim", outflow: "Chiqim", food: "Oziq-ovqat", today: "Bugun", net: "sof", debtNow: "qarz", deficit: "tanqis", items: "ta",
       stores: "do'kon", vsPrev: "oldingi davrga", flow: "📈 Kirim · Chiqim · Oziq-ovqat", ring: "💠 Sarf tuzilmasi", health: "Ombor salomatligi",
       towers: "🏙 Ombor kapitali — 3D minoralar", tip3d: "Aylantiring · chimchilab kattalashtiring · minorani bosing",
       debts: "💳 Do'konlar va 🥗 Oziq-ovqat qarzlari", closed: "Yopilgan", partial: "Qisman to'langan", active: "Faol qarz",
@@ -322,7 +322,7 @@
       seasons: ["❄️ Зима", "🌸 Весна", "☀️ Лето", "🍂 Осень"], cur: "сум", last14: "14 дн", last30: "30 дн", period: "Период",
       kStock: "Стоимость склада", kToday: "Сегодня приход / расход", kFood: "Питание: неоплаченный долг", spent: "потрачено", noGL: "3D недоступно", langName: "Язык", yearName: "Год",
       closeName: "Закрыть", prevName: "Назад", nextName: "Вперёд", orbitName: "Вращение", resetName: "Сброс вида", kDebt: "Долги магазинам и дефицит",
-      inflow: "Приход", outflow: "Расход", food: "Питание", net: "сальдо", debtNow: "долг", deficit: "дефицит", items: "шт",
+      inflow: "Приход", outflow: "Расход", food: "Питание", today: "Сегодня", net: "сальдо", debtNow: "долг", deficit: "дефицит", items: "шт",
       stores: "магаз.", vsPrev: "к прошлому периоду", flow: "📈 Приход · Расход · Питание", ring: "💠 Структура расхода", health: "Здоровье склада",
       towers: "🏙 Капитал склада — 3D башни", tip3d: "Вращайте · масштабируйте · нажмите на башню",
       debts: "💳 Долги магазинам и 🥗 питание", closed: "Закрыт", partial: "Частично оплачен", active: "Активный долг",
@@ -558,7 +558,7 @@
       { id: "stock", ico: "🏦", acc: "var(--em)", lbl: L.kStock, val: k.stock_value, sub: `<span class="chip gold">${fmt(d.warehouse_count)} ${esc(L.items)}</span><span class="chip">${esc(L.net)} <b>${compact((d.capital || {}).net)}</b></span>` },
       { id: "today", ico: "⚡", acc: "var(--blue)", lbl: L.kToday, valHtml: `<span data-count="${td.inflow || 0}" data-mode="c">0</span> <small>/</small> <span data-count="${td.outflow || 0}" data-mode="c">0</span>`,
         sub: `<span class="chip ${net >= 0 ? "up" : "down"}">Δ ${net >= 0 ? "+" : "−"}${compact(Math.abs(net))}</span><span class="chip">📥 ${esc(L.inflow)} · 📤 ${esc(L.outflow)}</span>` },
-      { id: "food", ico: "🥗", acc: "var(--gold)", lbl: L.kFood, val: f.value, sub: `<span class="chip ${f.value > 0 ? "down" : "up"}">${f.value > 0 ? "🔴 " + esc(L.active) : "✅ " + esc(L.closed)}</span><span class="chip">${esc(L.spent)} <b>${compact(f.spent || 0)}</b></span><span class="chip up">${esc(L.paid)} <b>${compact(f.paid || 0)}</b></span>` },
+      { id: "food", ico: "🥗", acc: "var(--gold)", lbl: L.kFood, val: f.value, sub: `<span class="chip ${f.value > 0 ? "down" : "up"}">${f.value > 0 ? "🔴 " + esc(L.active) : "✅ " + esc(L.closed)}</span><span class="chip gold">${esc(L.today)} <b>${compact(f.today || 0)}</b></span><span class="chip">${esc(L.spent)} <b>${compact(f.spent || 0)}</b></span><span class="chip up">${esc(L.paid)} <b>${compact(f.paid || 0)}</b></span>` },
       { id: "debt", ico: "🏪", acc: "var(--red)", lbl: L.kDebt, val: (k.debt || {}).value, sub: `<span class="chip">${(k.debt || {}).stores || 0} ${esc(L.stores)}</span><span class="chip ${d.low_count ? "pulse" : "up"}">🚨 ${d.low_count || 0} ${esc(L.deficit)}</span>` },
     ];
     $("kpis").innerHTML = cards.map((c, i) => `<div class="st" style="--idx:${i + 2}"><div class="kpi glass" data-k="${c.id}" style="--accent:${c.acc}">

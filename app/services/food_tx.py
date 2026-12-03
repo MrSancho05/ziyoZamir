@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS food_tx (
 )"""
 DEFAULT_DESC = "Oziq-ovqat"
 MANUAL_DESC = "Kun summasi (menyu)"
+SHEET_DESC = "Магазин varag'idan"
+SHEET_WHO = "Магазин"
 LEGACY_DESC = "Avvalgi yozuv"
 
 
@@ -286,6 +288,62 @@ class FoodLedger:
             await self._write_note(day)
         # 🔕 menyu kun summasi — o'zining kunlik hisoboti / tuzatish xabari bor; bu yerda Bossga takrorlanmaydi
         return events
+
+    # ---------- 📄 Магазин varag'i — asosiy manba ----------
+    async def _ledger_sums(self, start: date, end: date) -> Dict[date, float]:
+        """Kun -> tranzaksiyalar yig'indisi + hali bog'lanmagan eski (v23) «· Магазин» qarz qatorlari."""
+        await self.ensure()
+        out: Dict[date, float] = {}
+        for r in await self._db.fetchall("SELECT day, SUM(amount) AS s FROM food_tx WHERE day BETWEEN ? AND ? "
+                                         "GROUP BY day", (start.isoformat(), end.isoformat())):
+            out[date.fromisoformat(r["day"])] = float(r["s"] or 0)
+        s, e = start.isoformat(), end.isoformat()
+        mirrors = [x for x in await self._debts.entries(FOOD_STORE, limit=10_000_000)
+                   if s <= x.day <= e and x.purchase > 0 and is_shop_mirror(x.description)]
+        linked = await self._debts.tx_ids([x.id for x in mirrors]) if mirrors else {}
+        for x in mirrors:
+            if not linked.get(x.id):
+                d = date.fromisoformat(x.day)
+                out[d] = out.get(d, 0.0) + float(x.purchase)
+        return out
+
+    async def pending(self, per_day: Dict[date, float], start: date, end: date,
+                      skip_months=()) -> Dict[date, float]:
+        """Varaqdagi kun summasi qarz hisobida hali yo'q (yoki farq qiladi): kun -> (varaq − hisob).
+        Dashboard buni darhol qo'shadi; fon sinxroni esa qarz qatorlarini yaratadi."""
+        skip = set(skip_months or ())
+        led = await self._ledger_sums(start, end)
+        out: Dict[date, float] = {}
+        for d in set(per_day) | set(led):
+            if not (start <= d <= end) or (d.year, d.month) in skip:
+                continue
+            diff = float(per_day.get(d) or 0) - led.get(d, 0.0)
+            if abs(diff) > EPS:
+                out[d] = diff
+        return out
+
+    async def sync_sheet(self, per_day: Dict[date, float], start: date, end: date, skip_months=(),
+                         limit: int = 10) -> List[date]:
+        """📄 «Магазин {yil}» — asosiy manba: har bir 0 dan katta katak = 🔴 faol oziq-ovqat qarzi.
+        Varaqda qo'lda kiritilgan / o'zgartirilgan / o'chirilgan summalar «Долги магазинам» va «Баланс
+        магазинов» ga ko'chiriladi (bir martada `limit` kun — Google kvotasi uchun; eng eski kundan)."""
+        from app.services import audit_trail, cache_bus
+        todo = sorted(await self.pending(per_day, start, end, skip_months))[:max(0, limit)]
+        done: List[date] = []
+        for d in todo:
+            try:
+                async with self._lock:
+                    with audit_trail.quiet():
+                        await self._reconcile(d, float(per_day.get(d) or 0), SHEET_WHO, SHEET_DESC)
+                    await self._write_note(d)
+                done.append(d)
+            except Exception:
+                logger.exception("🥗 Магазин katagini qarzga ko'chirib bo'lmadi: %s", d)
+                break                                        # kvota / tarmoq — keyingi aylanishda davom etadi
+        if done:
+            logger.info("🥗 Магазин -> Долги: %d kun sinxronlandi (%s ... %s)", len(done), done[0], done[-1])
+            cache_bus.invalidate_all()
+        return done
 
     # ---------- 🔔 Boss ----------
     async def _notify(self, kind: str, day: date, amount: float, who: str, desc: str = "",

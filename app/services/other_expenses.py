@@ -33,7 +33,14 @@ CACHE_TTL = 60.0
 
 
 def _is_food(category: str) -> bool:
-    return str(category or "").strip().casefold() == "озиқ-овқат"
+    from app.services.resolve import is_food_label
+    return is_food_label(category)
+
+
+def _norm_category(category: str) -> str:
+    """🥗 «Do'kon xarajati», «Bozorlik», «Oziq-ovqat» ... -> yagona «Озиқ-овқат»."""
+    from app.services.resolve import FOOD_CATEGORY
+    return FOOD_CATEGORY if _is_food(category) else category
 
 
 def category_label(name: str, lang: str) -> str:
@@ -153,7 +160,7 @@ class OtherExpensesService:
             day = to_date(_cell(row, c["date"]), year)
             if not amount or day is None:
                 continue
-            out.append(OtherExpense(day=day, category=str(_cell(row, c["cat"])).strip(),
+            out.append(OtherExpense(day=day, category=_norm_category(str(_cell(row, c["cat"])).strip()),
                                     description=str(_cell(row, c["desc"])).strip(), amount=amount,
                                     who=str(_cell(row, c["who"])).strip(), row=i, tab=ws.title))
         return out

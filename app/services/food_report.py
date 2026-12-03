@@ -26,7 +26,8 @@ _TAGS = (MIRROR_TAG, SHOP_TAG)
 
 
 def is_food_category(category: str) -> bool:
-    return str(category or "").strip().casefold() == FOOD_CATEGORY.casefold()
+    from app.services.resolve import is_food_label
+    return is_food_label(category)
 
 
 def mirror_description(description: str) -> str:

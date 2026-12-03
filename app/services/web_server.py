@@ -119,6 +119,8 @@ class RawData:
     food_paid: float = 0.0                                      # 🥗 davrda «Озиқ-овқат» ga to'langan
     food_debt: Optional[float] = None                           # 🥗 «Озиқ-овқат» joriy qarzi
     food_entries: List[Dict[str, Any]] = field(default_factory=list)
+    food_pending: float = 0.0                                   # 🥗 «Магазин» da bor, qarz jurnalida hali yo'q
+    food_today: Optional[float] = None                          # 🥗 bugungi oziq-ovqat xarajati
     out_detail: List[Dict[str, Any]] = field(default_factory=list)   # 📤 sana, tovar, miqdor, usta, summa
     in_detail: List[Dict[str, Any]] = field(default_factory=list)    # 📥 sana, tovar, miqdor, do'kon, summa
     errors: List[str] = field(default_factory=list)
@@ -136,6 +138,7 @@ class DashboardService:
         self._ttl = ttl
         self._cache: Dict[Tuple, RawData] = {}
         self.debts = None                                  # 💳 SupplierDebtService (main.py)
+        self.food = None                                   # 🥗 FoodLedger (main.py)
         self._locks: Dict[Tuple, asyncio.Lock] = {}
 
     def clear(self) -> None:
@@ -189,6 +192,16 @@ class DashboardService:
         today = self.today()
         d.years = self.years()
         past_year = rng.end.year < today.year and bool(getattr(self._wh, "has_year_tab", lambda y: False)(rng.end.year))
+        year_shop: Dict[date, float] = {}
+        if not past_year:                                               # 🥗 «Магазин {yil}» — asosiy manba
+            try:
+                ys = date(today.year, 1, 1)
+                st = await self._shop.period_stats(ys, today)
+                year_shop = {k: float(v) for k, v in st.per_day.items()}
+                if self.food is not None and hasattr(self.food, "pending"):
+                    d.food_pending = sum((await self.food.pending(year_shop, ys, today, st.months_missing)).values())
+            except Exception:
+                logger.warning("Dashboard: «Магазин» kataklarini qarz bilan solishtirib bo'lmadi", exc_info=True)
         try:
             if past_year:                                               # 📅 arxiv yil (yashirin varaqlar)
                 catalog = await self._wh.catalog_for_year(rng.end.year)
@@ -216,9 +229,18 @@ class DashboardService:
                         d.debt_list.append(food)
                     for x in d.debt_list:
                         x["food"] = x["name"].casefold() == fk
+                    if abs(d.food_pending) > 0.5:          # 🥗 varaqdagi hali ko'chirilmagan kataklar — darhol
+                        food["debt"] = round(food["debt"] + d.food_pending)
+                        food["purchased"] = round(food["purchased"] + d.food_pending)
+                        d.debt_total = (d.debt_total or 0) + d.food_pending
+                        if food["debt"] > 0.5 and d.food_pending > 0 and food["debt"] - d.food_pending <= 0.5:
+                            d.debt_stores = (d.debt_stores or 0) + 1
                     d.food_debt = float(food["debt"])
                     s, e = rng.start.isoformat(), rng.end.isoformat()
                     for en in await self.debts.entries(FOOD_STORE, limit=100000):
+                        if (en.day == today.isoformat() and en.purchase > 0 and not is_mirror(en.description)
+                                and not past_year):        # 🥗 bugun to'g'ridan-to'g'ri qarzga olingan
+                            d.food_today = (d.food_today or 0.0) + en.purchase
                         if s <= en.day <= e:
                             d.food_paid += en.paid
                             if en.purchase > 0 and is_mirror(en.description):
@@ -333,6 +355,16 @@ class DashboardService:
             except Exception:
                 logger.exception("Dashboard: boshqa xarajatlarni o'qib bo'lmadi")
                 d.errors.append("other")
+        if not past_year:                       # 🥗 BUGUN: «Магазин» katagi + «Прочие расходы» oziq-ovqat + qarz
+            try:
+                from app.services.food_report import is_food_category
+                today_other = 0.0
+                if other is not None:
+                    today_other = sum(r.amount for r in (await other.summary(today, today)).rows
+                                      if is_food_category(r.category))
+                d.food_today = year_shop.get(today, 0.0) + today_other + (d.food_today or 0.0)
+            except Exception:
+                logger.warning("Dashboard: bugungi oziq-ovqat xarajatini hisoblab bo'lmadi", exc_info=True)
         return d
 
     # ---------------- JSON (tilga qarab yorliqlar) ----------------
@@ -413,7 +445,8 @@ class DashboardService:
         warehouse.sort(key=lambda x: (not x["low"], -x["value"]))
         # 🥗 Oziq-ovqat xarajati = kundalik (do'kon) xarajat + «Прочие расходы» oziq-ovqat + qarzga olingan oziq-ovqat
         fcat = FOOD_CATEGORY.casefold()
-        food_other = [(dy, a) for dy, c, a in d.other_rows if (c or "").casefold() == fcat]
+        from app.services.food_report import is_food_category
+        food_other = [(dy, a) for dy, c, a in d.other_rows if is_food_category(c or "")]
         food_items = [dict(x, kind_label=t.get("dash_food_debt", "💳"), desc=plain_description(x["desc"]))
                       for x in d.food_entries]
         food_items += [{"date": dy.isoformat(), "kind": "other", "kind_label": t.get("dash_food_other", "🧾"),
@@ -450,6 +483,8 @@ class DashboardService:
                 # 🥗 asosiy qiymat — to'lanmagan (🔴 Активный долг) oziq-ovqat qarzi; spent — davr xarajati
                 "food": {"value": round(d.food_debt or 0), "spent": round(food_total), "paid": round(d.food_paid),
                          "daily": d.shop_total or 0,
+                         "today": round(d.food_today) if d.food_today is not None else None,
+                         "pending": round(d.food_pending),
                          "other": round(sum(a for _d, a in food_other)), "credit": round(d.food_credit),
                          "debt": round(d.food_debt) if d.food_debt is not None else None,
                          "delta": delta(d.shop_total, d.shop_prev)},
