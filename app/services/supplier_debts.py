@@ -155,6 +155,7 @@ class SupplierDebtService:
             # 🔁 sikllar: yozuv qaysi kuni yopilgan; do'kon oxirgi marta qachon 0 ga tushgan
             cols = [("supplier_debts", "closed_on"), ("supplier_stores", "last_closed")]
             cols += [("supplier_debts", c) for c in AUDIT_COLS]          # 👤 kim kiritdi (audit)
+            cols.append(("supplier_debts", "tx_id"))                       # 🔗 Магазин / food_tx bilan bog'lanish
             for table, col in cols:
                 try:
                     await self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
@@ -731,8 +732,26 @@ class SupplierDebtService:
         cache_bus.invalidate_all()
         return {"ledger_rows": n_led, "summary_rows": n_sum, "sqlite": len(ids)}
 
+    async def entry_by_tx(self, tx_id: str) -> Optional[DebtEntry]:
+        await self.ensure()
+        r = await self._db.fetchone("SELECT * FROM supplier_debts WHERE tx_id = ? ORDER BY id DESC", (str(tx_id),))
+        return self._entry(r) if r else None
+
+    async def set_tx(self, entry_id: int, tx_id: Optional[str]) -> None:
+        await self.ensure()
+        await self._db.execute("UPDATE supplier_debts SET tx_id = ? WHERE id = ?", (tx_id, int(entry_id)))
+
+    async def tx_ids(self, ids: List[int]) -> Dict[int, str]:
+        await self.ensure()
+        out: Dict[int, str] = {}
+        for i in ids:
+            r = await self._db.fetchone("SELECT tx_id FROM supplier_debts WHERE id = ?", (int(i),))
+            if r is not None and r["tx_id"]:
+                out[int(i)] = r["tx_id"]
+        return out
+
     async def record(self, day: date, store: str, description: str, purchase: float, paid: float,
-                     who: str) -> StoreBalance:
+                     who: str, tx_id: Optional[str] = None) -> StoreBalance:
         await self.ensure()
         store = await self.canonical_store(store)
         row = None
@@ -745,10 +764,10 @@ class SupplierDebtService:
         a = _actor.current()
         await self._db.execute(
             "INSERT INTO supplier_debts (created_at, day, store, description, purchase, paid, who, sheet_row, "
-            "created_by_user_id, created_by_name, created_by_username, created_by_phone) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created_by_user_id, created_by_name, created_by_username, created_by_phone, tx_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (int(time.time()), day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who, row,
-             a.user_id, a.name or who, a.username, a.phone))
+             a.user_id, a.name or who, a.username, a.phone, tx_id))
         await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
                                (store, int(time.time())))
         bal = await self.balance(store)
@@ -799,8 +818,9 @@ class SupplierDebtService:
                 return r["last_closed"] or ""
         return ""
 
-    async def purchase(self, day: date, store: str, description: str, amount: float, who: str) -> StoreBalance:
-        return await self.record(day, store, description, amount, 0, who)
+    async def purchase(self, day: date, store: str, description: str, amount: float, who: str,
+                       tx_id: Optional[str] = None) -> StoreBalance:
+        return await self.record(day, store, description, amount, 0, who, tx_id=tx_id)
 
     async def pay(self, day: date, store: str, amount: float, who: str, note: str = "Оплата") -> StoreBalance:
         return await self.record(day, store, note, 0, amount, who)

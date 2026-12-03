@@ -1,7 +1,7 @@
 """Bossga (va uning nusxasi sifatida Adminga) yuboriladigan hisobotlarning matnlari va yuborish funksiyasi."""
 import logging
 from datetime import date
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Any, Callable, Optional, Tuple
 
 from aiogram import Bot

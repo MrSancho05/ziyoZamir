@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.services.i18n_names import pn, pu

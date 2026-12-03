@@ -8,7 +8,7 @@ Google Sheets va Telegramga bog'liq emas: tayyor statistikadan faqat matn yasayd
 """
 from dataclasses import dataclass
 from datetime import date
-from html import escape
+from app.services.textfix import esc as escape
 
 from app.locales.texts import month_name, season_name, weekday_name, weekday_short
 from app.services.attendance_grid import PeriodStats

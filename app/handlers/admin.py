@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-from html import escape
+from app.services.textfix import esc as escape
 
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
@@ -43,7 +43,7 @@ def _card_text(t: dict[str, str], u: User) -> str:
     if u.role == Role.WORKER:
         text += "\n" + t["card_worker_line"].format(name=escape(u.worker_name) if u.worker_name else "—")
     text += "\n" + t["card_phone_line"].format(phone=escape(u.phone) if u.phone else t["card_phone_none"])
-    if u.role == Role.MASTER:
+    if u.role == Role.MASTER or u.master_name:
         text += "\n" + t["card_master_line"].format(name=escape(u.master_name) if u.master_name else "—")
     return text
 
@@ -238,7 +238,7 @@ async def _masters(warehouse) -> list[str]:
 async def show_master_list(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str],
                            repo: UserRepository, warehouse=None) -> None:
     target = await repo.get(callback_data.uid)
-    if target is None or target.role != Role.MASTER:
+    if target is None:
         await callback.answer(t["already_processed"], show_alert=True)
         return
     names = await _masters(warehouse)
@@ -259,7 +259,7 @@ async def set_master_link(callback: CallbackQuery, callback_data: AccessCb, t: d
         name = names[int(callback_data.role)]
     except (ValueError, IndexError):
         name = None
-    if target is None or target.role != Role.MASTER or name is None:
+    if target is None or name is None:
         await callback.answer(t["already_processed"], show_alert=True)
         return
     await repo.set_master_name(target.id, name)

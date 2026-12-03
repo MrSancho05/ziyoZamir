@@ -1,5 +1,5 @@
 from datetime import date
-from html import escape
+from app.services.textfix import esc as escape
 
 from app.locales.texts import month_name
 from app.services.attendance_grid import PeriodStats

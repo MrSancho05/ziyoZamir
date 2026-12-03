@@ -1,5 +1,5 @@
 """Top mahsulotlar hisobotini (HTML) matnga aylantirish. Matnlar `app/locales/texts.py` da (uz / ru)."""
-from html import escape
+from app.services.textfix import esc as escape
 
 from app.services.top_products import CLASSES, ProductStat, TopReport
 from app.utils.formatting import fmt_num

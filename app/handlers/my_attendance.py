@@ -1,6 +1,6 @@
 import logging
 from datetime import date, datetime, timedelta
-from html import escape
+from app.services.textfix import esc as escape
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message

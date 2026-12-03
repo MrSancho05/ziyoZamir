@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Dict, Optional
 
 from aiogram import F, Router

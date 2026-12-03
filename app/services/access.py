@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from html import escape
+from app.services.textfix import esc as escape
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter

@@ -58,7 +58,7 @@ class OtherExpense:
 
     def expect(self) -> Dict[str, object]:
         return {"row": self.row, "iso": self.day.isoformat(), "amount": self.amount, "description": self.description,
-                "tab": self.tab}
+                "tab": self.tab, "category": self.category}
 
 
 @dataclass

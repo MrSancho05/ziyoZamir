@@ -9,7 +9,7 @@ import io
 import math
 import time
 from dataclasses import dataclass, field
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Sequence
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup

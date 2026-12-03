@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Dict
 
 from app.services.payroll import fmt_money

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.locales.translit import latin_to_cyrillic, russian_to_latin

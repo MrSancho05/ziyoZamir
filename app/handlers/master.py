@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Tuple
 
 from aiogram import Bot, F, Router
@@ -57,6 +57,9 @@ class MasterFlow(StatesGroup):
 _NUM = re.compile(r"(\d+(?:[.,]\d+)?)")
 _UNITS = r"(?:ta|tа|dona|донa|дона|шт\.?|штук[аи]?|та|kg|кг|metr|метр|m|м|pachka|пачка|qop|қоп|karobka|коробка)"
 _VERBS = re.compile(r"\b(oldim|oldik|olindi|oldi|olaman|olay|kerak|bering|beringlar|berasizmi|olib\s+ketdim|"
+                    r"ishlatildi|ishlatdim|ishlatdik|ishlataman|sarfladim|sarflandi|sarfladik|qo'ydim|qoydim|"
+                    r"o'rnatdim|ornatdim|ketdi|kerakli|ишлатилди|ишлатдим|сарфладим|қўйдим|ўрнатдим|"
+                    r"использовал|использовали|израсходовал|поставил|установил|ушло|"
                     r"олдим|олдик|олинди|керак|беринг|взял|взяла|взяли|возьму|нужно|нужен|нужна|дайте|"
                     r"iltimos|илтимос|пожалуйста|mana|мана)\b", re.IGNORECASE)
 

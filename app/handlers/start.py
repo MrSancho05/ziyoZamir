@@ -1,4 +1,4 @@
-from html import escape
+from app.services.textfix import esc as escape
 
 from aiogram import Router
 from aiogram.filters import CommandStart

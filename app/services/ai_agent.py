@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+from app.services.textfix import esc as _esc
 import json
 import logging
 import re
@@ -208,7 +209,7 @@ def _plain(text: str) -> str:
 
 def to_telegram_html(text: str) -> str:
     """Modelning markdown javobi -> xavfsiz Telegram HTML (faqat <b>, <i>, <code>)."""
-    s = html.escape(str(text or "").strip(), quote=False)
+    s = _esc(str(text or "").strip(), quote=False)
     s = re.sub(r"^\s{0,3}#{1,6}\s*(.+)$", r"<b>\1</b>", s, flags=re.M)
     s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s, flags=re.S)
     s = re.sub(r"__(.+?)__", r"<b>\1</b>", s, flags=re.S)
@@ -429,6 +430,17 @@ class AIAgent:
                  {"product": product, "new_name": {"type": S, "description": "Yangi nom"},
                   "language": {"type": S, "description": "ru | uz | cyrl (bo'sh — ru)"}}, ["product", "new_name"],
                  _writer(Permission.MANAGE_WAREHOUSE), self._w_rename, True),
+            Tool("food_entries", "🥗 Bir kundagi oziq-ovqat xaridlari (har biri tx_id bilan): vaqt, summa, izoh, kim.",
+                 {"date": day}, [], _perm(Permission.MARK_EXPENSES, Permission.VIEW_EXPENSES), self._r_food_entries),
+            Tool("draft_food_entry_change", "🥗 Bitta oziq-ovqat xaridini o'chirish yoki o'zgartirish (summa / sana) — "
+                 "Магазин, Долги магазинам va Баланс магазинов bir vaqtda (tx_id bo'yicha). tx_id bo'lmasa — sana "
+                 "va summa bo'yicha topiladi.",
+                 {"action": {"type": S, "description": "delete | edit"},
+                  "tx_id": {"type": S, "description": "Xarid tx_id (food_entries dan)"}, "date": day,
+                  "amount": {"type": S, "description": "Hozirgi summa (topish uchun)"},
+                  "new_amount": {"type": S, "description": "Yangi summa (edit)"},
+                  "new_date": {"type": S, "description": "Yangi sana YYYY-MM-DD (edit, o'tgan kunga ko'chirish)"}},
+                 ["action"], _writer(Permission.MARK_EXPENSES), self._w_food_tx, True),
             Tool("draft_delete_product", "🗑 Mahsulotni katalogdan (Остатки и Расходы va Справочник) o'chirish.",
                  {"product": product}, ["product"], _writer(Permission.MANAGE_WAREHOUSE), self._w_del_product, True),
             Tool("draft_stock_adjustment", "⚖️ Qoldiqni to'g'rilash / o'rnatish qoralamasi. «qoldig'ini 50 qil», "
@@ -444,10 +456,13 @@ class AIAgent:
             Tool("draft_shop_expense", "🥗 Oziq-ovqat xarajati («Магазин» varag'i + «Озиқ-овқат» qarzi) — YAGONA "
                  "ovqat hisobi: oziq-ovqat, bozorlik, bozorcha, tushlik, non, go'sht, продукты, питание, обед. Bugun "
                  "yoki o'tgan sana («mana bu kuni mana buncha bo'ldi», «3-dekabr 450»), yakshanba ham mumkin. "
-                 "mode=set — kun summasi almashtiriladi (tuzatish), mode=add — kun summasiga qo'shiladi («yana 50 "
-                 "ming bozorlik»). Qisqa yozuv: 450 = 450 000. Bossga yuborilgan kun uchun sabab (reason) majburiy.",
+                 "Default mode=add — har bir yangi xarid kun summasiga QO'SHILADI (bir kunda bir nechta xarid "
+                 "ustma-ust yozilmaydi) va katak izohiga yoziladi. mode=set — FAQAT foydalanuvchi kun summasini "
+                 "tuzatsa («450 emas 500 bo'lishi kerak»). Qisqa yozuv: 450 = 450 000. set uchun Bossga yuborilgan "
+                 "kun — sabab (reason) majburiy.",
                  {"amount": {"type": S, "description": "Summa, foydalanuvchi yozganidek"}, "date": day,
-                  "mode": {"type": S, "description": "set (default) | add"},
+                  "mode": {"type": S, "description": "add (default) | set"},
+                  "description": {"type": S, "description": "Nima olingani (non, go'sht, sabzavot...) — izohga"},
                   "reason": {"type": S, "description": "Tuzatish sababi (Bossga yuborilgan kun uchun)"}},
                  ["amount"], _writer(Permission.MARK_EXPENSES), self._w_shop, True),
             Tool("draft_other_expense", "🧾 Boshqa xarajat (Прочие расходы) qoralamasi. Kategoriyani O'ZINGIZ "
@@ -572,8 +587,10 @@ class AIAgent:
                  ["user"], lambda role: ai_allowed(role), self._r_audit_user),
             Tool("send_month_debt_report", "📑 Oylik qarzlar PDF (HAR BIR do'kon + 🥗 Oziq-ovqat: kunma-kun yozuvlar, "
                  "oyda qarzga olingan, to'langan, keyingi oyga o'tgan qoldiq) — Bossga yuborish qoralamasi. "
-                 "«Oylik qarz hisobotini Bossga yubor», «noyabr oyi do'konlar hisobotini yubor».",
+                 "«Oylik qarz hisobotini Bossga yubor», «noyabr oyi do'konlar hisobotini yubor», «Oziq-ovqatning "
+                 "shu oylik hisobotini ber» (store=Oziq-ovqat).",
                  {"month": {"type": S, "description": "Oy (ixtiyoriy; bo'lmasa — joriy oy)"},
+                  "store": {"type": S, "description": "Faqat shu do'kon / Oziq-ovqat (ixtiyoriy; bo'lmasa — hammasi)"},
                   "year": {"type": S, "description": "Yil (ixtiyoriy)"}},
                  [], _writer(Permission.MANAGE_DEBTS), self._w_month_report, True),
             Tool("draft_attendance", "📝 Yo'qlama qoralamasi (Google Sheets dagi ishchilar ro'yxati bo'yicha). "
@@ -888,7 +905,7 @@ class AIAgent:
         price_text = (f"{_n(price)} {cur} · {t['ai_total_word']} {_n(price * qty)}"
                       + (" (🔁)" if last_used else "")) if price else t["wh_price_later_mark"]
         card = t["ai_d_inflow"].format(name=pn(ctx.lang, p.name), qty=_n(qty), unit=pu(ctx.lang, p.unit), boxes=boxes,
-                                       price=price_text, supplier=html.escape(supplier))
+                                       price=price_text, supplier=_esc(supplier))
         if day is not None and day < self.today():
             card += "\n" + t["ai_d_past_date"].format(date=day.strftime("%d.%m.%Y"))
         res = self._draft(ctx, "inflow", {"name": p.name, "unit": p.unit, "qty": qty, "price": price,
@@ -936,10 +953,10 @@ class AIAgent:
         if day is not None and day > self.today():
             return {"error": "date in the future — not allowed"}
         card = t["ai_d_outflow"].format(name=pn(ctx.lang, p.name), qty=_n(qty), unit=pu(ctx.lang, p.unit),
-                                        stock=_n(available), after=_n(available - qty), who=html.escape(recipient),
-                                        purpose=html.escape(purpose) or "—")
+                                        stock=_n(available), after=_n(available - qty), who=_esc(recipient),
+                                        purpose=_esc(purpose) or "—")
         if new_party:
-            card += "\n" + t["ai_d_new_master"].format(name=html.escape(recipient))
+            card += "\n" + t["ai_d_new_master"].format(name=_esc(recipient))
         if day is not None and day < self.today():
             card += "\n" + t["ai_d_past_date"].format(date=day.strftime("%d.%m.%Y"))
         return self._draft(ctx, "outflow", {"name": p.name, "unit": p.unit, "qty": qty, "recipient": recipient,
@@ -983,11 +1000,11 @@ class AIAgent:
                                                        new=_n(pr) if pr else t["wh_price_later_mark"]))
             if party:
                 fields["party"] = _clean(party, 60)
-                changes.append(t["ai_ch_party"].format(old=html.escape(e.party or "—"), new=html.escape(fields["party"])))
+                changes.append(t["ai_ch_party"].format(old=_esc(e.party or "—"), new=_esc(fields["party"])))
             if kind == "outflow" and purpose:
                 fields["purpose"] = _clean(purpose, 100)
-                changes.append(t["ai_ch_purpose"].format(old=html.escape(e.purpose or "—"),
-                                                         new=html.escape(fields["purpose"])))
+                changes.append(t["ai_ch_purpose"].format(old=_esc(e.purpose or "—"),
+                                                         new=_esc(fields["purpose"])))
             if nd:
                 fields["iso"] = nd.isoformat()
                 changes.append(t["ai_ch_date"].format(old=e.day.strftime("%d.%m.%Y") if e.day else "—",
@@ -1018,17 +1035,17 @@ class AIAgent:
                 if cat is None:
                     return {"error": "unknown category", "categories": [c for c, _u, _r2 in OTHER]}
                 fields["category"] = cat
-                changes.append(t["ai_ch_category"].format(old=html.escape(r.category), new=html.escape(cat)))
+                changes.append(t["ai_ch_category"].format(old=_esc(r.category), new=_esc(cat)))
             if description:
                 fields["description"] = _clean(description, 200)
-                changes.append(t["ai_ch_desc"].format(old=html.escape(r.description),
-                                                      new=html.escape(fields["description"])))
+                changes.append(t["ai_ch_desc"].format(old=_esc(r.description),
+                                                      new=_esc(fields["description"])))
             if nd:
                 fields["iso"] = nd.isoformat()
                 changes.append(t["ai_ch_date"].format(old=r.day.strftime("%d.%m.%Y"), new=nd.strftime("%d.%m.%Y")))
             if not fields:
                 return {"error": "nothing to change"}
-            card = t["ai_d_edit_other"].format(date=r.day.strftime("%d.%m.%Y"), desc=html.escape(r.description),
+            card = t["ai_d_edit_other"].format(date=r.day.strftime("%d.%m.%Y"), desc=_esc(r.description),
                                                changes="\n".join(changes))
             return self._draft(ctx, "edit_other", {"expect": r.expect(), "fields": fields}, card)
         if kind == "shop":
@@ -1049,8 +1066,8 @@ class AIAgent:
             cur = t["es_cur"]
             card = t["ai_d_del_in" if kind == "inflow" else "ai_d_del_out"].format(
                 date=e.day.strftime("%d.%m.%Y") if e.day else "—", row=e.row, name=pn(ctx.lang, e.name),
-                qty=_n(e.qty), unit=pu(ctx.lang, e.unit), party=html.escape(e.party or "—"),
-                purpose=html.escape(e.purpose or "—"),
+                qty=_n(e.qty), unit=pu(ctx.lang, e.unit), party=_esc(e.party or "—"),
+                purpose=_esc(e.purpose or "—"),
                 price=f"{_n(e.price)} {cur}" if e.price else t["wh_price_later_mark"])
             return self._draft(ctx, "del_in" if kind == "inflow" else "del_out",
                                {"expect": e.expect(), "name": e.name}, card)
@@ -1060,8 +1077,8 @@ class AIAgent:
             if r is None:
                 return {"error": "row not found — call find_entries again"}
             from app.services.other_expenses import category_label as other_label
-            card = t["ai_d_del_other"].format(date=r.day.strftime("%d.%m.%Y"), cat=html.escape(other_label(r.category, ctx.lang)),
-                                              desc=html.escape(r.description), amount=_n(r.amount))
+            card = t["ai_d_del_other"].format(date=r.day.strftime("%d.%m.%Y"), cat=_esc(other_label(r.category, ctx.lang)),
+                                              desc=_esc(r.description), amount=_n(r.amount))
             return self._draft(ctx, "del_other", {"expect": r.expect()}, card)
         if kind == "shop":
             d = _parse_day(date, self.today())
@@ -1075,7 +1092,7 @@ class AIAgent:
                 return {"error": "reason required: this day was already reported to the Boss"}
             card = t["ai_d_clear_shop"].format(date=d.strftime("%d.%m.%Y"), old=_n(old))
             if sent:
-                card += t["ai_d_shop_audit"].format(reason=html.escape(reason))
+                card += t["ai_d_shop_audit"].format(reason=_esc(reason))
             return self._draft(ctx, "clear_shop", {"iso": d.isoformat(), "old": old, "audit": sent,
                                                    "reason": reason}, card)
         return {"error": "kind must be inflow | outflow | other | shop"}
@@ -1118,8 +1135,8 @@ class AIAgent:
             return {"error": "min_stock must be > 0 (mandatory)"}
         pk = _num(pack) or 1.0
         pk = float(int(pk)) if pk >= 1 else 1.0
-        card = t["ai_d_product"].format(name=html.escape(name), cat=html.escape(cat_label(cat, ctx.lang)),
-                                        unit=html.escape(unit), pack=_n(pk), min=_n(mn))
+        card = t["ai_d_product"].format(name=_esc(name), cat=_esc(cat_label(cat, ctx.lang)),
+                                        unit=_esc(unit), pack=_n(pk), min=_n(mn))
         return self._draft(ctx, "product", {"name": name, "category": cat, "unit": unit, "pack": pk, "min": mn},
                            card)
 
@@ -1139,13 +1156,13 @@ class AIAgent:
             # 🌐 til qulfi: faqat joriy bot tilidagi ustun va shu tildagi yozuv (boshqa til — avval tilni almashtirish)
             return {"error": "language_locked", "message": t["ai_rename_lang_lock"]}
         if lg != "ru":
-            card = t["ai_d_rename_lang"].format(old=html.escape(localize_product_name(p.name, lg)),
-                                                new=html.escape(new), lang=LANG_NAMES_SHORT[lg], canon=html.escape(p.name))
+            card = t["ai_d_rename_lang"].format(old=_esc(localize_product_name(p.name, lg)),
+                                                new=_esc(new), lang=LANG_NAMES_SHORT[lg], canon=_esc(p.name))
             return self._draft(ctx, "rename", {"old": p.name, "new": new, "lang": lg}, card)
         dup = exact_match(new, [x.name for x in await self._wh.catalog()])
         if dup and dup != p.name:
             return {"error": "already_exists", "name": dup}
-        card = t["ai_d_rename"].format(old=html.escape(p.name), new=html.escape(new))
+        card = t["ai_d_rename"].format(old=_esc(p.name), new=_esc(new))
         return self._draft(ctx, "rename", {"old": p.name, "new": new, "lang": "ru"}, card)
 
     async def _w_del_product(self, ctx: Ctx, product: str = "") -> Any:
@@ -1215,7 +1232,8 @@ class AIAgent:
         return self._draft(ctx, "price", {"row": r.row, "name": r.name, "qty": r.qty,
                                           "iso": r.day.isoformat() if r.day else "", "price": price}, card)
 
-    async def _w_shop(self, ctx: Ctx, amount: Any = None, date: str = "", reason: str = "", mode: str = "") -> Any:
+    async def _w_shop(self, ctx: Ctx, amount: Any = None, date: str = "", reason: str = "", mode: str = "",
+                      description: str = "") -> Any:
         t = get_texts(ctx.lang)
         value = _money(amount)
         if value is None or value <= 0:
@@ -1227,19 +1245,24 @@ class AIAgent:
         found = await self._shop.get_day(day)
         old = found[1] if found and found[0] and found[1] is not None else None
         added = 0
-        if str(mode or "").strip().lower().startswith(("add", "qo'sh", "qosh", "доб", "+")) and old:
-            added, value = value, int(old) + int(value)          # ➕ kun summasiga qo'shiladi
+        set_mode = str(mode or "").strip().lower().startswith(("set", "tuz", "almash", "исправ", "замен", "="))
+        if not set_mode:                                         # ➕ yangi xarid — kun summasiga QO'SHILADI
+            added, value = value, int(old or 0) + int(value)
         sent = bool(self._pending is not None and await self._pending.is_sent("shop", day.isoformat()) is True)
         reason = _clean(reason, 200)
-        if sent and not reason:
+        if sent and not reason and set_mode:
             return {"error": "reason required: this day was already reported to the Boss (ask the reason)"}
         card = t["ai_d_shop"].format(date=day.strftime("%d.%m.%Y"), old=_n(old) if old else "—", amount=_n(value))
+        desc = _clean(description, 150)
         if added:
             card += t["ai_d_shop_added"].format(add=_n(added))
-        if sent:
-            card += t["ai_d_shop_audit"].format(reason=html.escape(reason))
-        return self._draft(ctx, "shop", {"iso": day.isoformat(), "amount": value, "old": old or 0, "audit": sent,
-                                         "reason": reason}, card)
+        if desc:
+            card += f"\n📝 {_esc(desc)}"
+        if sent and set_mode:
+            card += t["ai_d_shop_audit"].format(reason=_esc(reason))
+        return self._draft(ctx, "shop", {"iso": day.isoformat(), "amount": value, "old": old or 0,
+                                         "audit": sent and set_mode, "reason": reason, "add": added,
+                                         "description": desc}, card)
 
     async def _w_other(self, ctx: Ctx, amount: Any = None, category: str = "", description: str = "",
                        date: str = "") -> Any:
@@ -1257,15 +1280,15 @@ class AIAgent:
                    None) or _guess_other_category(f"{category} {desc}")
         from app.services.food_report import is_food_category
         if is_food_category(cat) and self._shop is not None:  # 🥗 yagona oziq-ovqat hisobi (Магазин + qarz)
-            return await self._w_shop(ctx, amount, date, mode="add")
+            return await self._w_shop(ctx, amount, date, mode="add", description=desc)
         if len(desc.split()) < 3:                      # «benzin» -> «Yoqilg'i: benzin xarajati»
             desc = f"{_plain(other_label(cat, ctx.lang)).split(' ', 1)[-1]}: {desc}"
         today = self.today()
         day = _parse_day(date, today)
         if day > today:
             return {"error": "future date"}
-        card = t["ai_d_other"].format(date=day.strftime("%d.%m.%Y"), cat=html.escape(other_label(cat, ctx.lang)),
-                                      desc=html.escape(desc), amount=_n(value))
+        card = t["ai_d_other"].format(date=day.strftime("%d.%m.%Y"), cat=_esc(other_label(cat, ctx.lang)),
+                                      desc=_esc(desc), amount=_n(value))
         return self._draft(ctx, "other", {"iso": day.isoformat(), "category": cat, "description": desc,
                                           "amount": value}, card)
 
@@ -1302,7 +1325,7 @@ class AIAgent:
         if not add and not hit:
             return {"error": "not_found", "existing": existing[:30]}
         label = t["ai_dir_master" if dk == MASTER else "ai_dir_unit"]
-        card = t["ai_d_dir_add" if add else "ai_d_dir_del"].format(kind=label, value=html.escape(hit or val))
+        card = t["ai_d_dir_add" if add else "ai_d_dir_del"].format(kind=label, value=_esc(hit or val))
         return self._draft(ctx, "dir_add" if add else "dir_del", {"dk": dk, "value": hit or val}, card)
 
     # ================= v15: dashboard, fayllar, yo'qlama, do'kon qarzlari, kategoriya =================
@@ -1327,63 +1350,63 @@ class AIAgent:
                 [[i.get("display_name") or i["name"], i["stock"], i["min_norm"], i.get("display_unit") or i["unit"]]
                  for i in items],
                 lambda r: f"{'⚠️ ' if float(r[1] or 0) <= float(r[2] or 0) and float(r[2] or 0) > 0 else ''}"
-                          f"<b>{html.escape(str(r[0]))}</b> — {_n(r[1])} {html.escape(str(r[3]))} "
+                          f"<b>{_esc(str(r[0]))}</b> — {_n(r[1])} {_esc(str(r[3]))} "
                           f"(min {_n(r[2])})", "qoldiqlar")
         if tool == "unpriced_inflows":
             return ai_lists.from_rows(
                 title, [t["ai_col_date"], t["col_name"], t["ai_col_qty"], t["ai_col_supplier"]],
                 [[i["date"], i.get("display_name") or i["name"], f"{_n(i['qty'])} {i['unit']}", i["supplier"]]
                  for i in result.get("items", [])],
-                lambda r: f"{html.escape(str(r[0]))} · <b>{html.escape(str(r[1]))}</b> — {html.escape(str(r[2]))} · "
-                          f"🏪 {html.escape(str(r[3]))}", "narxsiz")
+                lambda r: f"{_esc(str(r[0]))} · <b>{_esc(str(r[1]))}</b> — {_esc(str(r[2]))} · "
+                          f"🏪 {_esc(str(r[3]))}", "narxsiz")
         if tool == "get_supplier_debts":
             return ai_lists.from_rows(
                 title, [t["ai_col_store"], t["ai_col_bought"], t["ai_col_paid"], t["ai_col_debt"], t["ai_col_date"]],
                 [[s["store"], s["purchased"], s["paid"], s["debt"], s["last"]] for s in result.get("stores", [])],
-                lambda r: f"🏪 <b>{html.escape(str(r[0]))}</b> — {t['ai_col_debt']}: <b>{_n(r[3])}</b> {cur} "
+                lambda r: f"🏪 <b>{_esc(str(r[0]))}</b> — {t['ai_col_debt']}: <b>{_n(r[3])}</b> {cur} "
                           f"({t['ai_col_bought']} {_n(r[1])}, {t['ai_col_paid']} {_n(r[2])})", "qarzlar")
         if tool == "search_supplier_debt_entries":
             return ai_lists.from_rows(
                 title, ["#", t["ai_col_date"], t["ai_col_store"], t["ai_col_type"], t["ai_col_sum"], t["ai_col_desc"]],
                 [[e["entry_id"], e["date"], e["store"], e["type_label"], e["amount"], e["description"]]
                  for e in result.get("entries", [])],
-                lambda r: f"#{r[0]} · {html.escape(_ru(str(r[1])))} · 🏪 <b>{html.escape(str(r[2]))}</b> — "
-                          f"{html.escape(str(r[3]))} <b>{_n(r[4])}</b> {cur} · {html.escape(str(r[5]) or '—')}",
+                lambda r: f"#{r[0]} · {_esc(_ru(str(r[1])))} · 🏪 <b>{_esc(str(r[2]))}</b> — "
+                          f"{_esc(str(r[3]))} <b>{_n(r[4])}</b> {cur} · {_esc(str(r[5]) or '—')}",
                 "qarz_yozuvlari")
         if tool == "other_expenses":
             return ai_lists.from_rows(
                 title, [t["ai_col_date"], t["ai_col_cat"], t["ai_col_desc"], t["ai_col_sum"]],
                 [[r["date"], r["category"], r["description"], r["sum"]] for r in result.get("rows", [])],
-                lambda r: f"{html.escape(str(r[0]))} · {html.escape(str(r[2]))} — <b>{_n(r[3])}</b> {cur}",
+                lambda r: f"{_esc(str(r[0]))} · {_esc(str(r[2]))} — <b>{_n(r[3])}</b> {cur}",
                 "boshqa_xarajatlar")
         if tool == "shop_expenses":
             per = result.get("per_day_sum") or {}
             return ai_lists.from_rows(title, [t["ai_col_date"], t["ai_col_sum"]], [[d, v] for d, v in per.items()],
-                                      lambda r: f"{html.escape(str(r[0]))} — <b>{_n(r[1])}</b> {cur}", "dokon")
+                                      lambda r: f"{_esc(str(r[0]))} — <b>{_n(r[1])}</b> {cur}", "dokon")
         if tool == "attendance_summary":
             return ai_lists.from_rows(
                 title, [t["ai_col_worker"], "✅", "❌", "🟡"],
                 [[w["name"], w["came"], w["absent"], w["excused"]] for w in result.get("workers", [])],
-                lambda r: f"<b>{html.escape(str(r[0]))}</b> — ✅ {r[1]} · ❌ {r[2]} · 🟡 {r[3]}", "davomat")
+                lambda r: f"<b>{_esc(str(r[0]))}</b> — ✅ {r[1]} · ❌ {r[2]} · 🟡 {r[3]}", "davomat")
         if tool == "payroll_summary":
             return ai_lists.from_rows(
                 title, [t["ai_col_worker"], t["ai_col_salary"], t["ai_col_deduct"], t["ai_col_payable"]],
                 [[w["name"], w["salary"], w["deduction"], w["payable"]] for w in result.get("workers", [])],
-                lambda r: f"<b>{html.escape(str(r[0]))}</b> — {_n(r[3])} {cur} "
+                lambda r: f"<b>{_esc(str(r[0]))}</b> — {_n(r[3])} {cur} "
                           f"({t['ai_col_salary']} {_n(r[1])}, −{_n(r[2])})", "maosh")
         if tool == "new_products_log":
             return ai_lists.from_rows(
                 title, [t["ai_col_date"], t["col_name"], t["ai_col_cat"], t["ai_col_unit"]],
                 [[i["date"], localize_product_name(i["name"], lang), i["category"], i["unit"]]
                  for i in result.get("items", [])],
-                lambda r: f"{html.escape(str(r[0]))} · <b>{html.escape(str(r[1]))}</b> · {html.escape(str(r[2]))}",
+                lambda r: f"{_esc(str(r[0]))} · <b>{_esc(str(r[1]))}</b> · {_esc(str(r[2]))}",
                 "yangi_mahsulotlar")
         if tool == "top_products":
             return ai_lists.from_rows(
                 title, ["#", t["ai_col_class"], t["col_name"], t["ai_col_out"], t["ai_col_ops"]],
                 [[i["rank"], i["class"], i["display_name"], i["out_qty"], i["out_count"] + i["in_count"]]
                  for i in result.get("items", [])],
-                lambda r: f"<b>{html.escape(str(r[1]))}</b> · {html.escape(str(r[2]))} — 📤 {_n(r[3])} "
+                lambda r: f"<b>{_esc(str(r[1]))}</b> · {_esc(str(r[2]))} — 📤 {_n(r[3])} "
                           f"({r[4]})", "top_mahsulotlar")
         if tool == "find_entries":
             outs = result.get("kind") == "outflow" or any("recipient" in e for e in result.get("entries", []))
@@ -1394,8 +1417,8 @@ class AIAgent:
                   e.get("qty", e.get("amount")), e.get("recipient") or e.get("party", e.get("category", "")),
                   e.get("total_sum") or (e.get("qty", 0) * (e.get("price") or 0) if "price" in e else "")]
                  for e in result.get("entries", [])],
-                lambda r: f"#{r[0]} · {html.escape(str(r[1]))} · <b>{html.escape(str(r[2]))}</b> — {_n(r[3])}"
-                          + (f" · 👷 {html.escape(str(r[4]))}" if outs else f" · {html.escape(str(r[4]))}")
+                lambda r: f"#{r[0]} · {_esc(str(r[1]))} · <b>{_esc(str(r[2]))}</b> — {_n(r[3])}"
+                          + (f" · 👷 {_esc(str(r[4]))}" if outs else f" · {_esc(str(r[4]))}")
                           + (f" · 💰 {_n(r[5])}" if r[5] else ""), "yozuvlar")
         return None
 
@@ -1568,7 +1591,7 @@ class AIAgent:
         if new == marks and not str(send_to_boss).strip().lower() in ("yes", "true", "1", "ha", "да"):
             return {"error": "nothing changes", "current": [{"name": n, "mark": m} for n, m in zip(names, marks)]}
         icon = {PLUS: "🟢", MINUS: "🔴", EXCUSED: "🟡", None: "⚪"}
-        lines = [f"{icon.get(m, '⚪')} {html.escape(n)}" for n, m in zip(names, new)]
+        lines = [f"{icon.get(m, '⚪')} {_esc(n)}" for n, m in zip(names, new)]
         send = str(send_to_boss).strip().lower() in ("yes", "true", "1", "ha", "да")
         sent = bool(self._att_store is not None and await self._att_store.is_sent(day))
         card = t["ai_d_attendance"].format(date=day.strftime("%d.%m.%Y"), lines="\n".join(lines),
@@ -1708,7 +1731,7 @@ class AIAgent:
             return {"error": "already_exists", "store": exact}
         if similar and str(force or "").strip().lower() not in ("yes", "ha", "да", "true", "1"):
             return {"error": "similar stores exist — ask the user (use force=yes to add anyway)", "similar": similar}
-        card = t["ai_d_store_add"].format(store=html.escape(name, quote=False))
+        card = t["ai_d_store_add"].format(store=_esc(name, quote=False))
         return self._draft(ctx, "store_add", {"name": name}, card)
 
     async def _need_store(self, store: str):
@@ -1735,7 +1758,7 @@ class AIAgent:
         if dup and dup.casefold() != old.casefold():
             return {"error": "already_exists", "store": dup}
         n = len(await self._debts.entries(old, limit=100000))
-        card = t["ai_d_store_rename"].format(old=html.escape(old, quote=False), new=html.escape(new, quote=False), n=n)
+        card = t["ai_d_store_rename"].format(old=_esc(old, quote=False), new=_esc(new, quote=False), n=n)
         return self._draft(ctx, "store_rename", {"old": old, "new": new}, card)
 
     async def _w_store_delete(self, ctx: Ctx, store: str = "") -> Any:
@@ -1748,7 +1771,7 @@ class AIAgent:
         bal = await self._debts.balance(name)
         n = len(await self._debts.entries(name, limit=100000))
         warn = "\n\n" + t["ai_store_debt_warn"].format(debt=_n(bal.debt)) if bal.debt > 0.009 else ""
-        card = t["ai_d_store_del"].format(store=html.escape(name, quote=False), n=n, warn=warn)
+        card = t["ai_d_store_del"].format(store=_esc(name, quote=False), n=n, warn=warn)
         return self._draft(ctx, "store_del", {"name": name, "debt": bal.debt}, card)
 
     async def _w_debt_edit(self, ctx: Ctx, entry_id: Any = None, store: str = "", date: str = "", kind: str = "",
@@ -1775,10 +1798,10 @@ class AIAgent:
         if amount is not None:
             lines.append(f"💵 {_n(e.amount)} → <b>{_n(amount)}</b> so'm".replace("so'm", t["es_cur"]))
         if desc is not None:
-            lines.append(f"📦 {html.escape(e.description or '—', quote=False)} → <b>{html.escape(desc, quote=False)}</b>")
+            lines.append(f"📦 {_esc(e.description or '—', quote=False)} → <b>{_esc(desc, quote=False)}</b>")
         if nday is not None:
             lines.append(f"📅 {_ru(e.day)} → <b>{nday.strftime('%d.%m.%Y')}</b>")
-        card = t["ai_d_debt_edit"].format(id=e.id, date=_ru(e.day), store=html.escape(e.store, quote=False),
+        card = t["ai_d_debt_edit"].format(id=e.id, date=_ru(e.day), store=_esc(e.store, quote=False),
                                           type=t["ai_debt_t_" + e.kind], changes="\n".join(lines),
                                           old=_n(bal.debt), new=_n(bal.debt + delta))
         return self._draft(ctx, "debt_edit", {"id": e.id, "amount": amount, "description": desc,
@@ -1793,9 +1816,9 @@ class AIAgent:
             return err
         bal = await self._debts.balance(e.store)
         delta = -e.purchase + e.paid
-        card = t["ai_d_debt_del"].format(id=e.id, date=_ru(e.day), store=html.escape(e.store, quote=False),
+        card = t["ai_d_debt_del"].format(id=e.id, date=_ru(e.day), store=_esc(e.store, quote=False),
                                          type=t["ai_debt_t_" + e.kind], amount=_n(e.amount),
-                                         desc=html.escape(e.description or "—", quote=False),
+                                         desc=_esc(e.description or "—", quote=False),
                                          old=_n(bal.debt), new=_n(bal.debt + delta))
         return self._draft(ctx, "debt_del", {"id": e.id, "expect": [e.store, e.purchase, e.paid]}, card)
 
@@ -1814,7 +1837,8 @@ class AIAgent:
         desc = _clean(description, 200) or t["ai_debt_default_desc"]
         from app.services.resolve import FOOD_STORE, is_food
         if (is_food(store) or is_food(description)) and self._shop is not None:
-            return await self._w_shop(ctx, amount, date, mode="add")     # 🥗 yagona oziq-ovqat hisobi
+            return await self._w_shop(ctx, amount, date, mode="add",
+                                      description=_clean(description, 150))     # 🥗 yagona oziq-ovqat hisobi
         if is_food(store) or is_food(description):
             # 🥗 qarzga oziq-ovqat — alohida «Озиқ-овқат» hisobi; sotuvchi nomi izohda saqlanadi
             if not is_food(store) and store.casefold() not in desc.casefold():
@@ -1823,7 +1847,7 @@ class AIAgent:
         else:
             canon = await self._debts.canonical_store(store)
         cur = await self._debts.balance(canon)
-        card = t["ai_d_debt_purchase"].format(store=html.escape(canon), desc=html.escape(desc), amount=_n(value),
+        card = t["ai_d_debt_purchase"].format(store=_esc(canon), desc=_esc(desc), amount=_n(value),
                                               date=day.strftime("%d.%m.%Y"), old=_n(cur.debt),
                                               new=_n(cur.debt + value))
         return self._draft(ctx, "debt_purchase", {"store": canon, "amount": value, "description": desc,
@@ -1845,7 +1869,7 @@ class AIAgent:
         if value > cur.debt + 0.01:
             return {"error": "payment is larger than the debt", "debt": _r(cur.debt)}
         day = _parse_day(date, self.today())
-        card = t["ai_d_debt_pay"].format(store=html.escape(canon), amount=_n(value), old=_n(cur.debt),
+        card = t["ai_d_debt_pay"].format(store=_esc(canon), amount=_n(value), old=_n(cur.debt),
                                          new=_n(cur.debt - value), date=day.strftime("%d.%m.%Y"))
         return self._draft(ctx, "debt_pay", {"store": canon, "amount": value, "iso": day.isoformat()}, card)
 
@@ -1881,6 +1905,53 @@ class AIAgent:
             return {"found": 0, "note": "no records by this user"}
         return {"found": len(rows), "entries": self._audit_rows(rows)}
 
+    def _ledger(self):
+        return getattr(self._shop, "food_sync", None) if self._shop is not None else None
+
+    async def _r_food_entries(self, ctx: Ctx, date: str = "") -> Any:
+        led = self._ledger()
+        if led is None or not hasattr(led, "txs"):
+            return {"error": "not configured"}
+        day = _parse_day(date, self.today())
+        rows = await led.txs(day)
+        return {"date": day.isoformat(), "total": _r(sum(r["amount"] for r in rows)),
+                "entries": [{"tx_id": r["tx_id"], "amount": _r(r["amount"]), "description": r["description"],
+                             "who": r["who"]} for r in rows]}
+
+    async def _w_food_tx(self, ctx: Ctx, action: str = "", tx_id: str = "", date: str = "", amount: Any = None,
+                         new_amount: Any = None, new_date: str = "") -> Any:
+        led = self._ledger()
+        if led is None or not hasattr(led, "tx"):
+            return {"error": "not configured"}
+        t = get_texts(ctx.lang)
+        row = await led.tx(tx_id) if tx_id else None
+        if row is None:
+            day = _parse_day(date, self.today())
+            rows = await led.txs(day)
+            want = _money(amount) if amount not in (None, "") else None
+            hits = [r for r in rows if want is None or abs(r["amount"] - want) < 1]
+            if len(hits) != 1:
+                return {"error": "pick one entry (tx_id)", "entries": [
+                    {"tx_id": r["tx_id"], "amount": _r(r["amount"]), "description": r["description"]} for r in rows]}
+            row = hits[0]
+        d = row["day"]
+        when = f"{d[8:10]}.{d[5:7]}.{d[:4]}"
+        if str(action).strip().lower().startswith(("del", "o'ch", "och", "уда", "bekor")):
+            card = t["ai_d_food_del"].format(date=when, amount=_n(row["amount"]), desc=_esc(row["description"] or ""),
+                                             tx=row["tx_id"])
+            return self._draft(ctx, "food_tx", {"tx_id": row["tx_id"], "action": "delete",
+                                                "expect": row["amount"]}, card)
+        value = _money(new_amount) if new_amount not in (None, "") else None
+        nday = _parse_day(new_date, None) if new_date else None
+        if nday is not None and nday > self.today():
+            return {"error": "future date"}
+        if value is None and nday is None:
+            return {"error": "new_amount or new_date required"}
+        card = t["ai_d_food_edit"].format(date=when, amount=_n(row["amount"]), new=_n(value or row["amount"]),
+                                          new_date=nday.strftime("%d.%m.%Y") if nday else when, tx=row["tx_id"])
+        return self._draft(ctx, "food_tx", {"tx_id": row["tx_id"], "action": "edit", "expect": row["amount"],
+                                            "amount": value, "iso": nday.isoformat() if nday else None}, card)
+
     def _month_label(self, lang: str, ym) -> str:
         from app.locales.texts import month_name
         return f"{month_name(lang, int(ym[1]))} {int(ym[0])}"
@@ -1914,13 +1985,13 @@ class AIAgent:
         lines = "\n".join(f"✅ {self._month_label(ctx.lang, k)}: {_n(months[k])}" for k in close)
         left = [k for k in months if k not in close]
         open_lines = "\n".join(f"⏳ {self._month_label(ctx.lang, k)}: {_n(months[k])}" for k in left) or "—"
-        card = t["ai_d_close_months"].format(store=html.escape(canon), lines=lines, open=open_lines,
+        card = t["ai_d_close_months"].format(store=_esc(canon), lines=lines, open=open_lines,
                                              amount=_n(total), old=_n(debt), new=_n(debt - total))
         return self._draft(ctx, "debt_close_months",
                            {"store": canon, "months": [list(k) for k in close], "keep": list(keep) if keep else None,
                             "amount": total, "iso": self.today().isoformat()}, card)
 
-    async def _w_month_report(self, ctx: Ctx, month: str = "", year: Any = "") -> Any:
+    async def _w_month_report(self, ctx: Ctx, month: str = "", year: Any = "", store: str = "") -> Any:
         if self._debts is None:
             return {"error": "not configured"}
         from app.services.month_words import find_month
@@ -1932,7 +2003,12 @@ class AIAgent:
             return {"error": "future month"}
         t = get_texts(ctx.lang)
         card = t["ai_d_month_report"].format(month=self._month_label(ctx.lang, ym))
-        return self._draft(ctx, "store_month_pdf", {"year": ym[0], "month": ym[1]}, card)
+        payload: Dict[str, Any] = {"year": ym[0], "month": ym[1]}
+        if _clean(store, 60):
+            canon = await self._debts.canonical_store(_clean(store, 60))
+            payload["store"] = canon
+            card += f"\n🏪 {_esc(canon)}"
+        return self._draft(ctx, "store_month_pdf", payload, card)
 
     async def _w_debt_settle_all(self, ctx: Ctx) -> Any:
         if self._debts is None:
@@ -1941,7 +2017,7 @@ class AIAgent:
         open_ = await self._debts.balances()
         if not open_:
             return {"error": "no open debts"}
-        lines = [f"🏪 {html.escape(b.store)}: {_n(b.debt)} → 0" for b in open_]
+        lines = [f"🏪 {_esc(b.store)}: {_n(b.debt)} → 0" for b in open_]
         card = t["ai_d_debt_all"].format(lines="\n".join(lines), total=_n(sum(b.debt for b in open_)))
         return self._draft(ctx, "debt_settle_all", {"stores": [[b.store, b.debt] for b in open_],
                                                     "iso": self.today().isoformat()}, card)
@@ -1970,7 +2046,7 @@ class AIAgent:
                     or cat_label(c, ctx.lang).split(" ", 1)[-1].casefold() == name.casefold()), None)
         if dup:
             return {"error": "already_exists", "category": dup}
-        return self._draft(ctx, "category_add", {"name": name}, t["ai_d_category"].format(name=html.escape(name, quote=False)))
+        return self._draft(ctx, "category_add", {"name": name}, t["ai_d_category"].format(name=_esc(name, quote=False)))
 
     async def run_tool(self, name: str, args: Dict[str, Any], ctx: Ctx, trusted: bool = False) -> Any:
         """trusted=True — faqat 🗂 menyu (router o'zi MANAGE_WAREHOUSE ni tekshiradi): Gemini chaqirilmaydi,

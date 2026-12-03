@@ -122,8 +122,10 @@ def request_kb(t: dict[str, str], uid: int, with_back: bool = False) -> InlineKe
 
 def users_list_kb(t: dict[str, str], pending: list[User], active: list[User]) -> InlineKeyboardMarkup:
     buttons = [_btn(f"🆕 {_short(u.full_name)}", AccessCb(action="open", uid=u.id)) for u in pending]
-    buttons += [_btn(_short(f"{u.full_name} · {t['role_' + u.role.value]}", 28), AccessCb(action="open", uid=u.id))
-                for u in active]
+    def label(u: User) -> str:
+        marks = ("" if getattr(u, "phone", None) else "📵") + ("🧰" if getattr(u, "master_name", None) else "")
+        return _short(f"{marks + ' ' if marks else ''}{u.full_name} · {t['role_' + u.role.value]}", 30)
+    buttons += [_btn(label(u), AccessCb(action="open", uid=u.id)) for u in active]
     return _grid(buttons)
 
 
@@ -136,8 +138,7 @@ def user_card_kb(t: dict[str, str], target: User, is_self: bool) -> InlineKeyboa
                                 AccessCb(action="set", uid=target.id, role=r.value)))
         if target.role == Role.WORKER:
             buttons.append(_btn(t["btn_link"], AccessCb(action="link", uid=target.id)))
-        if target.role == Role.MASTER:
-            buttons.append(_btn(t["btn_mlink"], AccessCb(action="mlink", uid=target.id)))
+    buttons.append(_btn(t["btn_mlink"], AccessCb(action="mlink", uid=target.id)))   # 🧰 istalgan foydalanuvchi
     buttons.append(_btn(t["btn_phone_edit"], AccessCb(action="phone", uid=target.id)))
     if not is_self:
         buttons.append(_btn(t["btn_delete"], AccessCb(action="del", uid=target.id)))

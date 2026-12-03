@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from html import escape
+from app.services.textfix import esc as escape
 
 from aiogram import F, Router
 from aiogram.filters import StateFilter

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional
 
 from aiogram import F, Router

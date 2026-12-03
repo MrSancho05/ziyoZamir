@@ -60,7 +60,7 @@ def filename(year: int, month: int) -> str:
     return f"Oylik_Qarzlar_Hisoboti_{year}_{month:02d}.pdf"
 
 
-async def collect(debts, year: int, month: int) -> MonthReport:
+async def collect(debts, year: int, month: int, only: Optional[str] = None) -> MonthReport:
     start, end = month_bounds(year, month)
     s, e = start.isoformat(), end.isoformat()
     rep = MonthReport(year, month)
@@ -87,6 +87,8 @@ async def collect(debts, year: int, month: int) -> MonthReport:
                 sm.items.append({"date": x.day, "desc": plain_description(x.description), "who": x.who,
                                  "purchase": float(x.purchase), "paid": float(x.paid), "status": status})
         sm.opening = round(sm.opening, 2)
+        if only is not None and k != _key(only):
+            continue
         if sm.food or sm.items or abs(sm.closing) > EPS:
             rep.stores.append(sm)
     rep.stores.sort(key=lambda m: (not m.food, -max(0.0, m.closing), m.store.casefold()))
@@ -151,11 +153,12 @@ def build_pdf(t: Dict[str, str], lang: str, rep: MonthReport, tz=None) -> bytes:
                           footer_note=t["sr_note"].format(left=_money(rep.closing), cur=cur))
 
 
-async def send_month_report(bot, repo, debts, year: int, month: int, tz=None) -> int:
-    """PDF ni Bossga (send_to_bosses — Admin nusxasi bilan). Bossga yetkazilganlar soni."""
+async def send_month_report(bot, repo, debts, year: int, month: int, tz=None, only: Optional[str] = None) -> int:
+    """PDF ni Bossga (send_to_bosses — Admin nusxasi bilan). Bossga yetkazilganlar soni.
+    `only` — bitta do'kon / «Озиқ-овқат» (masalan «Oziq-ovqatning shu oylik hisobotini ber»)."""
     from app.services.boss_reports import send_to_bosses
 
-    rep = await collect(debts, year, month)
+    rep = await collect(debts, year, month, only)
     name = filename(year, month)
     delivered = await send_to_bosses(
         bot, repo, lambda t, lang: caption(t, lang, rep),

@@ -5,7 +5,7 @@ Har qadamda ⬅️ Orqaga va ❌ Bekor qilish."""
 from __future__ import annotations
 
 import logging
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Dict, List
 
 from aiogram import F, Router

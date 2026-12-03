@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import math
 from datetime import datetime
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional
 
 from aiogram import Bot, F, Router

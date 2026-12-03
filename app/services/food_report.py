@@ -52,11 +52,13 @@ def is_mirror(description: str) -> bool:
 
 
 def plain_description(description: str) -> str:
+    import re
     d = str(description or "")
     for tag in _TAGS:
         if d.endswith(tag):
-            return d[: -len(tag)]
-    return d
+            d = d[: -len(tag)]
+            break
+    return re.sub(r"\s#[0-9A-F]{6}$", "", d)                 # 🔗 tx_id yorlig'i (food_tx)
 
 
 class ShopFoodSync:

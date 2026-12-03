@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
-from html import escape
+from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional
 
 from aiogram import Bot, Router
@@ -20,6 +20,7 @@ from app.config import Settings
 from app.core.permissions import Permission, has_permission
 from app.handlers.warehouse import _reconcile_unpriced, _resolve_unpriced, _send_low_alert, _track_inflow
 from app.keyboards.callbacks import AiCb
+from app.locales.texts import get_texts
 from app.models import User
 from app.services import cache_bus
 from app.services.drafts import DRAFTS, Draft
@@ -40,6 +41,7 @@ KIND_PERMISSION = {
     "attendance": Permission.MARK_ATTENDANCE, "debt_purchase": W, "debt_pay": Permission.MANAGE_DEBTS,
     "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
     "debt_close_months": Permission.MANAGE_DEBTS, "store_month_pdf": Permission.MANAGE_DEBTS,
+    "food_tx": E,
     "store_add": W, "store_rename": W, "store_del": W, "debt_edit": W, "debt_del": W,
     "rollover": Permission.MANAGE_USERS,
 }
@@ -83,14 +85,13 @@ async def _boss_notice(bot, repo, user: User, draft: Draft) -> int:
     from app.core.permissions import Role
     if bot is None or repo is None or draft.kind not in NOTICE_KINDS or user.role == Role.BOSS:
         return 0                                  # Bossning o'z amali — o'ziga qaytarilmaydi
-    body = _re.sub(r"<[^>]+>", "", draft.card)
-    lines = [ln for ln in body.splitlines() if ln.strip()]
-    if lines:                                     # sarlavhadagi «— tasdiqlang / подтвердите» olib tashlanadi
-        lines[0] = _re.sub(r"\s*[—-]\s*(tasdiqlang|тасдиқланг|подтвердите)\s*$", "", lines[0], flags=_re.I)
-    text = escape("\n".join(lines))
+    from app.services import notices
+    # 🔔 Bossning o'z tilida, 3–5 qator, faqat biznes fakti (karta matni / ichki atamalar emas)
+    if notices.build(get_texts("uz"), "uz", draft.kind, draft.payload, user.full_name, draft.card) is None:
+        return 0
 
     def build(bt: Dict[str, str], lang: str) -> str:
-        return bt["ai_boss_notice"].format(who=escape(user.full_name), body=text)
+        return notices.build(bt, lang, draft.kind, draft.payload, user.full_name, draft.card) or ""
     try:
         return await send_to_bosses(bot, repo, build)
     except Exception:
@@ -288,6 +289,17 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])
         return await _execute_store_crud(draft, t, debts)
+    if kind == "food_tx":
+        led = getattr(shop, "food_sync", None)
+        cur = await led.tx(p["tx_id"]) if led is not None and hasattr(led, "tx") else None
+        if cur is None or abs(float(cur["amount"]) - float(p["expect"])) > 0.5:
+            raise DraftFailed(t["ai_fail_moved"])
+        if p["action"] == "delete":
+            await led.delete(p["tx_id"], user.full_name)
+            return t["ai_done_food_del"].format(amount=_n(cur["amount"]))
+        res = await led.edit(p["tx_id"], amount=p.get("amount"),
+                             day=date.fromisoformat(p["iso"]) if p.get("iso") else None, who=user.full_name)
+        return t["ai_done_food_edit"].format(amount=_n(res["amount"]))
     if kind == "debt_close_months":
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])
@@ -308,7 +320,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         if debts is None or bot is None or repo is None:
             raise DraftFailed(t["ai_fail_generic"])
         from app.services.store_report import send_month_report
-        n = await send_month_report(bot, repo, debts, int(p["year"]), int(p["month"]), settings.timezone)
+        n = await send_month_report(bot, repo, debts, int(p["year"]), int(p["month"]), settings.timezone,
+                                    only=p.get("store"))
         return t["fr_sent"].format(n=n) if n else t["fr_sent_none"]
     if kind in ("debt_purchase", "debt_pay", "debt_settle_all"):
         if debts is None:
@@ -506,10 +519,17 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         from app.services.shop import NoBlockError, NotEnteredError
         day = date.fromisoformat(p["iso"])
         sent = pending is not None and await pending.is_sent("shop", day.isoformat()) is True
-        if sent and not p.get("reason"):
+        ledger = getattr(shop, "food_sync", None)
+        additive = kind == "shop" and bool(p.get("add")) and hasattr(ledger, "add")
+        if sent and not p.get("reason") and not additive:
             raise DraftFailed(t["ai_fail_sent"])          # yuborilgandan keyin — faqat sabab bilan
         try:
-            if kind == "shop":
+            if additive:                                  # ➕ yangi xarid: tx_id bilan Магазин + Note + qarz qatori
+                row = await ledger.add(day, float(p["add"]), p.get("description") or "", user.full_name)
+                new = int(round(row["day_total"]))
+                old = new - int(round(float(p["add"])))
+                sent = False
+            elif kind == "shop":
                 await shop.set_day(day, int(p["amount"]), (day.year, day.month) == (today.year, today.month))
                 old, new = int(p.get("old") or 0), int(p["amount"])
             else:

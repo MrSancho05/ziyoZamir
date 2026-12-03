@@ -22,6 +22,8 @@ from app.services.sheets import SheetsClient
 logger = logging.getLogger(__name__)
 
 GAP_ROWS = 2
+from contextvars import ContextVar as _CV
+_FOOD_BUSY = _CV("zz_food_busy", default=False)   # food_tx o'zi yozayotganda qayta sinxron qilinmaydi
 AMBER = {"red": 1.0, "green": 0xF2 / 255, "blue": 0xCC / 255}     # #FFF2CC — yakshanba kuni kiritilgan summa
 
 
@@ -62,9 +64,26 @@ class ShopService:
         """(kiritilganmi, summa). Blok yo'q bo'lsa None. Hech narsa yaratmaydi."""
         return await self._sheets.run(self._get_day, day)
 
+    async def set_note(self, day: date, text: str) -> None:
+        """📝 Kun katagining Google Sheets izohi (Note): shu kungi har bir oziq-ovqat xaridi (tx_id bilan)."""
+        await self._sheets.run(self._set_note_sync, day, text)
+
+    def _set_note_sync(self, day: date, text: str) -> None:
+        found = self._get_block(day.year, day.month, create=False)
+        if found is None:
+            return
+        ws, _, block = found
+        row = block.day_rows.get(day.day)
+        if row is None:
+            return
+        self._sheets.spreadsheet.batch_update({"requests": [{"updateCells": {
+            "range": {"sheetId": ws.id, "startRowIndex": row - 1, "endRowIndex": row,
+                      "startColumnIndex": block.amount_col, "endColumnIndex": block.amount_col + 1},
+            "rows": [{"values": [{"note": text or ""}]}], "fields": "note"}}]})
+
     async def _food(self, day: date, amount: int | None) -> None:
         """🥗 3 varaq sinxron: Магазин kun summasi -> «Долги магазинам» / «Баланс магазинов» (Озиқ-овқат)."""
-        if self.food_sync is None:
+        if self.food_sync is None or _FOOD_BUSY.get():
             return
         from app.services import audit_trail
         try:

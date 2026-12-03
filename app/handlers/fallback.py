@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import re
-from html import escape
+from app.services.textfix import esc as escape
 from io import BytesIO
 from typing import List, Optional
 

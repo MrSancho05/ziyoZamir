@@ -109,6 +109,9 @@ async def main() -> None:
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    from app.services.textfix import EntityFixMiddleware
+    if EntityFixMiddleware is not None:               # 🧹 &#x27; / &amp;#x27; hech qachon foydalanuvchiga ko'rinmaydi
+        bot.session.middleware(EntityFixMiddleware())
 
     await check_admins_reachable(bot, settings.admin_ids)
 
@@ -126,8 +129,11 @@ async def main() -> None:
     if warehouse.other is not None:                    # 🥗 oziq-ovqat xarajati -> «Озиқ-овқат» qarzi
         from app.services.food_report import FoodMirror
         warehouse.other.food_mirror = FoodMirror(debts)
-    from app.services.food_report import ShopFoodSync
-    shop.food_sync = ShopFoodSync(debts)                # 🥗 Магазин {yil} -> Долги / Баланс магазинов (3 varaq)
+    from app.services.food_tx import FoodLedger
+    food_ledger = FoodLedger(db, shop, debts, settings.timezone)   # 🥗 tx_id: Магазин + Note + Долги + Баланс
+    food_ledger.bot, food_ledger.repo = bot, repo
+    shop.food_sync = food_ledger
+    warehouse.food_ledger = food_ledger
     try:
         from app.services.warehouse import sync_responsible
         await sync_responsible(warehouse, repo)        # 👥 Справочник «Ответственные» = faol Admin + Sklad
