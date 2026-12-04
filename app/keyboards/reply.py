@@ -12,7 +12,8 @@ from app.core.permissions import Permission, Role, has_permission
 _MAIN: Dict[Role, Tuple[str, ...]] = {
     Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_attendance", "btn_shop", "btn_more"),   # 📝 Yo'qlama — 1 bosishda; 📊 Qoldiqlar -> ⚙️ Qo'shimcha
     Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage"),
-    Role.BOSS: ("btn_dashboard", "btn_debts", "btn_report_ai"),
+    # 👔 Boss: 📥 Kirim / 📤 Chiqim / 🥗 Oziq-ovqat — 1 bosishda; 💳 qarzlar (🏪 Do'kon qarzi, ✅ Qarz yopish)
+    Role.BOSS: ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts", "btn_dashboard", "btn_report_ai"),
     Role.WORKER: ("btn_my", "btn_my_pay"),
     Role.MASTER: ("btn_m_take", "btn_m_stock", "btn_m_mine"),     # 🧰 Usta: faqat o'z chiqimi
 }

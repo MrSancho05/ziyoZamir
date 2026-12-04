@@ -60,6 +60,7 @@ TIMEOUT_TEXT = 10.0                  # soniya: bitta Gemini chaqiruvi (matn); o'
 TIMEOUT_MEDIA = 20.0                 # ovoz / rasm
 MAX_ANSWER = 3800
 MAX_RANGE_DAYS = 366
+MAX_PRODUCT_HITS = 5                 # 🔎 mahsulot qidiruvi: eng mos 3–5 ta (uzun ro'yxat to'kilmaydi)
 
 AI_ROLES = (Role.ADMIN, Role.BOSS)    # faqat permissions.py dagi USE_AI (🎭 boshqa rolda — o'sha rol bo'yicha)
 
@@ -290,8 +291,9 @@ def _perm(*perms: Permission) -> Callable[[Optional[Role]], bool]:
     return lambda role: ai_allowed(role) and any(has_permission(role, p) for p in perms)
 
 
-def _writer(perm: Permission) -> Callable[[Optional[Role]], bool]:
-    return lambda role: ai_allowed(role) and has_permission(role, perm)
+def _writer(*perms: Permission) -> Callable[[Optional[Role]], bool]:
+    """Yozuvchi vosita: rol AI ga ruxsatli va berilgan ruxsatlardan kamida bittasi bor."""
+    return lambda role: ai_allowed(role) and any(has_permission(role, p) for p in perms)
 
 
 @dataclass
@@ -400,7 +402,8 @@ class AIAgent:
                   "price_per_box": {"type": N, "description": "1 karobka narxi, so'm (ixtiyoriy)"},
                   "date": {"type": S, "description": "O'tgan sana YYYY-MM-DD («25-noyabr sanasiga»; bo'sh — bugun)"},
                   "supplier": {"type": S, "description": "Do'kon / yetkazib beruvchi"}},
-                 ["product", "quantity", "supplier"], _writer(Permission.MANAGE_WAREHOUSE), self._w_inflow, True),
+                 ["product", "quantity", "supplier"], _writer(Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS),
+                 self._w_inflow, True),
             Tool("draft_outflow", "📤 Chiqim (Расход) qoralamasi: qoldiq tekshiriladi (har bir mahsulot uchun "
                  "alohida chaqiring).",
                  {"product": product, "quantity": {"type": N, "description": "Miqdor (birlikda)"},
@@ -570,7 +573,8 @@ class AIAgent:
                  {"store": {"type": S, "description": "Do'kon nomi"},
                   "amount": {"type": S, "description": "Summa so'mda (3 200 000)"},
                   "description": {"type": S, "description": "Nima olingani (qisqa)"}, "date": day},
-                 ["store", "amount"], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_purchase, True),
+                 ["store", "amount"], _writer(Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS),
+                 self._w_debt_purchase, True),
             Tool("draft_store_payment", "💳 Do'kon (yoki 🥗 «Озиқ-овқат» hisobi) qarziga to'lov qoralamasi. amount bo'lmasa yoki «yopildi» — butun "
                  "qarz yopiladi (0 so'm).",
                  {"store": {"type": S, "description": "Do'kon nomi"},
@@ -674,7 +678,7 @@ class AIAgent:
         hits = sorted(contains_any(query, names), key=len) or fuzzy_any(query, names, limit=3)
         if len(hits) == 1:
             return by[hits[0]], []
-        return None, hits[:6]
+        return None, hits[:MAX_PRODUCT_HITS]
 
     # ---- til ----
     async def _t_lang(self, ctx: Ctx, language: str = "") -> Any:
@@ -694,7 +698,7 @@ class AIAgent:
     async def _t_search(self, ctx: Ctx, query: str = "") -> Any:
         catalog = await self._wh.catalog()
         names = [p.name for p in catalog]
-        hits = contains_any(query, names)[:10] or fuzzy_any(query, names, 5)
+        hits = contains_any(query, names)[:MAX_PRODUCT_HITS] or fuzzy_any(query, names, 3)   # 🔎 top 3–5
         by = {p.name: p for p in catalog}
         return {"matches": [self._product_row(by[n], ctx.lang) for n in hits if n in by]}
 
@@ -2138,12 +2142,19 @@ class AIAgent:
                   "tool; never claim something is saved. If a tool returns an error (missing data, ambiguous name, "
                   "not enough stock), ask ONE short question. For PDF/CSV requests call export_file. For "
                   "'dashboard / grafik / Jonli Dashboard' call open_live_dashboard.")
+        common += (" INTENT FIRST: free text is usually a question or a command, NOT a product name. Classify it "
+                   "(report / period figures, debts, payment history, inflow / outflow, food or other expense, "
+                   "Q&A) and call the matching tool. Only call search_products when the user clearly asks about a "
+                   "specific product's stock / price; show at most the 3-5 best matches, never dump catalog lists.")
         if role == Role.BOSS:
-            rights = ("ROLE = BOSS: read-only analytics (stock, valuations, deficits, unpriced items, new products, "
+            rights = ("ROLE = BOSS: full analytics (stock, valuations, deficits, unpriced items, new products, "
                       "store and other expenses, attendance, payroll, store debts, store statements, business "
-                      "advice) plus store-debt payments "
-                      "(draft_store_payment, draft_settle_all_debts). If asked to record inflow, outflow, expenses, "
-                      "attendance or catalog changes, politely say that the Admin or the Storekeeper does it. " + common)
+                      "advice) AND may record operations: 📥 inflow (draft_inflow), 📤 outflow (draft_outflow), "
+                      "🥗 food expense (draft_shop_expense, mode=add; food_entries / draft_food_entry_change), "
+                      "🏪 store credit purchase (draft_store_purchase), ✅ debt payment / closing "
+                      "(draft_store_payment, draft_close_debt, draft_settle_all_debts). For other expenses (Прочие "
+                      "расходы), attendance or catalog changes politely say that the Admin or the Storekeeper does "
+                      "it. " + common)
         else:
             rights = ("ROLE = ADMIN: may create, edit and delete records (today or past dates), attendance, catalog, "
                       "categories, store credit purchases and debt payments. SUPPLIER STORES & DEBT LEDGER (full CRUD): "

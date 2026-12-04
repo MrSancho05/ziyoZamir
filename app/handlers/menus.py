@@ -11,6 +11,7 @@ from typing import Dict, Optional
 from aiogram import F, Router
 from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.core.permissions import Permission, Role, has_permission
@@ -101,7 +102,141 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
     rows = [[InlineKeyboardButton(text=f"📄 {b.store}"[:60], callback_data=MnCb(a="st", i=i).pack())]
             for i, b in enumerate(bals[:30])]
     await message.answer("\n".join(lines) + "\n\n" + t["debts_menu_hint"],
-                         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+                         reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + rows))
+
+
+# ---------------- 🏪 Do'kon qarzi / ✅ Qarz yopish (tugmalar: Boss, Admin, Sklad) ----------------
+class DebtSt(StatesGroup):
+    amount = State()
+
+
+def _debt_ops_row(t: Dict[str, str], user: User) -> list:
+    row = []
+    if has_permission(user.role, Permission.RECORD_OPS):
+        row.append(InlineKeyboardButton(text=t["dm_btn_buy"], callback_data=MnCb(a="dp").pack()))
+    if has_permission(user.role, Permission.MANAGE_DEBTS):
+        row.append(InlineKeyboardButton(text=t["dm_btn_close"], callback_data=MnCb(a="dc").pack()))
+    return [row] if row else []
+
+
+async def _send_drafts(message: Message, t: Dict[str, str], user: User, ai_agent, tool: str, args: dict) -> None:
+    """Qoralama kartasi (✅ Tasdiqlash / ❌ Bekor) — AI bilan bir xil vosita, Gemini chaqirilmaydi."""
+    from app.handlers.ai_confirm import card_text, draft_kb
+    from app.services.ai_agent import Ctx
+    if ai_agent is None:
+        await message.answer(t["error"])
+        return
+    ctx = Ctx(user.id, user.role, t.get("lang_code", "uz"), user.full_name)
+    ctx.money_ok = True
+    res = await ai_agent.run_tool(tool, args, ctx, trusted=True)
+    if not ctx.drafts:
+        msg = res.get("message") if isinstance(res, dict) else None
+        await message.answer(escape(str(msg)) if msg else t["ai_fail_generic"])
+        return
+    for d in ctx.drafts:
+        await message.answer(card_text(t, d), reply_markup=draft_kb(t, d))
+
+
+@router.callback_query(MnCb.filter(F.a.in_({"dp", "dc"})))
+async def debt_ops_pick(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User,
+                        debts=None) -> None:
+    perm = Permission.RECORD_OPS if callback_data.a == "dp" else Permission.MANAGE_DEBTS
+    if not has_permission(user.role, perm) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    await callback.answer()
+    bals = await debts.balances(include_closed=True)
+    if callback_data.a == "dc":
+        bals = [b for b in bals if b.debt > 0.009]
+        if not bals:
+            await callback.message.answer(t["dm_none_open"])
+            return
+    rows = [[InlineKeyboardButton(text=(f"🏪 {b.store} — {_n(b.debt)}" if b.debt > 0.009 else f"🏪 {b.store}")[:60],
+                                  callback_data=MnCb(a=callback_data.a + "s", i=i).pack())]
+            for i, b in enumerate(bals[:40])]
+    await callback.message.answer(t["dm_pick_store"], reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.callback_query(MnCb.filter(F.a.in_({"dps", "dcs"})))
+async def debt_ops_store(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User,
+                         state: FSMContext, debts=None, ai_agent=None) -> None:
+    perm = Permission.RECORD_OPS if callback_data.a == "dps" else Permission.MANAGE_DEBTS
+    if not has_permission(user.role, perm) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    bals = await debts.balances(include_closed=True)
+    if callback_data.a == "dcs":
+        bals = [b for b in bals if b.debt > 0.009]
+    if callback_data.i >= len(bals):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    store = bals[callback_data.i].store
+    await callback.answer()
+    if callback_data.a == "dcs":                      # ✅ butun qarz yopiladi (karta: oylar va aniq summa)
+        await _send_drafts(callback.message, t, user, ai_agent, "draft_close_debt", {"store": store, "mode": "all"})
+        return
+    await state.clear()
+    await state.set_state(DebtSt.amount)
+    await state.update_data(dm_store=store)
+    await callback.message.answer(t["dm_amount_prompt"].format(store=escape(store)))
+
+
+@router.message(DebtSt.amount, F.text)
+async def debt_ops_amount(message: Message, t: Dict[str, str], user: User, state: FSMContext,
+                          ai_agent=None) -> None:
+    from app.locales.texts import menu_texts
+    from app.services import money_input
+    if message.text in menu_texts() or message.text.startswith("/"):
+        await state.clear()
+        from aiogram.dispatcher.event.bases import SkipHandler
+        raise SkipHandler()
+    num, desc = split_amount(message.text)
+    handled, p = await money_input.take(message, t, state, "debt_buy", text=num, extra={"desc": desc})
+    if handled:
+        return
+    await _debt_buy_save(message, t, user, state, ai_agent, p.amount if p.status == money_input.OK else None, desc)
+
+
+_AMOUNT_WORDS = {"k", "к", "ming", "минг", "тыс", "тысяч", "mln", "млн", "million", "миллион", "mlrd", "млрд",
+                 "uzs", "сум", "сўм", "so'm", "som", "сумов"}
+
+
+def split_amount(text: str):
+    """«3 200 000 furnitura» -> («3 200 000», «furnitura»); «450 ming non» -> («450 ming», «non»)."""
+    import re as _re
+    toks = str(text or "").split()
+    i = 0
+    while i < len(toks) and (_re.fullmatch(r"[\d.,]+", toks[i]) or toks[i].lower() in _AMOUNT_WORDS):
+        i += 1
+    return (" ".join(toks[:i]) or str(text or "")), " ".join(toks[i:])
+
+
+async def _debt_buy_save(message: Message, t: Dict[str, str], user: User, state: FSMContext, ai_agent,
+                         amount, desc: str = "") -> None:
+    store = (await state.get_data()).get("dm_store")
+    if not store:
+        await state.clear()
+        await message.answer(t["wh_expired"])
+        return
+    if not amount or float(amount) <= 0:
+        await message.answer(t["dm_amount_bad"])
+        return
+    await state.clear()
+    await _send_drafts(message, t, user, ai_agent, "draft_store_purchase",
+                       {"store": store, "amount": str(int(amount)),
+                        "description": (desc or "").strip()[:120] or t["dm_desc_default"]})
+
+
+async def _resume_debt_buy(message, t, state, amount, user=None, ai_agent=None, extra=None, **kw):
+    await _debt_buy_save(message, t, user, state, ai_agent, amount, (extra or {}).get("desc", ""))
+
+
+def _register_money() -> None:
+    from app.services import money_input
+    money_input.register("debt_buy", _resume_debt_buy)
+
+
+_register_money()
 
 
 @router.callback_query(MnCb.filter(F.a == "st"))

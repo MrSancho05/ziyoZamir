@@ -34,11 +34,12 @@ logger = logging.getLogger(__name__)
 router = Router(name="ai_confirm")
 
 W, E = Permission.MANAGE_WAREHOUSE, Permission.MARK_EXPENSES
+WR = (Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS)       # 👔 Boss ham: 📥 Kirim, 🏪 Do'kon qarzi
 KIND_PERMISSION = {
-    "inflow": W, "outflow": Permission.MAKE_OUTFLOW, "product": W, "adjust": W, "price": W, "other": W,
+    "inflow": WR, "outflow": Permission.MAKE_OUTFLOW, "product": W, "adjust": W, "price": W, "other": W,
     "del_in": W, "del_out": W, "edit_in": W, "edit_out": W, "del_other": W, "edit_other": W,
     "rename": W, "del_product": W, "dir_add": W, "dir_del": W, "shop": E, "clear_shop": E,
-    "attendance": Permission.MARK_ATTENDANCE, "debt_purchase": W, "debt_pay": Permission.MANAGE_DEBTS,
+    "attendance": Permission.MARK_ATTENDANCE, "debt_purchase": WR, "debt_pay": Permission.MANAGE_DEBTS,
     "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
     "debt_close_months": Permission.MANAGE_DEBTS, "store_month_pdf": Permission.MANAGE_DEBTS,
     "food_tx": E,
@@ -114,7 +115,8 @@ def _neg(t: Dict[str, str], product, qty: float) -> str:
 
 def allowed(user: User, draft: Draft) -> bool:
     perm = KIND_PERMISSION.get(draft.kind)
-    return perm is not None and has_permission(user.role, perm)
+    perms = perm if isinstance(perm, tuple) else (perm,)
+    return perm is not None and any(has_permission(user.role, x) for x in perms)
 
 
 async def _sync_days(days: List[Optional[date]], flows, settings: Settings) -> None:
@@ -230,7 +232,7 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
     return out
 
 
-async def _execute_store_crud(draft: Draft, t: Dict[str, str], debts) -> str:
+async def _execute_store_crud(draft: Draft, t: Dict[str, str], debts, shop=None) -> str:
     """🏪 Do'kon va qarz yozuvlari CRUD (Долги магазинам + Баланс магазинов + Справочник + Приход + SQLite)."""
     p, kind = draft.payload, draft.kind
     if kind == "store_add":
@@ -262,7 +264,8 @@ async def _execute_store_crud(draft: Draft, t: Dict[str, str], debts) -> str:
                                      date.fromisoformat(p["iso"]) if p.get("iso") else None)
         bal = await debts.balance(new.store)
         return t["ai_done_debt_edit"].format(id=e.id, debt=_n(bal.debt))
-    await debts.delete_entry(e.id)
+    from app.services.cascade import delete_debt_entry
+    await delete_debt_entry(debts, getattr(shop, "food_sync", None), e.id)   # 🔗 oziq-ovqat — Магазин ham
     bal = await debts.balance(e.store)
     return t["ai_done_debt_del"].format(id=e.id, debt=_n(bal.debt))
 
@@ -288,7 +291,7 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
     if kind in ("store_add", "store_rename", "store_del", "debt_edit", "debt_del"):
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])
-        return await _execute_store_crud(draft, t, debts)
+        return await _execute_store_crud(draft, t, debts, shop)
     if kind == "food_tx":
         led = getattr(shop, "food_sync", None)
         cur = await led.tx(p["tx_id"]) if led is not None and hasattr(led, "tx") else None
@@ -420,8 +423,14 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
                 raise DraftFailed(_neg(t, prod, removed))
         try:
             if kind.startswith("del"):
-                await warehouse.delete_entry(expect)
+                gone = await warehouse.delete_entry(expect)
                 detail = t["ai_done_deleted"]
+                if kind == "del_in" and gone is not None and debts is not None:
+                    # 🔗 qarzga kirim: «Долги магазинам» / «Баланс магазинов» dagi xarid ham qaytariladi
+                    from app.services.cascade import reverse_inflow_debt
+                    if await reverse_inflow_debt(debts, gone.day, gone.party, gone.name, gone.qty, gone.unit,
+                                                 gone.price):
+                        detail += "\n" + t["cx_debt_reversed"].format(store=escape(gone.party))
             else:
                 fields = dict(p["fields"])
                 if kind == "edit_out" and "qty" in fields:

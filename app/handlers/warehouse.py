@@ -78,6 +78,11 @@ class WarehouseAccess(BaseFilter):
         role = user.role if user is not None else None
         if has_permission(role, Permission.MANAGE_WAREHOUSE):
             return True
+        if has_permission(role, Permission.RECORD_OPS):
+            # 👔 Boss: 📥 Kirim / 📤 Chiqim tugmalari va shu ochiq jarayonning barcha bosqichlari
+            if isinstance(event, Message) and event.text in (all_texts("btn_inflow") | all_texts("btn_outflow")):
+                return True
+            return state is not None and (await state.get_data()).get("flow") in (FLOW_IN, FLOW_OUT)
         if not has_permission(role, Permission.MAKE_OUTFLOW):
             return False
         if isinstance(event, Message) and event.text in all_texts("btn_outflow"):
@@ -269,7 +274,8 @@ async def _open_flow(message: Message, t: Dict[str, str], user: User, state: FSM
     await state.clear()
     store.clear_awaiting(user.id)          # do'kon xarajati summasi kutilayotgan bo'lsa bekor qilinadi
     # 👷 usta: «➕ yangi mahsulot», «📥 Kirimga o'tish», «➕ yangi kromka» tugmalari ko'rinmaydi
-    lite = not has_permission(user.role, Permission.MANAGE_WAREHOUSE)
+    lite = not (has_permission(user.role, Permission.MANAGE_WAREHOUSE)
+                or has_permission(user.role, Permission.RECORD_OPS))
     await state.update_data(flow=flow, cart=[], lite=lite)
     await _show_categories(message, t, state, warehouse, edit=False)
 

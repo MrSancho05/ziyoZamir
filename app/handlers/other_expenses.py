@@ -107,11 +107,34 @@ async def open_menu(message: Message, t: Dict[str, str], state: FSMContext, ware
     await _menu(message, t, state, warehouse, edit=False, admin=user.role == Role.ADMIN)
 
 
+def _is_food_input(*texts: str) -> bool:
+    """🥗 Oziq-ovqat «Boshqa xarajatlar» ga yozilmaydi — faqat 🥗 Oziq-ovqat xarajati / AI orqali."""
+    from app.services.resolve import is_food, is_food_label
+    return any(x and (is_food_label(x) or is_food(x)) for x in texts)
+
+
 async def _ask_cat(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
     await state.set_state(ExSt.cat)
     lang = _lang(t)
-    buttons = [_b(category_label(c, lang), "cat", i) for i, (c, _uz, _ru) in enumerate(DEFAULT_CATEGORIES)]
+    buttons = [_b(category_label(c, lang), "cat", i) for i, (c, _uz, _ru) in enumerate(DEFAULT_CATEGORIES)
+               if not _is_food_input(c)]                  # 🥗 Oziq-ovqat bu menyuda YO'Q
     await _show(target, t["ox_cat_prompt"], _kb(buttons, [_nav(t)]), edit)
+
+
+async def _redirect_food(message: Message, t: Dict[str, str], user: User, state: FSMContext, shop,
+                         warehouse: WarehouseService, desc: str, value: float | None) -> None:
+    """🥗 Boshqa xarajatlar ichida oziq-ovqat yozildi: summa bo'lsa — yagona oziq-ovqat hisobiga (Магазин +
+    «Озиқ-овқат» qarzi, tx_id) yoziladi; bo'lmasa — 🥗 tugmasiga yo'naltiriladi."""
+    await state.clear()
+    led = getattr(shop, "food_sync", None)
+    if value and led is not None and hasattr(led, "add"):
+        try:
+            await led.add(warehouse.today(), float(value), desc, user.full_name)   # Asia/Tashkent bugun
+            await message.answer(t["ox_food_saved"].format(amount=fmt_money(int(round(value))), desc=escape(desc)))
+            return
+        except Exception:
+            logger.exception("🥗 Oziq-ovqatga yo'naltirib bo'lmadi")
+    await message.answer(t["ox_food_redirect"])
 
 
 @router.callback_query(ExCb.filter(F.a == "add"))
@@ -141,6 +164,10 @@ async def pick_cat(callback: CallbackQuery, callback_data: ExCb, t: Dict[str, st
 @router.message(ExSt.cat, F.text)
 async def type_cat(message: Message, t: Dict[str, str], state: FSMContext) -> None:
     cat = clean_text(message.text, 40)
+    if cat and _is_food_input(cat):                  # 🥗 qo'lda «Oziq-ovqat» yozildi — 🥗 bo'limiga
+        await state.clear()
+        await message.answer(t["ox_food_redirect"])
+        return
     if cat:
         await state.update_data(ox={"cat": cat})
         await _ask_desc(message, t, state, edit=False)
@@ -165,15 +192,15 @@ async def type_desc(message: Message, t: Dict[str, str], state: FSMContext) -> N
 
 @router.message(ExSt.amount, F.text)
 async def type_amount(message: Message, t: Dict[str, str], user: User, state: FSMContext,
-                      warehouse: WarehouseService) -> None:
+                      warehouse: WarehouseService, shop=None) -> None:
     handled, p = await money_input.take(message, t, state, "ox_amount")
     if handled:
         return
-    await _save_amount(message, t, user, state, warehouse, p)
+    await _save_amount(message, t, user, state, warehouse, p, shop)
 
 
 async def _save_amount(message: Message, t: Dict[str, str], user: User, state: FSMContext,
-                       warehouse: WarehouseService, p: "money_input.MoneyParse") -> None:
+                       warehouse: WarehouseService, p: "money_input.MoneyParse", shop=None) -> None:
     value = float(p.amount) if p.status == money_input.OK else None
     if value is None or value <= 0 or value > 10**12:
         key = "ox_amount_nan" if p.reason in ("nan", "") else "ox_amount_bad"
@@ -183,6 +210,9 @@ async def _save_amount(message: Message, t: Dict[str, str], user: User, state: F
     if not ox.get("cat") or not ox.get("desc") or warehouse.other is None:
         await state.clear()
         await message.answer(t["wh_expired"])
+        return
+    if _is_food_input(ox["cat"], ox["desc"]):          # 🥗 avto-yo'naltirish: Магазин + «Озиқ-овқат» qarzi
+        await _redirect_food(message, t, user, state, shop, warehouse, ox["desc"], value)
         return
     try:
         await warehouse.other.add(warehouse.today(), ox["cat"], ox["desc"], value, user.full_name)
@@ -247,8 +277,9 @@ async def expired(callback: CallbackQuery, t: Dict[str, str]) -> None:
     await callback.answer(t["wh_expired"], show_alert=True)
 
 
-async def _resume_amount(message, t, state, amount, user=None, warehouse=None, **kw):
-    await _save_amount(message, t, user, state, warehouse, money_input.MoneyParse(money_input.OK, int(amount), str(amount)))
+async def _resume_amount(message, t, state, amount, user=None, warehouse=None, shop=None, **kw):
+    await _save_amount(message, t, user, state, warehouse,
+                       money_input.MoneyParse(money_input.OK, int(amount), str(amount)), shop)
 
 
 money_input.register("ox_amount", _resume_amount)

@@ -2643,6 +2643,38 @@ _V23_TEXTS = {
 for _lang, _texts in _V23_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# ---------------- v24: 👔 Boss amallari, 🏪 qarz tugmalari, 🥗 Boshqa xarajatlardan ajratish, 🔗 kaskad ----------------
+_V24_TEXTS = {
+    "uz": {
+        "dm_btn_buy": "🏪 Do'kon qarzi",
+        "dm_btn_close": "✅ Qarz yopish",
+        "dm_pick_store": "🏪 Do'konni tanlang:",
+        "dm_none_open": "✅ Ochiq qarz yo'q — barcha do'konlar bilan hisob-kitob yopilgan.",
+        "dm_amount_prompt": "🏪 <b>{store}</b> — qarzga xarid summasini yozing.\nMasalan: <code>3 200 000 furnitura</code> yoki <code>450 ming</code>",
+        "dm_amount_bad": "⚠️ Summa tushunilmadi. Masalan: <code>3 200 000</code>",
+        "dm_desc_default": "Qarzga xarid",
+        "ox_food_redirect": "🥗 Oziq-ovqat «Boshqa xarajatlar»ga yozilmaydi.\n«🥗 Oziq-ovqat xarajati» tugmasini bosing yoki ovoz/matn bilan ayting: «Bugun bozorlikka 450 ming».",
+        "ox_food_saved": "🥗 Oziq-ovqat sifatida yozildi: <b>{amount}</b>\n📝 {desc}\n«Магазин» va «Озиқ-овқат» qarzi yangilandi.",
+        "cx_debt_reversed": "🔗 «{store}» qarzidan ham olib tashlandi (Долги + Баланс).",
+        "caps_boss": "📈 <b>Boss sifatida siz (tugma yoki 🤖 ovoz/matn):</b>\n• 📥 Kirim, 📤 Chiqim, 🥗 Oziq-ovqat xarajati\n• 🏪 Do'kon qarzi va ✅ Qarz yopish\n• 📊 Istalgan davr: «bugun», «o'tgan hafta», «noyabr oyi», «4-chorak»\n• 💳 Qarzlar va to'lovlar tarixi: «Akfaga qachon qancha to'langan?»\n• 📄 PDF / CSV va 📊 Jonli Dashboard",
+    },
+    "ru": {
+        "dm_btn_buy": "🏪 Долг магазину",
+        "dm_btn_close": "✅ Закрыть долг",
+        "dm_pick_store": "🏪 Выберите магазин:",
+        "dm_none_open": "✅ Открытых долгов нет — со всеми магазинами расчёт закрыт.",
+        "dm_amount_prompt": "🏪 <b>{store}</b> — напишите сумму покупки в долг.\nНапример: <code>3 200 000 фурнитура</code> или <code>450 тыс</code>",
+        "dm_amount_bad": "⚠️ Сумма не распознана. Например: <code>3 200 000</code>",
+        "dm_desc_default": "Покупка в долг",
+        "ox_food_redirect": "🥗 Питание не вносится в «Прочие расходы».\nНажмите «🥗 Расходы на питание» или скажите голосом/текстом: «Сегодня на продукты 450 тыс».",
+        "ox_food_saved": "🥗 Записано как питание: <b>{amount}</b>\n📝 {desc}\n«Магазин» и долг «Озиқ-овқат» обновлены.",
+        "cx_debt_reversed": "🔗 Снято и с долга «{store}» (Долги + Баланс).",
+        "caps_boss": "📈 <b>Как руководитель вы можете (кнопки или 🤖 голос/текст):</b>\n• 📥 Приход, 📤 Расход, 🥗 Питание\n• 🏪 Долг магазину и ✅ Закрыть долг\n• 📊 Любой период: «сегодня», «прошлая неделя», «ноябрь», «4 квартал»\n• 💳 Долги и история оплат: «Когда и сколько платили Akfa?»\n• 📄 PDF / CSV и 📊 Живой дашборд",
+    },
+}
+for _lang, _texts in _V24_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus
 # matni va kodlar o'zgarmaydi). Shu fayl OXIRIDA — barcha bloklar (TEXTS["uz"].update) qo'llanganidan keyin.
 from app.locales.translit import latin_to_cyrillic as _to_cyrl  # noqa: E402

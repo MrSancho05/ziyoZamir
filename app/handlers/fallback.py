@@ -147,39 +147,24 @@ def _looks_like_question(text: str) -> bool:
     return "?" in text or len(words) >= 5 or any(w in _QUESTION_WORDS for w in words)
 
 
-async def _lookup(message: Message, t: dict[str, str], user: User, state: FSMContext, warehouse,
-                  ai_on: bool = False) -> str:
-    """🔎 Erkin matn: «Остатки и Расходы» dan mahsulot qidiriladi (aniq, qism-so'z, o'xshash).
-    Topilsa — qoldiq, birlik, Мин. норматив, o'rtacha narx; sklad/admin uchun 📥 / 📤 / ✏️ / 💰 / ⚖️ tugmalari.
-    Natija: "shown" — javob berildi; "ai" — AI yordamchiga berish kerak; "" — tushunilmadi.
-    ai_on=True: o'xshash (taxminiy) natija va «topilmadi» o'rniga AI javob beradi."""
+async def _lookup(message: Message, t: dict[str, str], user: User, state: FSMContext, warehouse) -> str:
+    """🔎 AI o'chiq bo'lganda erkin matn: FAQAT aniq mahsulot nomi (uz / кирилл / рус) — kartasi ko'rsatiladi.
+    Qism-so'z / o'xshash qidiruv faqat mahsulot tanlash jarayonida (📥 / 📤 → 🔎 Qidirish) ishlaydi — umumiy
+    gaplar mahsulot ro'yxatiga aylanib ketmaydi. Natija: "shown" — javob berildi; "" — mos nom yo'q."""
     query = " ".join((message.text or "").split())[:60]
-    if len(query.replace(" ", "")) < 2 or query.startswith("/"):
-        return "ai" if ai_on and query and not query.startswith("/") else ""
+    if len(query.replace(" ", "")) < 2 or query.startswith("/") or _looks_like_question(query):
+        return ""
     try:
-        # AI yoqiq bo'lsa 10 s lik kesh (so'rov AI ga o'tishi mumkin — ikki marta o'qilmaydi); aks holda yangi
-        catalog = await warehouse.catalog(force=not ai_on)
+        catalog = await warehouse.catalog()
     except Exception:
         logger.exception("Erkin qidiruv: katalogni o'qib bo'lmadi")
-        return "ai" if ai_on else ""
+        return ""
     names = [p.name for p in catalog]
     exact = exact_match(query, names) or exact_any(query, names)       # uz / кирилл / рус
-    if exact:
-        hits: List[str] = [exact]
-    else:
-        hits = sorted(contains_any(query, names), key=lambda n: (len(n), n.casefold()))[:MAX_SHOWN]
-        if not hits and ai_on:
-            return "ai"                                 # xato yozilgan nom ham — AI search_products bilan topadi
-        hits = hits or fuzzy_any(query, names, limit=3)
+    if not exact:
+        return ""
+    hits: List[str] = [exact]
     actions = user.role in ACTION_ROLES
-    if not hits:
-        if actions:
-            await state.clear()
-            await state.update_data(lookup_q=query)
-            await message.answer(t["wh_lookup_nf"].format(text=escape(query)), reply_markup=wkb.lookup_add_kb(t, query))
-        else:
-            await message.answer(t["wh_lookup_nf_boss"].format(text=escape(query)))
-        return "shown"
     by_name = {p.name: p for p in catalog}
     lang = t.get("lang_code", "uz")
     cards = []
@@ -327,15 +312,13 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
         await launch_dashboard(message, t, user)        # 📊 «Dashboard ochilsin» — 0 token, darhol
         return
     if message.text and not message.text.startswith("/"):
-        if ai_on and _looks_like_question(message.text):
+        if ai_on:
+            # 🤖 HAR QANDAY erkin matn — avval AI: niyat aniqlanadi (hisobot, qarz, to'lovlar tarixi, kirim /
+            # chiqim, savol). Mahsulot ro'yxati to'kilmaydi — AI faqat eng mos 3–5 tasini ko'rsatadi.
             await _ask_ai(message, t, user, state, ai_agent, repo)
             return
         if user.role in LOOKUP_ROLES and warehouse is not None and state is not None:
-            res = await _lookup(message, t, user, state, warehouse, ai_on=ai_on)
-            if res == "shown":
-                return
-            if res == "ai":
-                await _ask_ai(message, t, user, state, ai_agent, repo)
+            if await _lookup(message, t, user, state, warehouse) == "shown":       # AI siz: faqat aniq nom
                 return
     logger.info("Handler topilmadi: user_id=%s role=%s text=%r",
                 user.id, user.role.value if user.role else None, message.text)
