@@ -200,6 +200,20 @@ class T1Catalog(unittest.TestCase):
             for n in names:
                 self.assertEqual(match_canon(n), i, n)
 
+    def test_legacy_aliases_map_to_existing_items(self):
+        from app.services.product_catalog import ALIASES
+        self.assertEqual(len(CANON), 66)
+        self.assertEqual(len(ALIASES), 10)
+        for legacy, target in ALIASES.items():
+            i = match_canon(legacy)
+            self.assertIsNotNone(i, legacy)
+            self.assertEqual(CANON[i][0], target, legacy)
+        self.assertEqual(CANON[match_canon("Ролик мебельный с тормозом")][1:], ("Rolik tormozli", "Ролик тормозли"))
+        self.assertEqual(CANON[match_canon("Гвозди строительные")][1:], ("Mix", "Мих"))
+        self.assertEqual(CANON[match_canon("Маска защитная KN95")][1:], ("Himoya niqobi", "Ҳимоя ниқоби"))
+        self.assertIsNone(match_canon("Ножка мебельная 30 см"))
+        self.assertFalse(any(c[0] == "Ножка мебельная 30 см" for c in CANON))
+
     def test_language_lock_on_canon(self):
         from app.services.i18n_names import script_conflict
         for ru, uz, cy in CANON:

@@ -17,7 +17,7 @@ import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
-MIGRATION_KEY = "catalog66_v1"
+MIGRATION_KEY = "catalog66_v2"
 
 # fmt: off
 CANON: Tuple[Tuple[str, str, str], ...] = (
@@ -114,6 +114,27 @@ for _i, _names in enumerate(CANON):
         _COMPACT.setdefault(_compact(_n), set()).add(_i)
 
 
+# Eski (legacy) rus nomlari -> mavjud kanonik mahsulot (katalog 66 ta bo'lib qoladi)
+ALIASES: Dict[str, str] = {
+    "Гвозди строительные": "Гвозди",
+    "Кромка ПВХ 1×19": "Кромка 1×19",
+    "Кромка ПВХ 1×35": "Кромка 1×35",
+    "Кромка ПВХ 2×19": "Кромка 2×19",
+    "Кромка ПВХ 2×35": "Кромка 2×35",
+    "Маска защитная KN95": "Маска защитная",
+    "Подпятник мебельный": "Подпятник",
+    "Ролик мебельный без тормоза": "Ролик без тормоза",
+    "Ролик мебельный с тормозом": "Ролик с тормозом",
+    "Уголок мебельный пластиковый": "ПВХ угольник",
+}
+_ALIAS_IDX: Dict[str, int] = {}
+_ru_idx = {_key(n[0]): i for i, n in enumerate(CANON)}
+for _a, _t in ALIASES.items():
+    assert _key(_t) in _ru_idx, _t
+    _ALIAS_IDX[_key(_a)] = _ru_idx[_key(_t)]
+    _ALIAS_IDX[_compact(_a)] = _ru_idx[_key(_t)]
+
+
 def match_canon(name: str, threshold: float = 0.88, margin: float = 0.04) -> Optional[int]:
     """Kanonik mahsulot indeksi (0..65) yoki None. «Салазки 40» kabi ikki mahsulotga o'xshash nom — None."""
     if not str(name or "").strip():
@@ -122,6 +143,9 @@ def match_canon(name: str, threshold: float = 0.88, margin: float = 0.04) -> Opt
     if hit is not None:
         return hit
     c = _compact(name)
+    hit = _ALIAS_IDX.get(_key(name), _ALIAS_IDX.get(c))
+    if hit is not None:
+        return hit
     ids = _COMPACT.get(c)
     if ids and len(ids) == 1:
         return next(iter(ids))
