@@ -37,6 +37,8 @@ PERMISSIONS = {KIND_ATT: Permission.VIEW_ATTENDANCE, KIND_SHOP: Permission.VIEW_
 CACHE_TTL = 300
 CACHE_MAX = 256
 _cache: dict[tuple, tuple[float, Rendered]] = {}
+from app.services import cache_bus as _cache_bus  # noqa: E402
+_cache_bus.register(_cache.clear)          # ✏️ nom / yozuv o'zgarsa — eski matn ko'rsatilmaydi
 
 
 def _cache_get(key: tuple) -> Rendered | None:

@@ -32,6 +32,8 @@ _PERIOD_LABEL = {"30": "top_period_30", "90": "top_period_90", "all": "top_perio
 # Google Sheets ni har bosishda qayta o'qimaslik uchun qisqa muddatli kesh (til va kun bo'yicha)
 CACHE_TTL = 300
 _cache: dict[tuple, tuple[float, str | None]] = {}
+from app.services import cache_bus as _cache_bus  # noqa: E402
+_cache_bus.register(_cache.clear)          # ✏️ nom / yozuv o'zgarsa — eski matn ko'rsatilmaydi
 
 
 @router.message(F.text.in_(all_texts("btn_top_products")))

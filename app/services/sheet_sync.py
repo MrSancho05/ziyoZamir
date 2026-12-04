@@ -25,8 +25,8 @@ from app.services import cache_bus
 
 logger = logging.getLogger(__name__)
 
-INTERVAL = 5.0
-FRESH_TTL = 5.0              # o'qishdan oldingi tekshiruv: oxirgisi shundan eski bo'lsa
+INTERVAL = 3.0
+FRESH_TTL = 3.0              # o'qishdan oldingi tekshiruv: oxirgisi shundan eski bo'lsa
 UZ_HEADERS = ("Наименование (UZ Lotin)",)
 CYRL_HEADERS = ("Наименование (UZ Кирилл)",)
 
@@ -135,12 +135,26 @@ class SheetSync:
         self._fps = fps
         dir_names = _column(data.get("dir", []), ("Наименование товара (RU)", "Наименование товара"))
         inv_names = _column(data.get("inv", []), ("Наименование товара", "наименование"))
+        reg_renames: List[Tuple[str, str]] = []
+        registry = getattr(self._wh, "registry", None)       # 🗄 barqaror ID: Справочник qatori -> mahsulot
+        if registry is not None and (first or "dir" in changed):
+            try:
+                from app.services.warehouse import dir_rows
+                reg_renames = await registry.sync_directory(dir_rows(data.get("dir", [])))
+            except Exception:
+                logger.warning("Mahsulot reyestrini Справочник bilan sinxronlab bo'lmadi", exc_info=True)
         if not first:
             renames = detect_renames(self._dir_names, dir_names, inv_names or []) + \
                 detect_renames(self._inv_names, inv_names, dir_names or [])
+            known = {_key(x) for x in inv_names or []}
+            seen = {_key(o) for o, _n in renames}
+            renames += [(o, n) for o, n in reg_renames               # ID bo'yicha (ko'p katak birdan ham)
+                        if _key(o) not in seen and _key(o) in known and _key(n) not in known]
             for old, new in renames:
                 try:
                     await self._wh.rename_product(old, new, manual=True)
+                    if registry is not None:            # varaqda allaqachon yangi nom — SQLite / reyestr ham
+                        await registry.rename(old, new)
                     log = getattr(self._wh, "product_log", None)
                     if log is not None:
                         await log.rename(old, new)
@@ -149,9 +163,17 @@ class SheetSync:
                     changed.append("rename")
                 except Exception:
                     logger.exception("Qo'lda o'zgartirilgan nomni tarqatib bo'lmadi: %s -> %s", old, new)
-            if renames:                          # tarqatishdan keyingi holat — keyingi tekshiruvda qayta olinadi
-                self._fps = {}
-                dir_names = inv_names = None
+            if renames:                          # tarqatishdan KEYINGI holat darhol yangi asos bo'ladi — oraliqdagi
+                data = await self._wh._sheets.run(self._read_sync, tabs)    # boshqa qo'lda tahrir yo'qolmaydi
+                self._fps = {k: _fp(v) for k, v in data.items()}
+                dir_names = _column(data.get("dir", []), ("Наименование товара (RU)", "Наименование товара"))
+                inv_names = _column(data.get("inv", []), ("Наименование товара", "наименование"))
+                if registry is not None:
+                    try:
+                        from app.services.warehouse import dir_rows
+                        await registry.sync_directory(dir_rows(data.get("dir", [])))
+                    except Exception:
+                        logger.warning("Mahsulot reyestrini yangilab bo'lmadi", exc_info=True)
         self._dir_names, self._inv_names = dir_names, inv_names
         loc = _fp([_column(data.get("dir", []), UZ_HEADERS) or [], _column(data.get("dir", []), CYRL_HEADERS) or []])
         loc_changed = self._loc_fp is not None and loc != self._loc_fp

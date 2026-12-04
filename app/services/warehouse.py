@@ -264,6 +264,23 @@ class NotFoundError(Exception):
     pass
 
 
+def dir_rows(values: List[List[Any]]) -> List[Tuple[int, str, str, str]]:
+    """Справочник qiymatlari -> [(qator 1 dan, RU, UZ Lotin, UZ Кирилл)] (bo'sh RU qatorlarsiz)."""
+    if not values:
+        return []
+    h = _header_index(values, "Наименование товара", "Мастера", "Ед. изм.", "Ответственные")
+    header = values[h]
+    pcol = _find_col(header, *DIR_NEEDLES[PRODUCT])
+    uzc, cyc = _find_col(header, DIR_UZ_HEADER), _find_col(header, DIR_CYRL_HEADER)
+    out = []
+    for ri, row in enumerate(values[h + 1:], start=h + 2):
+        ru = str(_cell(row, pcol)).strip() if pcol is not None else ""
+        if ru:
+            out.append((ri, ru, str(_cell(row, uzc)).strip() if uzc is not None else "",
+                        str(_cell(row, cyc)).strip() if cyc is not None else ""))
+    return out
+
+
 class LanguageLockError(Exception):
     """🌐 Boshqa tildagi nom ustunini (yoki boshqa yozuvdagi nomni) o'zgartirishga urinish."""
 
@@ -829,10 +846,16 @@ class WarehouseService:
                                     value if lang == "uz" else None, value if lang == "cyrl" else None, False)
         if not ok:
             raise NotFoundError(name)
+        registry = getattr(self, "registry", None)
+        if registry is not None:
+            await registry.set_local(name, value if lang == "uz" else None, value if lang == "cyrl" else None)
         self._directory_ts = 0.0
         await self.directory(PRODUCT)                       # nomlar xaritasi darhol yangilanadi
+        self.invalidate()                                   # Dashboard / AI / hisobot keshlari
 
     async def directory(self, kind: str) -> List[str]:
+        from app.services import sheet_sync
+        await sheet_sync.ensure_fresh()                  # 🔄 Справочник dagi qo'lda tahrir (3 s; ichki chaqiruvda — jim)
         if time.monotonic() - self._directory_ts > CACHE_TTL:
             async with self._lock("directory"):
                 if time.monotonic() - self._directory_ts > CACHE_TTL:
@@ -1885,14 +1908,24 @@ class WarehouseService:
 
     def _rename_sync(self, old: str, new: str, manual: bool = False) -> Dict[str, int]:
         """Nom BARCHA varaqlarda bir vaqtda almashtiriladi (SUMIFS formulalari buzilmaydi)."""
-        ok, nk = _key(old), _key(new)
+        return self._rename_many_sync({old: new}, manual)
+
+    def _rename_many_sync(self, mapping: Dict[str, str], manual: bool = False) -> Dict[str, int]:
+        """Bir nechta nom bir vaqtda: Остатки / Приход / Расход / Справочник / Долги magazinam — har varaq bitta
+        o'qish + bitta batch_update. Faqat matni haqiqatan farq qiladigan kataklar yoziladi (bo'shliqlar ham)."""
+        ren = {_key(o): n for o, n in mapping.items() if str(o).strip() and str(n).strip()}
         changed: Dict[str, int] = {}
+        if not ren:
+            return changed
         inv = self._ws(self.inventory_tab)
         inv_values = inv.get_all_values()
         h = _header_index(inv_values, "Наименование товара", "наименование")
         name_col = self._inv_cols(inv_values[h] if inv_values else [])["name"]
-        if not manual and any(_key(_cell(r, name_col)) == nk for r in inv_values[h + 1:]) and nk != ok:
-            raise DuplicateError(new)
+        if not manual:
+            for ok, new in ren.items():
+                nk = _key(new)
+                if nk != ok and any(_key(_cell(r, name_col)) == nk for r in inv_values[h + 1:]):
+                    raise DuplicateError(new)
         targets = [(self.inventory_tab, True), (self.inflow_tab, True), (self.outflow_tab, True),
                    (self.directory_tab, False)]
         debts = getattr(self, "debts", None)                 # 💳 «Долги магазинам {yil}»: aynan shu nom yozilgan kataklar
@@ -1913,7 +1946,8 @@ class WarehouseService:
                 for ci, v in enumerate(row):
                     if product_col_only and col is not None and ci != col:
                         continue
-                    if v and _key(v) == ok:
+                    new = ren.get(_key(v)) if v else None
+                    if new is not None and str(v) != new:
                         data.append({"range": rowcol_to_a1(ri + 1, ci + 1), "values": [[new]]})
             if data:
                 ws.batch_update(data, value_input_option=ValueInputOption.raw)
@@ -1965,6 +1999,18 @@ class WarehouseService:
             if lang != "ru" or script_conflict(new, "ru"):
                 raise LanguageLockError(lang, new)
         res = await self._sheets.run(self._rename_sync, old, new, manual)
+        registry = getattr(self, "registry", None)            # 🗄 barqaror ID + nomli SQLite jadvallari
+        if registry is not None:
+            try:
+                res.update({f"sqlite_{k}": v for k, v in (await registry.rename(old, new)).items()})
+            except Exception:
+                logger.warning("SQLite mahsulot reyestrida nomni yangilab bo'lmadi", exc_info=True)
+        log = getattr(self, "product_log", None)
+        if log is not None and not manual:
+            try:
+                await log.rename(old, new)
+            except Exception:
+                logger.warning("new_products dagi nomni yangilab bo'lmadi", exc_info=True)
         debts = getattr(self, "debts", None)
         if debts is not None and hasattr(debts, "rename_description"):
             try:
@@ -1977,6 +2023,59 @@ class WarehouseService:
             logger.warning("Справочник uz / кирилл nomini yangilab bo'lmadi", exc_info=True)
         self.invalidate()
         return res
+
+    def _dir_rows_sync(self) -> List[Tuple[int, str, str, str]]:
+        """Справочник: [(qator, RU, UZ Lotin, UZ Кирилл)] — mahsulot reyestri uchun."""
+        try:
+            values = self._ws(self.directory_tab).get_all_values()
+        except WorksheetNotFound:
+            return []
+        return dir_rows(values)
+
+    def _names_sync(self, title: str, product_col_only: bool = True) -> List[str]:
+        try:
+            values = self._ws(title).get_all_values()
+        except WorksheetNotFound:
+            return []
+        if not values:
+            return []
+        h = _header_index(values, "Наименование товара", "наименование")
+        col = _find_col(values[h], "Наименование товара", "наименование")
+        return [str(_cell(r, col)) for r in values[h + 1:] if col is not None and str(_cell(r, col)).strip()]
+
+    def _canon_migrate_sync(self, canon) -> Dict[str, Any]:
+        """📦 Kanonik 66 mahsulot: eski / xato yozilgan nomlar -> kanonik RU (barcha operatsion varaqlar, bitta
+        batch_update har varaqqa), Справочник uz / кирилл ustunlari, yo'q mahsulotlar Справочник ga qo'shiladi.
+        Ombor (Остатки) da bitta kanonik nomga tushadigan ikki qator birlashtirilmaydi — `conflicts`."""
+        from app.services.product_catalog import _key as ckey, match_canon, plan_renames
+        inv_names = self._names_sync(self.inventory_tab)
+        dir_names = [ru for _r, ru, _u, _c in self._dir_rows_sync()]
+        names = inv_names + dir_names + self._names_sync(self.inflow_tab) + self._names_sync(self.outflow_tab)
+        mapping, conflicts, unmatched = plan_renames(names, inv_names)
+        renamed_cells = self._rename_many_sync(mapping, manual=True) if mapping else {}
+        ws = self._ws(self.directory_tab)
+        values = ws.get_all_values()
+        h, pcol, uzc, cyc = self._dir_lang_cols_sync(ws, values)
+        values = ws.get_all_values()
+        data, seen = [], set()
+        for ri, row in enumerate(values[h + 1:], start=h + 1):
+            i = match_canon(str(_cell(row, pcol)))
+            if i is None or str(_cell(row, pcol)).strip() != canon[i][0]:
+                continue
+            seen.add(i)
+            for col, want in ((uzc, canon[i][1]), (cyc, canon[i][2])):
+                if str(_cell(row, col)) != want:
+                    data.append({"range": rowcol_to_a1(ri + 1, col + 1), "values": [[want]]})
+        if data:
+            ws.batch_update(data, value_input_option=ValueInputOption.raw)
+        added = []
+        for i, (ru, uz, cy) in enumerate(canon):
+            if i not in seen and not any(ckey(n) == ckey(ru) for n in dir_names + inv_names):
+                if self._dir_set_names_sync(ru, uz, cy, auto=False):
+                    added.append(ru)
+        self._directory_ts = 0.0
+        return {"renamed": mapping, "cells": renamed_cells, "conflicts": conflicts, "unmatched": unmatched,
+                "localized": len(data), "added": added, "directory": self._dir_rows_sync()}
 
     def _delete_sync(self, name: str) -> int:
         ws = self._ws(self.inventory_tab)
@@ -2042,11 +2141,15 @@ class WarehouseService:
 
     async def all_entries(self, kind: str) -> List[FlowEntry]:
         """📊 Dashboard: Приход / Расход ning barcha qatorlari (usta bo'yicha sarf uchun)."""
+        from app.services import sheet_sync
+        await sheet_sync.ensure_fresh()                  # 🔄 varaqdagi qo'lda nom tahriri (3 s)
         return await self._sheets.run(self._entries_sync, kind)
 
     async def flow_entries(self, kind: str, name: str = "", day: Optional[date] = None,
                            limit: int = 15) -> List[FlowEntry]:
         """Mahsulot (kirill/lotin, xato yozilgan ham) va sana bo'yicha; eng yangisi birinchi."""
+        from app.services import sheet_sync
+        await sheet_sync.ensure_fresh()
         from app.services.search import exact_match, normalize, search_products
         entries = await self._sheets.run(self._entries_sync, kind)
         if day is not None:

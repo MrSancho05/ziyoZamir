@@ -68,6 +68,8 @@ async def main() -> None:
     warehouse.cat_store = CategoryStore(db)            # umumiy kategoriyalar (6 ta standart bilan)
     await warehouse.cat_store.ensure_seeded()
     warehouse.norm_store = NormMemory(db)              # oxirgi Мин. остаток tavsiyalari
+    from app.services.product_catalog import KV, ProductRegistry
+    warehouse.registry = ProductRegistry(db)           # 🗄 mahsulot = barqaror ID (nom — atribut)
     warehouse.product_log = ProductLog(db)             # 🆕 yangi mahsulotlar (Boss hisobotlari uchun)
     warehouse.unpriced_store = UnpricedStore(db)       # narxsiz kirimlar: eslatmalar va 12:00 nazorati
     warehouse.other = OtherExpensesService(sheets, settings.other_expenses_tab, settings.timezone)
@@ -209,7 +211,15 @@ async def main() -> None:
     cache_bus.register(dashboard.clear)
     # 🔄 Google Sheets dagi qo'lda tahrirlar (har 15 s, bitta batchGet): keshlar + qo'lda o'zgartirilgan nomlar
     from app.services.sheet_sync import SheetSync
-    sync_task = asyncio.create_task(SheetSync(warehouse).run())
+    from app.services.product_catalog import migrate_catalog
+
+    async def _catalog_then_sync() -> None:
+        try:                                         # 📦 kanonik 66 mahsulot (bir marta, kv bayrog'i)
+            await migrate_catalog(warehouse, warehouse.registry, KV(db))
+        except Exception:
+            logging.exception("📦 Kanonik katalog migratsiyasi bajarilmadi (keyingi ishga tushishda qayta)")
+        await SheetSync(warehouse).run()
+    sync_task = asyncio.create_task(_catalog_then_sync())
     # 🥗 eski nomlar -> «Озиқ-овқат» (bir marta) + «Магазин» kataklari -> «Долги / Баланс магазинов» (har 30 s)
     from app.services.food_unify import FoodSheetSync
     food_task = asyncio.create_task(FoodSheetSync(shop, food_ledger, warehouse.other, debts, settings.timezone).run())
