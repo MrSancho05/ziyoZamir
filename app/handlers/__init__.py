@@ -13,6 +13,7 @@ from app.handlers import (
     history,
     language,
     master,
+    money,
     my_attendance,
     other_expenses,
     profile,
@@ -26,6 +27,7 @@ from app.handlers import (
 
 router = Router(name="root")
 router.include_routers(
+    money.router,       # 💵 «000 qo'shilsinmi?» (barcha oqimlar uchun yagona)
     roles.router,       # 🎭 Rolni sinash / 🔙 Adminga qaytish / ❓ Yordam
     profile.router,     # 📱 telefonni tasdiqlash (request_contact) / Admin: telefonni tahrirlash
     master.router,      # 🧰 Usta: faqat 3 tugma va o'z chiqimi (boshqa bo'limlardan OLDIN)

@@ -7,8 +7,10 @@ Faqat Admin va Sklad nazoratchisi (MANAGE_WAREHOUSE)."""
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, datetime
 from app.services.textfix import esc as escape
+from app.utils.formatting import format_uzs
 from typing import Any, Dict, List, Optional
 
 from aiogram import F, Router
@@ -24,6 +26,7 @@ from app.keyboards.callbacks import HiCb, WhCb
 from app.locales.texts import menu_texts
 from app.models import User
 from app.services.ai_agent import AIAgent, Ctx
+from app.services import money_input
 from app.services.warehouse import parse_number
 
 logger = logging.getLogger(__name__)
@@ -184,13 +187,13 @@ async def pick_row(callback: CallbackQuery, callback_data: HiCb, t: Dict[str, st
     if kind == "in":
         text = t["hi_card_in"].format(row=r["row"], date=r["date"], name=escape(r["name"]), qty=_n(r["qty"]),
                                       unit=escape(r["unit"]), party=escape(r["party"] or "—"),
-                                      price=f"{_n(r['price'])} {cur}" if r.get("price") else t["wh_price_later_mark"])
+                                      price=f"{format_uzs(r['price'])}" if r.get("price") else t["wh_price_later_mark"])
         acts = [_b(t["hi_btn_qty"], "ed", "qty"), _b(t["hi_btn_price"], "ed", "price")]
     elif kind == "out":
         text = t["hi_card_out"].format(row=r["row"], date=r["date"], name=escape(r["name"]), qty=_n(r["qty"]),
                                        party=escape(r["party"] or "—"), purpose=escape(r["purpose"] or "—"))
         if r.get("total"):
-            text += f"\n💰 {_n(r['total'])} {cur}"
+            text += f"\n💰 {format_uzs(r['total'])}"
         acts = [_b(t["hi_btn_qty"], "ed", "qty")]
     else:
         text = t["hi_card_other"].format(row=r["row"], date=r["date"], cat=escape(r["cat"]), desc=escape(r["desc"]),
@@ -262,7 +265,26 @@ async def edit_value(message: Message, t: Dict[str, str], user: User, state: FSM
     if not r or kind not in KINDS:
         await message.answer(t["wh_expired"])
         return
-    value = parse_number(message.text)
+    if field in ("price", "amount"):                      # 💵 pul: yagona parser + «000 qo'shilsinmi?»
+        if field == "price" and re.fullmatch(r"0+", message.text.strip()):
+            value = 0.0
+        else:
+            handled, p = await money_input.take(message, t, state, "hi_value")
+            if handled:
+                return
+            value = float(p.amount) if p.status == money_input.OK else None
+    else:
+        value = parse_number(message.text)
+    await _apply_value(message, t, user, state, warehouse, shop, pending, settings, value)
+
+
+async def _apply_value(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse, shop,
+                       pending, settings, value: Optional[float]) -> None:
+    data = await state.get_data()
+    r, kind, field = data.get("hi_sel"), data.get("hi_kind"), data.get("hi_field")
+    if not r or kind not in KINDS:
+        await message.answer(t["wh_expired"])
+        return
     if value is None or value < 0 or (value == 0 and field != "price"):
         await message.answer(t["hi_bad_number"])
         return
@@ -272,7 +294,7 @@ async def edit_value(message: Message, t: Dict[str, str], user: User, state: FSM
     elif field == "price":
         args["price_per_unit"] = value
     else:
-        args["amount"] = message.text.strip()
+        args["amount"] = str(int(value))
     b = _builder_for(warehouse, shop, pending, settings)
     ctx = _ctx(user, t)
     res = await b.run_tool("draft_edit_entry", args, ctx, trusted=True)
@@ -312,3 +334,11 @@ async def shop_reason(message: Message, t: Dict[str, str], user: User, state: FS
     ctx = _ctx(user, t)
     res = await b.run_tool("draft_delete_entry", {"kind": "shop", "date": iso, "reason": message.text[:200]}, ctx, trusted=True)
     await _deliver(message, t, state, ctx, res)
+
+
+async def _resume_value(message, t, state, amount, user=None, warehouse=None, shop=None, pending=None,
+                        settings=None, **kw):
+    await _apply_value(message, t, user, state, warehouse, shop, pending, settings, float(amount))
+
+
+money_input.register("hi_value", _resume_value)

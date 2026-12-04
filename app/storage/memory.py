@@ -20,6 +20,7 @@ class UserStore:
         self._draft_locks: dict[int, asyncio.Lock] = {}
         self._awaiting: dict[int, tuple[str, int, float]] = {}
         self._role_override: dict[int, Role] = {}    # 🎭 admin -> sinalayotgan rol (faqat xotirada)
+        self._money: dict[int, dict] = {}            # «000 qo'shilsinmi?» javobi kutilmoqda (FSM bo'lmagan oqimlar)
         self._audit: dict[int, dict] = {}            # do'kon xarajati tuzatishi: sabab kutilmoqda
 
     def get_products(self, user_id: int, kind: str) -> list[DeficitItem]:
@@ -83,3 +84,10 @@ class UserStore:
 
     def clear_audit(self, user_id: int) -> dict | None:
         return self._audit.pop(user_id, None)
+
+    # --- «000 qo'shilsinmi?» ---
+    def set_money(self, user_id: int, data: dict) -> None:
+        self._money[user_id] = data
+
+    def pop_money(self, user_id: int) -> dict | None:
+        return self._money.pop(user_id, None)

@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import html
 from app.services.textfix import esc as _esc
+from app.utils.formatting import format_uzs
 import json
 import logging
 import re
@@ -39,7 +40,7 @@ from app.services.i18n_names import script_conflict
 from app.services.i18n_names import (contains_any, exact_any, fuzzy_any, localize_product_name,
                                      localize_unit, pn, pu)
 from app.services.search import exact_match, normalize, search_products
-from app.services.shop_grid import parse_shop_amount
+from app.services import money_input
 
 logger = logging.getLogger(__name__)
 
@@ -126,12 +127,21 @@ def _num(value: Any) -> Optional[float]:
 
 
 def _money(value: Any) -> Optional[int]:
-    """Do'kon / boshqa xarajat summasi: «450» -> 450 000 (botdagi qisqa yozuv bilan bir xil)."""
+    """Summa -> butun son. Qisqa yozuv («450») bu yerda taxmin QILINMAYDI: `run_tool` dagi darvoza
+    (money_input) uni oldin tekshiradi va «000 qo'shilsinmi?» deb so'raydi."""
+    p = money_input.normalize_ai_amount(value)
+    if p.status in (money_input.OK, money_input.ASK):
+        return int(p.amount)
     v = _num(value)
-    if v is None:
-        return None
-    raw = str(int(v)) if float(v).is_integer() else str(v)
-    return parse_shop_amount(raw)
+    return None if v is None else int(round(v))
+
+
+# 💵 qaysi vositaning qaysi parametrlari pul (qidirish uchun «hozirgi summa» — pul emas)
+_MONEY_PARAMS = {
+    "draft_inflow": ("price_per_unit", "price_per_box"), "draft_edit_entry": ("price_per_unit", "amount"),
+    "draft_set_price": ("price_per_unit",), "draft_shop_expense": ("amount",), "draft_other_expense": ("amount",),
+    "draft_store_purchase": ("amount",), "draft_store_payment": ("amount",),
+}
 
 
 def _parse_day(value: Any, default: Optional[date]) -> Optional[date]:
@@ -236,6 +246,8 @@ class Ctx:
     list_paged: bool = False
     dashboard: bool = False                                         # 📊 Jonli Dashboard tugmasi
     analytic: bool = False
+    money_ok: bool = False                                          # 💵 summa foydalanuvchi tomonidan tasdiqlangan
+    money_asks: List[Dict[str, Any]] = field(default_factory=lambda: [])  # «000 qo'shilsinmi?» kutayotgan summalar
 
 
 @dataclass
@@ -292,6 +304,7 @@ class AgentReply:
     list_paged: bool = False
     dashboard: bool = False
     analytic: bool = False
+    money_asks: List[Dict[str, Any]] = field(default_factory=lambda: [])
 
 
 class AIAgent:
@@ -902,7 +915,7 @@ class AIAgent:
         if day is not None and day > self.today():
             return {"error": "date in the future — not allowed"}
         cur = t["es_cur"]
-        price_text = (f"{_n(price)} {cur} · {t['ai_total_word']} {_n(price * qty)}"
+        price_text = (f"{format_uzs(price)} · {t['ai_total_word']} {_n(price * qty)}"
                       + (" (🔁)" if last_used else "")) if price else t["wh_price_later_mark"]
         card = t["ai_d_inflow"].format(name=pn(ctx.lang, p.name), qty=_n(qty), unit=pu(ctx.lang, p.unit), boxes=boxes,
                                        price=price_text, supplier=_esc(supplier))
@@ -1068,7 +1081,7 @@ class AIAgent:
                 date=e.day.strftime("%d.%m.%Y") if e.day else "—", row=e.row, name=pn(ctx.lang, e.name),
                 qty=_n(e.qty), unit=pu(ctx.lang, e.unit), party=_esc(e.party or "—"),
                 purpose=_esc(e.purpose or "—"),
-                price=f"{_n(e.price)} {cur}" if e.price else t["wh_price_later_mark"])
+                price=f"{format_uzs(e.price)}" if e.price else t["wh_price_later_mark"])
             return self._draft(ctx, "del_in" if kind == "inflow" else "del_out",
                                {"expect": e.expect(), "name": e.name}, card)
         if kind == "other":
@@ -1363,7 +1376,7 @@ class AIAgent:
             return ai_lists.from_rows(
                 title, [t["ai_col_store"], t["ai_col_bought"], t["ai_col_paid"], t["ai_col_debt"], t["ai_col_date"]],
                 [[s["store"], s["purchased"], s["paid"], s["debt"], s["last"]] for s in result.get("stores", [])],
-                lambda r: f"🏪 <b>{_esc(str(r[0]))}</b> — {t['ai_col_debt']}: <b>{_n(r[3])}</b> {cur} "
+                lambda r: f"🏪 <b>{_esc(str(r[0]))}</b> — {t['ai_col_debt']}: <b>{format_uzs(r[3])}</b> "
                           f"({t['ai_col_bought']} {_n(r[1])}, {t['ai_col_paid']} {_n(r[2])})", "qarzlar")
         if tool == "search_supplier_debt_entries":
             return ai_lists.from_rows(
@@ -1371,18 +1384,18 @@ class AIAgent:
                 [[e["entry_id"], e["date"], e["store"], e["type_label"], e["amount"], e["description"]]
                  for e in result.get("entries", [])],
                 lambda r: f"#{r[0]} · {_esc(_ru(str(r[1])))} · 🏪 <b>{_esc(str(r[2]))}</b> — "
-                          f"{_esc(str(r[3]))} <b>{_n(r[4])}</b> {cur} · {_esc(str(r[5]) or '—')}",
+                          f"{_esc(str(r[3]))} <b>{format_uzs(r[4])}</b> · {_esc(str(r[5]) or '—')}",
                 "qarz_yozuvlari")
         if tool == "other_expenses":
             return ai_lists.from_rows(
                 title, [t["ai_col_date"], t["ai_col_cat"], t["ai_col_desc"], t["ai_col_sum"]],
                 [[r["date"], r["category"], r["description"], r["sum"]] for r in result.get("rows", [])],
-                lambda r: f"{_esc(str(r[0]))} · {_esc(str(r[2]))} — <b>{_n(r[3])}</b> {cur}",
+                lambda r: f"{_esc(str(r[0]))} · {_esc(str(r[2]))} — <b>{format_uzs(r[3])}</b>",
                 "boshqa_xarajatlar")
         if tool == "shop_expenses":
             per = result.get("per_day_sum") or {}
             return ai_lists.from_rows(title, [t["ai_col_date"], t["ai_col_sum"]], [[d, v] for d, v in per.items()],
-                                      lambda r: f"{_esc(str(r[0]))} — <b>{_n(r[1])}</b> {cur}", "dokon")
+                                      lambda r: f"{_esc(str(r[0]))} — <b>{format_uzs(r[1])}</b>", "dokon")
         if tool == "attendance_summary":
             return ai_lists.from_rows(
                 title, [t["ai_col_worker"], "✅", "❌", "🟡"],
@@ -1392,7 +1405,7 @@ class AIAgent:
             return ai_lists.from_rows(
                 title, [t["ai_col_worker"], t["ai_col_salary"], t["ai_col_deduct"], t["ai_col_payable"]],
                 [[w["name"], w["salary"], w["deduction"], w["payable"]] for w in result.get("workers", [])],
-                lambda r: f"<b>{_esc(str(r[0]))}</b> — {_n(r[3])} {cur} "
+                lambda r: f"<b>{_esc(str(r[0]))}</b> — {format_uzs(r[3])} "
                           f"({t['ai_col_salary']} {_n(r[1])}, −{_n(r[2])})", "maosh")
         if tool == "new_products_log":
             return ai_lists.from_rows(
@@ -1796,7 +1809,7 @@ class AIAgent:
             return {"error": "store debt would become negative", "debt": _r(bal.debt)}
         lines = []
         if amount is not None:
-            lines.append(f"💵 {_n(e.amount)} → <b>{_n(amount)}</b> so'm".replace("so'm", t["es_cur"]))
+            lines.append(f"💵 {format_uzs(e.amount)} → <b>{format_uzs(amount)}</b>")
         if desc is not None:
             lines.append(f"📦 {_esc(e.description or '—', quote=False)} → <b>{_esc(desc, quote=False)}</b>")
         if nday is not None:
@@ -2048,6 +2061,26 @@ class AIAgent:
             return {"error": "already_exists", "category": dup}
         return self._draft(ctx, "category_add", {"name": name}, t["ai_d_category"].format(name=_esc(name, quote=False)))
 
+    def _money_gate(self, name: str, allowed: Dict[str, Any], ctx: Ctx) -> Optional[Dict[str, Any]]:
+        """💵 Summalar `money_input` orqali: aniq -> butun songa; qisqa/noaniq -> «000 qo'shilsinmi?»."""
+        keys = tuple(_MONEY_PARAMS.get(name, ())) + (("new_amount",) if "new_amount" in allowed else ())
+        for k in keys:
+            v = allowed.get(k)
+            if v in (None, "") or isinstance(v, bool):
+                continue
+            if isinstance(v, (int, float)) and (float(v) == 0 or (isinstance(v, float) and not v.is_integer())):
+                continue                                    # 0 — «narx keyin»; kasr narx — o'zgarishsiz
+            p = money_input.normalize_ai_amount(v)
+            if p.status == money_input.OK:
+                allowed[k] = p.amount
+            elif p.status == money_input.ASK:
+                ctx.money_asks.append({"tool": name, "args": dict(allowed), "param": k, "raw": p.raw,
+                                       "amount": int(p.amount)})
+                return {"status": "awaiting_amount_confirmation",
+                        "note": "The user is being asked whether to append 000 to this amount. Do NOT call the "
+                                "tool again and do not ask about it in text; just say you are waiting."}
+        return None
+
     async def run_tool(self, name: str, args: Dict[str, Any], ctx: Ctx, trusted: bool = False) -> Any:
         """trusted=True — faqat 🗂 menyu (router o'zi MANAGE_WAREHOUSE ni tekshiradi): Gemini chaqirilmaydi,
         faqat qoralama yasaladi; bajarish baribir ai_confirm dagi ruxsat tekshiruvidan o'tadi."""
@@ -2058,6 +2091,10 @@ class AIAgent:
         allowed.pop("notify_boss", None)
         quiet = _falsy((args or {}).get("notify_boss")) if tool.write else False
         before = len(ctx.drafts)
+        if tool.write and not trusted and not ctx.money_ok:
+            asked = self._money_gate(name, allowed, ctx)
+            if asked is not None:
+                return asked
         ck = None
         if not tool.write and name not in self._NO_CACHE:
             ck = (name, json.dumps(allowed, sort_keys=True, default=str), ctx.role.value if ctx.role else "", ctx.lang)
@@ -2342,4 +2379,4 @@ class AIAgent:
             for d in ctx.drafts:
                 d.payload["notify_boss"] = False
         return AgentReply(to_telegram_html(answer), ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
-                          ctx.dashboard, ctx.analytic)
+                          ctx.dashboard, ctx.analytic, ctx.money_asks)

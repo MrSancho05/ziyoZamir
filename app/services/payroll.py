@@ -46,7 +46,9 @@ def parse_money(value: Any) -> int | None:
 
 
 def fmt_money(n: int) -> str:
-    return f"{n:,}".replace(",", "\u00a0")
+    """Barcha pul chiqishlari: '500,000 uzs' (app.utils.formatting.format_uzs)."""
+    from app.utils.formatting import format_uzs
+    return format_uzs(n)
 
 
 def _norm(v: Any) -> str:

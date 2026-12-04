@@ -185,6 +185,8 @@ class SupplierDebtService:
                               "endColumnIndex": date_col + 1},
                     "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "dd.mm.yyyy"}}},
                     "fields": "userEnteredFormat.numberFormat"}})
+                from app.services.sheet_format import build_requests
+                requests += build_requests(title, ws.id, [list(headers)])     # 💵 pul ustunlari: #,##0" uzs"
                 ss.batch_update({"requests": requests})
             except Exception:
                 logger.warning("«%s» sarlavhasini formatlab bo'lmadi", title, exc_info=True)

@@ -10,7 +10,7 @@ from app.core.permissions import Permission, Role, has_permission
 # ---------------- 🧸 oddiy menyular: har bir rol uchun faqat asosiy tugmalar ----------------
 # Asosiy ekran (rol -> tugma kalitlari). Qolgan bo'limlar ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 ichida.
 _MAIN: Dict[Role, Tuple[str, ...]] = {
-    Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_more"),
+    Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_attendance", "btn_shop", "btn_more"),   # 📝 Yo'qlama — 1 bosishda; 📊 Qoldiqlar -> ⚙️ Qo'shimcha
     Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage"),
     Role.BOSS: ("btn_dashboard", "btn_debts", "btn_report_ai"),
     Role.WORKER: ("btn_my", "btn_my_pay"),

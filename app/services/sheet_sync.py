@@ -26,6 +26,7 @@ from app.services import cache_bus
 logger = logging.getLogger(__name__)
 
 INTERVAL = 3.0
+FORMAT_EVERY = 600.0          # yangi varaq (yil) paydo bo'lishini ushlash uchun
 FRESH_TTL = 3.0              # o'qishdan oldingi tekshiruv: oxirgisi shundan eski bo'lsa
 UZ_HEADERS = ("Наименование (UZ Lotin)",)
 CYRL_HEADERS = ("Наименование (UZ Кирилл)",)
@@ -88,6 +89,10 @@ class SheetSync:
         self._last = 0.0
         self._lock = asyncio.Lock()
         self.renamed: List[Tuple[str, str]] = []
+        self._rows: Dict[str, int] = {}
+        self._fmt_at = time.monotonic()
+        self._fmt_busy = False
+        self.auto_format = True                  # 💵 yangi qator / yangi varaq -> pul formati qayta qo'llanadi
 
     async def ensure_fresh(self, ttl: float = FRESH_TTL) -> None:
         if time.monotonic() - self._last < ttl or self._lock.locked():
@@ -133,6 +138,11 @@ class SheetSync:
         first = not self._fps
         changed = [k for k in fps if self._fps.get(k) != fps[k]]
         self._fps = fps
+        rows = {k: len(v) for k, v in data.items()}
+        grew = bool(self._rows) and any(rows.get(k, 0) > self._rows.get(k, 0) for k in rows)
+        self._rows = rows
+        if self.auto_format and not first and (grew or time.monotonic() - self._fmt_at > FORMAT_EVERY):
+            self._schedule_format()
         dir_names = _column(data.get("dir", []), ("Наименование товара (RU)", "Наименование товара"))
         inv_names = _column(data.get("inv", []), ("Наименование товара", "наименование"))
         reg_renames: List[Tuple[str, str]] = []
@@ -189,6 +199,24 @@ class SheetSync:
                     logger.warning("Справочник nomlarini qayta o'qib bo'lmadi", exc_info=True)
             return True
         return False
+
+    def _schedule_format(self) -> None:
+        """💵 Yangi qatorlar / yangi yil varaqlari: pul formati (`#,##0" uzs"`) fonda qayta qo'llanadi (idempotent)."""
+        if self._fmt_busy:
+            return
+        self._fmt_busy = True
+        self._fmt_at = time.monotonic()
+
+        async def job() -> None:
+            try:
+                from app.services import sheet_format
+                await sheet_format.retrofit(self._wh, convert=False)
+            finally:
+                self._fmt_busy = False
+        try:
+            asyncio.get_running_loop().create_task(job())
+        except RuntimeError:
+            self._fmt_busy = False
 
     async def run(self) -> None:
         install(self)

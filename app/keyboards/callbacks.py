@@ -100,3 +100,7 @@ class AiPg(CallbackData, prefix="ap"):
     """📄 AI ro'yxati: a = pg | more | pdf | csv | noop, p = sahifa (0 dan)."""
     a: str
     p: int = 0
+
+
+class MoneyCb(CallbackData, prefix="mi"):
+    a: str  # y (x1000) | n (o'zi) | b (qayta kiritish) | c (bekor)

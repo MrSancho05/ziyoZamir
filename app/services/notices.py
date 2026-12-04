@@ -14,15 +14,11 @@ from datetime import date
 from typing import Any, Dict, Optional
 
 from app.services.textfix import esc, plain
+from app.utils.formatting import format_uzs
 
 
 def money(x: Any) -> str:
-    try:
-        v = round(float(x or 0), 2)
-    except (TypeError, ValueError):
-        return str(x)
-    s = f"{v:,.2f}".rstrip("0").rstrip(".")
-    return s.replace(",", " ")
+    return format_uzs(x)
 
 
 def ru_date(iso: Any) -> str:

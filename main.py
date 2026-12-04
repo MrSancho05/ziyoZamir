@@ -218,6 +218,11 @@ async def main() -> None:
             await migrate_catalog(warehouse, warehouse.registry, KV(db))
         except Exception:
             logging.exception("📦 Kanonik katalog migratsiyasi bajarilmadi (keyingi ishga tushishda qayta)")
+        try:                                         # 💵 barcha pul ustunlari `#,##0" uzs"` (idempotent, formulalar saqlanadi)
+            from app.services import sheet_format
+            await sheet_format.retrofit(warehouse)
+        except Exception:
+            logging.exception("💵 Pul formatini qo'llab bo'lmadi")
         await SheetSync(warehouse).run()
     sync_task = asyncio.create_task(_catalog_then_sync())
     # 🥗 eski nomlar -> «Озиқ-овқат» (bir marta) + «Магазин» kataklari -> «Долги / Баланс магазинов» (har 30 s)

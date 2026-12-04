@@ -19,6 +19,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from app.services import actor
+from app.utils.formatting import format_uzs
 from app.services.food_report import SHOP_TAG, is_shop_mirror, plain_description
 from app.services.resolve import FOOD_STORE
 
@@ -54,7 +55,7 @@ def ledger_description(desc: str, tx_id: str) -> str:
 
 
 def _money(v: float) -> str:
-    return f"{int(round(v)):,}".replace(",", " ")
+    return format_uzs(v)
 
 
 class FoodLedger:
@@ -146,10 +147,10 @@ class FoodLedger:
             lines = []
             for t in rows:
                 at = datetime.fromtimestamp(int(t["created_at"]), self._tz).strftime("%d.%m %H:%M")
-                lines.append(f"{at} — {_money(t['amount'])} сум — {t['description'] or DEFAULT_DESC}"
+                lines.append(f"{at} — {_money(t['amount'])} — {t['description'] or DEFAULT_DESC}"
                              f" ({t['who'] or '—'}) #{t['tx_id']}")
             if rows:
-                lines.append(f"Итого: {_money(sum(t['amount'] for t in rows))} сум")
+                lines.append(f"Итого: {_money(sum(t['amount'] for t in rows))}")
             await self._shop.set_note(day, "\n".join(lines))
         except Exception:
             logger.warning("Магазин katagi izohini yozib bo'lmadi: %s", day, exc_info=True)

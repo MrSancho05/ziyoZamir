@@ -91,26 +91,11 @@ def find_shop_block(values: list[list[Any]], month: int) -> ShopBlock | None:
 
 
 def parse_shop_amount(text: str, signed: bool = False) -> int | None:
-    """Foydalanuvchi kiritgan summani songa aylantiradi.
-
-    Qisqa yozuv: 0 dan katta va 1000 dan kichik son avtomatik 1000 ga ko'paytiriladi
-    (``450`` -> 450000, ``5`` -> 5000). ``signed=True`` bo'lsa boshidagi ``+``/``-`` belgisi
-    qabul qilinadi (``-5`` -> -5000). Noto'g'ri kiritishda None."""
-    s = str(text).strip().replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-")
-    sign = 1
-    if s[:1] in ("+", "-"):
-        if not signed:
-            return None
-        sign = -1 if s[0] == "-" else 1
-        s = s[1:].strip()
-    if not re.fullmatch(r"[\d\s.,]+", s):
-        return None
-    amount = parse_money(s)
-    if amount is None:
-        return None
-    if 0 < amount < 1000:
-        amount *= 1000
-    return sign * amount
+    """Faqat ANIQ summa (money_input qoidalari): `30k`, `30000`, `1 250 000`. Qisqa / noaniq son (`450`) -> None:
+    bunday summa uchun bot «000 qo'shilsinmi?» deb so'raydi (`money_input.take`)."""
+    from app.services.money_input import OK, parse_uzs
+    p = parse_uzs(text, signed=signed)
+    return p.amount if p.status == OK else None
 
 
 def block_amount(block: ShopBlock, day: int) -> int | None:

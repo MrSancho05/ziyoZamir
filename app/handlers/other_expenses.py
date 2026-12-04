@@ -23,7 +23,8 @@ from app.locales.texts import all_texts, menu_texts
 from app.models import User
 from app.services.other_expenses import DEFAULT_CATEGORIES, category_label
 from app.services.payroll import fmt_money
-from app.services.warehouse import WarehouseService, clean_text, parse_number
+from app.services import money_input
+from app.services.warehouse import WarehouseService, clean_text
 
 logger = logging.getLogger(__name__)
 router = Router(name="other_expenses")
@@ -165,10 +166,18 @@ async def type_desc(message: Message, t: Dict[str, str], state: FSMContext) -> N
 @router.message(ExSt.amount, F.text)
 async def type_amount(message: Message, t: Dict[str, str], user: User, state: FSMContext,
                       warehouse: WarehouseService) -> None:
-    value = parse_number(message.text)
+    handled, p = await money_input.take(message, t, state, "ox_amount")
+    if handled:
+        return
+    await _save_amount(message, t, user, state, warehouse, p)
+
+
+async def _save_amount(message: Message, t: Dict[str, str], user: User, state: FSMContext,
+                       warehouse: WarehouseService, p: "money_input.MoneyParse") -> None:
+    value = float(p.amount) if p.status == money_input.OK else None
     if value is None or value <= 0 or value > 10**12:
-        key = "ox_amount_nan" if value is None else "ox_amount_bad"
-        await message.answer(t[key].format(raw=escape(message.text[:30])), reply_markup=_kb([], [_nav(t)]))
+        key = "ox_amount_nan" if p.reason in ("nan", "") else "ox_amount_bad"
+        await message.answer(t[key].format(raw=escape(p.raw[:30])), reply_markup=_kb([], [_nav(t)]))
         return
     ox = (await state.get_data()).get("ox") or {}
     if not ox.get("cat") or not ox.get("desc") or warehouse.other is None:
@@ -236,3 +245,10 @@ async def food_pdf(callback: CallbackQuery, t: Dict[str, str], user: User, wareh
 @router.callback_query(ExCb.filter())
 async def expired(callback: CallbackQuery, t: Dict[str, str]) -> None:
     await callback.answer(t["wh_expired"], show_alert=True)
+
+
+async def _resume_amount(message, t, state, amount, user=None, warehouse=None, **kw):
+    await _save_amount(message, t, user, state, warehouse, money_input.MoneyParse(money_input.OK, int(amount), str(amount)))
+
+
+money_input.register("ox_amount", _resume_amount)

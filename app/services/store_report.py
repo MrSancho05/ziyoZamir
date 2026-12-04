@@ -11,6 +11,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional
 
 from app.locales.texts import month_name
+from app.utils.formatting import format_uzs
 from app.services.debt_months import allocate, purchase_status
 from app.services.food_report import month_bounds, plain_description
 from app.services.resolve import FOOD_CATEGORY, FOOD_STORE
@@ -96,7 +97,7 @@ async def collect(debts, year: int, month: int, only: Optional[str] = None) -> M
 
 
 def _money(v: float) -> str:
-    return f"{int(round(v)):,}".replace(",", " ")
+    return format_uzs(v)
 
 
 def _label(t: Dict[str, str], sm: StoreMonth, lang: str) -> str:
@@ -119,8 +120,8 @@ def build_pdf(t: Dict[str, str], lang: str, rep: MonthReport, tz=None) -> bytes:
              "paid": ("ok", t["sr_st_paid"]), "closed": ("ok", t["sr_st_closed"]),
              "payment": ("ok", t["sr_st_payment"])}
     mname = month_name(lang, rep.month)
-    kpis = [(t["sr_kpi_accrued"], f"{_money(rep.accrued)} {cur}"), (t["sr_kpi_paid"], f"{_money(rep.paid)} {cur}"),
-            (t["sr_kpi_left"], f"{_money(rep.closing)} {cur}"), (t["sr_kpi_stores"], str(len(rep.stores)))]
+    kpis = [(t["sr_kpi_accrued"], f"{_money(rep.accrued)}"), (t["sr_kpi_paid"], f"{_money(rep.paid)}"),
+            (t["sr_kpi_left"], f"{_money(rep.closing)}"), (t["sr_kpi_stores"], str(len(rep.stores)))]
     summary_rows = [[n, _label(t, sm, lang), _money(sm.opening), _money(sm.accrued), _money(sm.paid),
                      _money(sm.closing)] for n, sm in enumerate(rep.stores, 1)]
     sections = [{"heading": t["sr_summary"],

@@ -14,6 +14,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.locales.texts import month_name
+from app.utils.formatting import format_uzs
 from app.services.resolve import FOOD_CATEGORY, FOOD_STORE
 
 logger = logging.getLogger(__name__)
@@ -183,7 +184,7 @@ async def collect_month(debts, other, year: int, month: int) -> FoodMonth:
 
 
 def _money(v: float) -> str:
-    return f"{int(round(v)):,}".replace(",", " ")
+    return format_uzs(v)
 
 
 def caption(t: Dict[str, str], lang: str, fm: FoodMonth) -> str:
@@ -206,8 +207,8 @@ def build_pdf(t: Dict[str, str], lang: str, fm: FoodMonth, tz=None) -> bytes:
                      Pill(kind, label)])
     total = ["", t["fr_total"], "", "", _money(fm.purchased), _money(fm.paid), ""]
     mname = month_name(lang, fm.month)
-    kpis = [(t["fr_kpi_purchased"], f"{_money(fm.purchased)} {cur}"), (t["fr_kpi_paid"], f"{_money(fm.paid)} {cur}"),
-            (t["fr_kpi_debt"], f"{_money(fm.debt)} {cur}"), (t["fr_kpi_count"], str(len(fm.items)))]
+    kpis = [(t["fr_kpi_purchased"], f"{_money(fm.purchased)}"), (t["fr_kpi_paid"], f"{_money(fm.paid)}"),
+            (t["fr_kpi_debt"], f"{_money(fm.debt)}"), (t["fr_kpi_count"], str(len(fm.items)))]
     sections = [{"heading": t["fr_table"], "headers": [t["fr_col_n"], t["fr_col_date"], t["fr_col_desc"],
                                                        t["fr_col_who"], t["fr_col_purchase"], t["fr_col_paid"],
                                                        t["fr_col_status"]],

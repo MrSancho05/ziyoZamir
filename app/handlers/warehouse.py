@@ -30,7 +30,7 @@ from app.keyboards import warehouse as kb
 from app.keyboards.callbacks import WhCb
 from app.locales.texts import all_texts, get_texts, menu_texts
 from app.models import User
-from app.services import kromka
+from app.services import kromka, money_input
 from app.services.flows import FlowsService
 from app.services.i18n_names import names as loc_names
 from app.services.i18n_names import script_conflict
@@ -595,8 +595,16 @@ async def _set_price(target: Message, t: Dict[str, str], state: FSMContext, ware
 @router.message(WhSt.price, F.text)
 async def enter_price(message: Message, t: Dict[str, str], state: FSMContext,
                       warehouse: WarehouseService) -> None:
-    value = parse_number(message.text)
-    error = _number_error(t, message.text, value, "price")
+    handled, p = await money_input.take(message, t, state, "wh_price")
+    if handled:
+        return
+    await _price_in_value(message, t, state, warehouse, p)
+
+
+async def _price_in_value(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                          p: "money_input.MoneyParse") -> None:
+    value = money_input.legacy_value(p)
+    error = _number_error(t, p.raw, value, "price")
     if error:
         await message.answer(error, reply_markup=kb.cancel_kb(t))
         return
@@ -1350,8 +1358,16 @@ async def _save_unpriced(target: Message, t: Dict[str, str], state: FSMContext, 
 @router.message(WhSt.unp_price, F.text)
 async def unpriced_price_text(message: Message, t: Dict[str, str], state: FSMContext,
                               warehouse: WarehouseService) -> None:
-    value = parse_number(message.text)
-    error = _number_error(t, message.text, value, "price")
+    handled, p = await money_input.take(message, t, state, "wh_unpriced")
+    if handled:
+        return
+    await _unpriced_value(message, t, state, warehouse, p)
+
+
+async def _unpriced_value(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                          p: "money_input.MoneyParse") -> None:
+    value = money_input.legacy_value(p)
+    error = _number_error(t, p.raw, value, "price")
     if error:
         await message.answer(error, reply_markup=kb.cancel_kb(t))
         return
@@ -2153,8 +2169,16 @@ async def _seq_save(target: Message, t: Dict[str, str], state: FSMContext, wareh
 @router.message(WhSt.seq_price, F.text)
 async def seq_price_text(message: Message, t: Dict[str, str], state: FSMContext,
                          warehouse: WarehouseService) -> None:
-    value = parse_number(message.text)
-    error = _number_error(t, message.text, value, "price")
+    handled, p = await money_input.take(message, t, state, "wh_seq")
+    if handled:
+        return
+    await _seq_value(message, t, state, warehouse, p)
+
+
+async def _seq_value(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                     p: "money_input.MoneyParse") -> None:
+    value = money_input.legacy_value(p)
+    error = _number_error(t, p.raw, value, "price")
     if error:
         last = (await state.get_data()).get("unp_last")
         await message.answer(error, reply_markup=kb.seq_kb(t, _n(last) if last else None))
@@ -2359,8 +2383,16 @@ async def _ask_edit_price(target: Message, t: Dict[str, str], state: FSMContext,
 @router.message(WhSt.ed_price, F.text)
 async def edit_price_text(message: Message, t: Dict[str, str], state: FSMContext,
                           warehouse: WarehouseService) -> None:
-    value = parse_number(message.text)
-    error = _number_error(t, message.text, value, "price")
+    handled, p = await money_input.take(message, t, state, "wh_edprice")
+    if handled:
+        return
+    await _edprice_value(message, t, state, warehouse, p)
+
+
+async def _edprice_value(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                         p: "money_input.MoneyParse") -> None:
+    value = money_input.legacy_value(p)
+    error = _number_error(t, p.raw, value, "price")
     if error:
         await message.answer(error, reply_markup=kb.cancel_kb(t))
         return
@@ -2595,3 +2627,16 @@ async def kromka_new_name(message: Message, t: Dict[str, str], state: FSMContext
 @router.callback_query(WhCb.filter())
 async def expired(callback: CallbackQuery, t: Dict[str, str]) -> None:
     await callback.answer(t["wh_expired"], show_alert=True)
+
+
+# ---------------- 💵 «000 qo'shilsinmi?» dan keyin oqimni davom ettirish ----------------
+def _resume(fn):
+    async def run(message, t, state, amount, warehouse=None, **kw):
+        await fn(message, t, state, warehouse, money_input.MoneyParse(money_input.OK, int(amount), str(amount)))
+    return run
+
+
+money_input.register("wh_price", _resume(_price_in_value))
+money_input.register("wh_unpriced", _resume(_unpriced_value))
+money_input.register("wh_seq", _resume(_seq_value))
+money_input.register("wh_edprice", _resume(_edprice_value))

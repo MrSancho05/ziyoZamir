@@ -347,7 +347,7 @@ def render_exec_summary(t: Dict[str, str], lang: str, d: ExecDay) -> Dict[str, s
             lines.append(t[title_key])
             for r in sorted(rows, key=lambda r: -(r.amount or 0))[:8]:
                 qty = f" — {_qty(r.qty)}" if r.qty is not None else ""
-                amount = f" · {fmt_money(r.amount)} " + t["es_cur"] if r.amount else ""
+                amount = f" · {fmt_money(r.amount)}" if r.amount else ""
                 who = f" · 👷 {escape(r.who)}" if getattr(r, "who", "") else ""      # Расход: kim oldi
                 lines.append(f"• {(pn(t, r.label) if r.label else escape(r.text))}{qty}{amount}{who}")
             if len(rows) > 8:
@@ -395,7 +395,7 @@ def _other_block(t: Dict[str, str], d: Any) -> List[str]:
     from app.services.other_expenses import category_label
     lang = t.get("lang_code", "uz")
     lines = ["", t["dg_other_title"], t["dg_other_total"].format(total=_money(d.other.total), n=d.other.count)]
-    lines += [f"• {escape(category_label(c, lang), quote=False)} — {_money(v)} " + t["es_cur"]
+    lines += [f"• {escape(category_label(c, lang), quote=False)} — {_money(v)}"
               for c, v in d.other.by_category.items()]
     for r in d.other.rows[-8:]:
         lines.append(f"   ◦ {r.day.strftime('%d.%m')} · {escape(r.description)} — {_money(r.amount)} · {escape(r.who)}")

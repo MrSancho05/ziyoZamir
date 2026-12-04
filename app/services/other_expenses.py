@@ -125,6 +125,7 @@ class OtherExpensesService:
                                                "fields": "gridProperties.frozenRowCount"}}]})
             except Exception:
                 logger.warning("«%s» sarlavhasini formatlab bo'lmadi", title, exc_info=True)
+            _money_format(ss, title)                  # 💵 «Сумма (сум)» — #,##0" uzs"
             logger.info("«%s» varag'i yaratildi", title)
             forget = getattr(self._sheets, "forget_titles", None)
             if forget is not None:
@@ -281,3 +282,11 @@ class OtherExpensesService:
             by_cat[r.category or "—"] = by_cat.get(r.category or "—", 0.0) + r.amount
         return OtherSummary(total=sum(r.amount for r in rows), count=len(rows),
                             by_category=dict(sorted(by_cat.items(), key=lambda kv: -kv[1])), rows=rows)
+
+
+def _money_format(ss, title: str) -> None:
+    try:
+        from app.services import sheet_format
+        sheet_format.retrofit_sync(ss, [title], convert=False)
+    except Exception:
+        logger.warning("«%s» pul formatini qo'llab bo'lmadi", title, exc_info=True)

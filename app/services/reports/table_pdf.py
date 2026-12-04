@@ -9,17 +9,14 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from app.services.reports.pdf import FONT, FONT_BOLD, _pdf_safe
+from app.utils.formatting import format_uzs
 
 GREEN = "#D9EAD3"
 YELLOW = "#FFF2CC"
 
 
 def fmt_money(x: Any) -> str:
-    try:
-        v = round(float(x or 0))
-    except (TypeError, ValueError):
-        return str(x)
-    return f"{v:,}".replace(",", " ")
+    return format_uzs(x)
 
 
 def build_table_pdf(title: str, subtitle: str, headers: Sequence[str], rows: Sequence[Sequence[Any]],

@@ -301,7 +301,7 @@
 
   const I18N = {
     uz: { ttl: "Ijroiya kokpiti", sub: "Jonli · Asia/Tashkent", tabs: ["Kun", "Hafta", "Oy", "Mavsum", "Yil"],
-      seasons: ["❄️ Qish", "🌸 Bahor", "☀️ Yoz", "🍂 Kuz"], cur: "so'm", last14: "14 kun", last30: "30 kun", period: "Davr",
+      seasons: ["❄️ Qish", "🌸 Bahor", "☀️ Yoz", "🍂 Kuz"], cur: "uzs", last14: "14 kun", last30: "30 kun", period: "Davr",
       kStock: "Jami ombor qiymati", kToday: "Bugungi kirim / chiqim", kFood: "Oziq-ovqat xarajati (qarz)", spent: "sarflandi", noGL: "3D mavjud emas", langName: "Til", yearName: "Yil",
       closeName: "Yopish", prevName: "Oldingi", nextName: "Keyingi", orbitName: "Aylantirish", resetName: "Qayta joylash", kDebt: "Do'konlar qarzi & tanqislar",
       inflow: "Kirim", outflow: "Chiqim", food: "Oziq-ovqat", today: "Bugun", net: "sof", debtNow: "qarz", deficit: "tanqis", items: "ta",
@@ -319,7 +319,7 @@
       dIn: "📥 Kirimlar", dOut: "📤 Chiqimlar", dFood: "🥗 Oziq-ovqat operatsiyalari", dDebt: "💳 Qarz tarixi", dWh: "🗄 Ombor mahsulotlari",
       dLow: "🚨 Tanqis mahsulotlar", dMaster: "👷 Usta: ", who: "oldi", from: "do'kon", purchase: "Xarid", payment: "To'lov", lowShort: "Tanqis" },
     ru: { ttl: "Командный центр", sub: "Live · Asia/Tashkent", tabs: ["День", "Неделя", "Месяц", "Сезон", "Год"],
-      seasons: ["❄️ Зима", "🌸 Весна", "☀️ Лето", "🍂 Осень"], cur: "сум", last14: "14 дн", last30: "30 дн", period: "Период",
+      seasons: ["❄️ Зима", "🌸 Весна", "☀️ Лето", "🍂 Осень"], cur: "uzs", last14: "14 дн", last30: "30 дн", period: "Период",
       kStock: "Стоимость склада", kToday: "Сегодня приход / расход", kFood: "Питание: неоплаченный долг", spent: "потрачено", noGL: "3D недоступно", langName: "Язык", yearName: "Год",
       closeName: "Закрыть", prevName: "Назад", nextName: "Вперёд", orbitName: "Вращение", resetName: "Сброс вида", kDebt: "Долги магазинам и дефицит",
       inflow: "Приход", outflow: "Расход", food: "Питание", today: "Сегодня", net: "сальдо", debtNow: "долг", deficit: "дефицит", items: "шт",
@@ -400,7 +400,8 @@
   const save = () => { try { localStorage.setItem("zz_dash", JSON.stringify({ tf: state.tf, season: state.season, flow: state.flow })); } catch (e) {} };
 
   // ---------- formatlash ----------
-  const fmt = n => (n == null ? "—" : Math.round(n).toLocaleString("ru-RU").replace(/[\s,  ]/g, " "));
+  const fmt = n => (n == null ? "—" : Math.round(n).toLocaleString("en-US"));        // 1,250,000
+  const uzs = n => (n == null ? "—" : fmt(n) + " uzs");                              // 500,000 uzs (format_uzs)
   function compact(n) {
     if (n == null) return "—";
     const a = Math.abs(n);
@@ -546,7 +547,7 @@
   let sy = null; $("sheet").addEventListener("touchstart", e => { if ($("shList").scrollTop <= 0) sy = e.touches[0].clientY; }, { passive: true });
   $("sheet").addEventListener("touchend", e => { if (sy != null && e.changedTouches[0].clientY - sy > 90) closeSheet(); sy = null; }, { passive: true });
 
-  const flowMap = kind => e => ({ d: ddmm(e.date), t: e.name, s: `${e.qty} ${e.unit || ""} · ${kind === "out" ? "👷 " : "🏪 "}${e.who || "—"}`, a: `${fmt(e.amount)}` });
+  const flowMap = kind => e => ({ d: ddmm(e.date), t: e.name, s: `${e.qty} ${e.unit || ""} · ${kind === "out" ? "👷 " : "🏪 "}${e.who || "—"}`, a: uzs(e.amount) });
   const sum = (arr, f) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
   const chips = list => list.map(([lbl, v, cls]) => `<span class="chip ${cls || ""}">${esc(lbl)} <b data-count="${v}">0</b></span>`).join("");
   const todayIso = () => { const d = state.data && state.data.range ? new Date() : new Date(); const z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
@@ -570,7 +571,7 @@
   }
   function drillKpi(k) {
     const d = state.data; if (!d) return;
-    if (k === "stock") return openList(L.dWh, d.warehouse || [], p => ({ d: "", t: p.name, s: `${p.cat} · ${p.stock} ${p.unit} · ${fmt(p.price)}`, a: fmt(p.value) }),
+    if (k === "stock") return openList(L.dWh, d.warehouse || [], p => ({ d: "", t: p.name, s: `${p.cat} · ${p.stock} ${p.unit} · ${uzs(p.price)}`, a: uzs(p.value) }),
       chips([[L.total, d.kpi.stock_value]]));
     if (k === "today") {
       const t = todayIso(), ins = (d.in_detail || []).filter(e => e.date === t), outs = (d.out_detail || []).filter(e => e.date === t);
@@ -579,7 +580,7 @@
         chips([[L.inflow, sum(ins, e => e.amount), "up"], [L.outflow, sum(outs, e => e.amount), "gold"]]));
     }
     if (k === "food") { const f = d.kpi.food || {};
-      return openList(L.dFood, d.food_items || [], e => ({ d: ddmm(e.date), t: `${e.kind_label || ""} ${e.desc || L.food}`.trim(), s: e.who || "", a: fmt(e.amount), neg: e.amount < 0 }),
+      return openList(L.dFood, d.food_items || [], e => ({ d: ddmm(e.date), t: `${e.kind_label || ""} ${e.desc || L.food}`.trim(), s: e.who || "", a: uzs(e.amount), neg: e.amount < 0 }),
         chips([[L.debtNow, f.value || 0, f.value > 0 ? "down" : "up"], [L.spent, f.spent || 0, "gold"], [L.paid, f.paid || 0, "up"], ["🏪", f.daily || 0], ["🧾", f.other || 0]])); }
     if (k === "debt") return openList(L.dLow, d.low || [], p => ({ d: "", t: p.name, s: `${L.colStock}: ${p.stock} ${p.unit} · ${L.colMin}: ${p.min}`, a: `<span class="sp ${p.stock <= 0 ? "out" : "low"}">${esc(p.stock <= 0 ? L.stOut : L.stLow)}</span>` }),
       chips([[L.lowShort, d.low_count || 0, "down"], ["💳", (d.kpi.debt || {}).value || 0, "gold"]]));
@@ -593,7 +594,7 @@
   }
   const axisColor = () => isLight() ? "#55657A" : "#8C9BB0", gridColor = () => isLight() ? "rgba(15,23,42,.08)" : "rgba(255,255,255,.06)";
   const tooltip = () => ({ backgroundColor: isLight() ? "rgba(255,255,255,.95)" : "rgba(10,16,26,.92)", borderColor: isLight() ? "#dfe5ee" : "#223047",
-    textStyle: { color: isLight() ? "#0B1220" : "#E9EFF7", fontSize: 12 }, valueFormatter: v => fmt(v) + " " + L.cur });
+    textStyle: { color: isLight() ? "#0B1220" : "#E9EFF7", fontSize: 12 }, valueFormatter: v => uzs(v) });
   function grad(c1, c2) { return new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: c1 }, { offset: 1, color: c2 }]); }
   function renderFlow(d) {
     const s = d.series || {};
@@ -604,7 +605,7 @@
     if (state.flow === "3d" && hasGL()) {
       const pts = []; data.forEach((arr, yi) => arr.forEach((v, xi) => pts.push([xi, yi, v || 0])));
       const max = Math.max(1, ...pts.map(p => p[2]));
-      c.setOption({ tooltip: { ...tooltip(), formatter: p => `${labels[p.value[0]]}<br>${names[p.value[1]]}: <b>${fmt(p.value[2])}</b> ${L.cur}` },
+      c.setOption({ tooltip: { ...tooltip(), formatter: p => `${labels[p.value[0]]}<br>${names[p.value[1]]}: <b>${uzs(p.value[2])}</b>` },
         visualMap: { show: false, min: 0, max, inRange: { color: ["#0E7490", "#10B981", "#FCD34D", "#F59E0B"] } },
         xAxis3D: { type: "category", data: labels, axisLabel: { color: axisColor(), fontSize: 9 } },
         yAxis3D: { type: "category", data: names, axisLabel: { color: axisColor(), fontSize: 10 } },
@@ -661,7 +662,7 @@
     const d = state.data; const catOf = {}; (d.warehouse || []).forEach(p => { catOf[p.name] = p.cat; });
     const rows = kind === "out" ? (d.out_detail || []).filter(e => catOf[e.name] === cat) : (d.warehouse || []).filter(p => p.cat === cat);
     if (kind === "out") return openList(`📤 ${cat}`, rows, flowMap("out"), chips([[L.total, sum(rows, e => e.amount), "gold"]]));
-    openList(`🏙 ${cat}`, rows, p => ({ d: "", t: p.name, s: `${p.stock} ${p.unit} · ${fmt(p.price)} · ${p.low ? "🚨" : "✅"}`, a: fmt(p.value) }), chips([[L.total, sum(rows, p => p.value), "gold"]]));
+    openList(`🏙 ${cat}`, rows, p => ({ d: "", t: p.name, s: `${p.stock} ${p.unit} · ${uzs(p.price)} · ${p.low ? "🚨" : "✅"}`, a: uzs(p.value) }), chips([[L.total, sum(rows, p => p.value), "gold"]]));
   }
 
   // ---------- 🏙 Three.js: 3D kapital minoralari ----------
@@ -781,7 +782,7 @@
       const name = el.dataset.n, hist = ((ds.history || {})[name]) || [], s = list.find(x => x.name === name) || {};
       openList(s.food ? (s.label || name) : `🏪 ${name}`, hist, e => ({ d: ddmm(e.date), t: e.desc || (e.purchase ? L.purchase : L.payment),
         s: `${e.purchase ? "🛒 " + L.purchase : "💵 " + L.payment}${e.who ? " · " + e.who : ""}${e.closed ? " · ✅ " + ddmm(e.closed) : ""}`,
-        a: e.purchase ? "+" + fmt(e.purchase) : "−" + fmt(e.paid), neg: !e.purchase }),
+        a: e.purchase ? "+" + uzs(e.purchase) : "−" + uzs(e.paid), neg: !e.purchase }),
         chips([[L.debtNow, s.debt || 0, s.debt > 0 ? "down" : "up"], [L.bought, s.purchased || 0], [L.paid, s.paid || 0, "up"]]));
     });
   }
@@ -797,7 +798,7 @@
       : `<div class="empty">${esc(L.noData)}</div>`;
     countAll($("masters")); growBars($("masters"));
     $("masters").querySelectorAll(".row").forEach(el => el.onclick = () => { const n = el.dataset.n, rows = (state.data.out_detail || []).filter(e => e.who === n);
-      openList(L.dMaster + n, rows, e => ({ d: ddmm(e.date), t: e.name, s: `${e.qty} ${e.unit || ""}${e.purpose ? " · " + e.purpose : ""}`, a: fmt(e.amount) }),
+      openList(L.dMaster + n, rows, e => ({ d: ddmm(e.date), t: e.name, s: `${e.qty} ${e.unit || ""}${e.purpose ? " · " + e.purpose : ""}`, a: uzs(e.amount) }),
         chips([[L.total, sum(rows, e => e.amount), "gold"], [L.ops, rows.length]])); });
   }
 
@@ -823,8 +824,8 @@
     const st = p => p.stock <= 0 ? ["out", L.stOut] : p.low ? ["low", L.stLow] : ["ok", L.stOk];
     $("whBody").innerHTML = rows.length ? rows.slice(0, 160).map((p, i) => { const [c, l] = st(p);
       return `<tr class="st ${p.low ? "low" : ""}" style="--idx:${Math.min(i, 30)}"><td><div class="nmc">${esc(p.name)}</div><div class="ct">${esc(p.cat)}</div></td>
-        <td class="r">${esc(p.stock)} <span class="ct">${esc(p.unit)}</span></td><td class="r hide-s">${esc(p.min)}</td><td class="r hide-s">${fmt(p.price)}</td>
-        <td class="r"><b>${fmt(p.value)}</b></td><td class="r"><span class="sp ${c}">${esc(l)}</span></td></tr>`; }).join("")
+        <td class="r">${esc(p.stock)} <span class="ct">${esc(p.unit)}</span></td><td class="r hide-s">${esc(p.min)}</td><td class="r hide-s">${uzs(p.price)}</td>
+        <td class="r"><b>${uzs(p.value)}</b></td><td class="r"><span class="sp ${c}">${esc(l)}</span></td></tr>`; }).join("")
       : `<tr><td colspan="6" class="empty">${esc(L.noData)}</td></tr>`;
   }
 

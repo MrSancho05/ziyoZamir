@@ -9,6 +9,7 @@ import io
 import math
 import time
 from dataclasses import dataclass, field
+from app.utils.formatting import format_uzs
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -16,6 +17,15 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 PAGE = 10
 TTL = 1800.0
+
+
+_MONEY_WORDS = ("сум", "uzs", "summa", "narx", "qarz", "qiymat", "цена", "долг", "баланс", "стоим", "жами", "jami", "итог")
+
+
+def _is_money_header(h) -> bool:
+    low = str(h or "").casefold()
+    return any(w in low for w in _MONEY_WORDS) and not any(w in low for w in ("кол", "miqdor", "qty", "дата"))
+
 
 
 @dataclass
@@ -108,7 +118,10 @@ def to_pdf(lst: ListResult, tz=None, t: Optional[Dict[str, str]] = None) -> byte
         for c in range(1, n + 1):
             v = r[c]
             if isinstance(v, (int, float)) and not isinstance(v, bool):
-                r[c] = (f"{v:,.2f}".rstrip("0").rstrip(".")).replace(",", " ")
+                if _is_money_header(cols[c - 1]):
+                    r[c] = format_uzs(v)
+                else:
+                    r[c] = (f"{v:,.2f}".rstrip("0").rstrip(".")).replace(",", " ")
             else:
                 kind = _STATUS.get(clean(v).casefold())
                 if kind:
