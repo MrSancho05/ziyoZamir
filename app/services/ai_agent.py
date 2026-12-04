@@ -382,7 +382,21 @@ class AIAgent:
             Tool("other_expenses", "🧾 Boshqa xarajatlar (Прочие расходы) davr bo'yicha: jami, kategoriyalar.",
                  period, ["start_date"], _perm(Permission.VIEW_EXPENSES, Permission.MANAGE_WAREHOUSE),
                  self._t_other),
-            Tool("attendance_summary", "Davomat davr bo'yicha: har bir ishchi necha kun keldi / kelmadi.",
+            Tool("period_report", "📅 ISTALGAN DAVR uchun yig'ma raqamlar: kirim, chiqim, xarajat (oziq-ovqat + "
+                 "boshqa), qarz (davrda olingan / to'langan + HOZIRGI aktiv to'lanmagan qarz) va qoldiq (ombor "
+                 "qiymati). period — foydalanuvchi aytganidek: «bugun», «kecha», «03.12.2026», «shu hafta», «o'tgan "
+                 "hafta», «shu oy», «noyabr oyi», «kuzgi mavsum», «4-chorak», «2026 yil», «15.11.2026 dan 04.12.2026 "
+                 "gacha». history=yes FAQAT foydalanuvchi aniq «qachon qancha to'langan / to'lovlar tarixi» deb "
+                 "so'rasa; aks holda to'lovlar ro'yxati ko'rsatilmaydi.",
+                 {"period": {"type": S, "description": "Davr — foydalanuvchi so'zlari bilan"},
+                  "start_date": {"type": S, "description": "Yoki aniq boshlanish YYYY-MM-DD"},
+                  "end_date": {"type": S, "description": "Yoki aniq tugash YYYY-MM-DD"},
+                  "sections": {"type": S, "description": "kirim, chiqim, xarajat, qarz, qoldiq (vergul bilan; bo'sh — "
+                                                          "hammasi)"},
+                  "store": {"type": S, "description": "Faqat shu do'kon qarzi (ixtiyoriy)"},
+                  "history": {"type": S, "description": "yes — to'lov / yopilish tarixi ham (faqat aniq so'ralsa)"}},
+                 [], _perm(Permission.VIEW_EXPENSES, Permission.VIEW_DEBTS), self._t_period_report),
+            Tool("attendance_summary","Davomat davr bo'yicha: har bir ishchi necha kun keldi / kelmadi.",
                  period, ["start_date"], _perm(Permission.VIEW_ATTENDANCE), self._t_att),
             Tool("payroll_summary", "Oy bo'yicha maosh hisobi (davomat asosida): oylik, ushlanma, to'lanadigan.",
                  {"year": {"type": N, "description": "Yil"}, "month": {"type": N, "description": "Oy (1-12)"}},
@@ -789,6 +803,92 @@ class AIAgent:
                 "by_category_sum": {k: _r(v) for k, v in s.by_category.items()},
                 "rows": [{"date": r.day.isoformat(), "category": r.category, "description": r.description,
                           "sum": _r(r.amount)} for r in s.rows[:30]]}
+
+    async def _t_period_report(self, ctx: Ctx, period: str = "", start_date: str = "", end_date: str = "",
+                               sections: str = "", store: str = "", history: str = "") -> Any:
+        """📅 Boss davr so'rovi: faqat so'ralgan davr raqamlari + hozirgi aktiv qarz; tarix — faqat so'ralsa."""
+        from app.services.period_query import parse_period, wants_history
+        today = self.today()
+        p = parse_period(period, today) if period else None
+        if p is not None:
+            s, e, kind = p.start, p.end, p.kind
+        elif start_date or end_date:
+            (s, e), kind = self._period({"start_date": start_date, "end_date": end_date}), "range"
+        else:
+            return {"error": "period not understood — ask ONE short question: which day / week / month / range?"}
+        if (e - s).days > MAX_RANGE_DAYS:
+            s = e - timedelta(days=MAX_RANGE_DAYS)
+        words = _plain(str(sections or "")).casefold()
+        keys = {"kirim": ("kirim", "приход", "inflow", "кирим"), "chiqim": ("chiqim", "расход", "outflow", "чиқим"),
+                "xarajat": ("xarajat", "расходы", "expense", "харажат", "oziq", "питан"),
+                "qarz": ("qarz", "долг", "debt", "қарз"), "qoldiq": ("qoldiq", "остат", "stock", "қолдиқ")}
+        want = {k for k, ws in keys.items() if any(w in words for w in ws)} or set(keys)
+        args = {"start_date": s.isoformat(), "end_date": e.isoformat()}
+        out: Dict[str, Any] = {"period": [s.isoformat(), e.isoformat()], "period_kind": kind,
+                               "period_label": f"{s.strftime('%d.%m.%Y')} — {e.strftime('%d.%m.%Y')}"
+                               if s != e else s.strftime("%d.%m.%Y")}
+        if want & {"kirim", "chiqim"} and self._flows is not None:
+            try:
+                f = await self._t_flows(ctx, **args)
+                for key, label in (("kirim", "prixod"), ("chiqim", "rasxod")):
+                    if key in want:
+                        x = f.get(label) or {}
+                        out[key] = {"rows": x.get("rows", 0), "sum": x.get("sum", 0),
+                                    "sum_text": format_uzs(x.get("sum", 0)), "top": (x.get("top") or [])[:5]}
+            except Exception:
+                logger.warning("period_report: kirim/chiqim", exc_info=True)
+        if "xarajat" in want:
+            food = other = 0.0
+            cats: Dict[str, Any] = {}
+            try:
+                if self._shop is not None:
+                    food = float((await self._t_shop(ctx, **args)).get("total_sum") or 0)
+            except Exception:
+                logger.warning("period_report: oziq-ovqat", exc_info=True)
+            try:
+                o = await self._t_other(ctx, **args)
+                other, cats = float(o.get("total_sum") or 0), o.get("by_category_sum") or {}
+            except Exception:
+                logger.warning("period_report: boshqa xarajat", exc_info=True)
+            out["xarajat"] = {"food_sum": _r(food), "other_sum": _r(other), "other_by_category": cats,
+                              "total_sum": _r(food + other), "total_text": format_uzs(food + other)}
+        if "qarz" in want and self._debts is not None:
+            try:
+                bals = await self._debts.balances(include_closed=True)
+                name = None
+                if store:
+                    name, _sim = await self._debts.find_store(store)
+                    bals = [b for b in bals if name and b.store == name] or bals
+                if name:
+                    rows = [x for x in await self._debts.entries(name, limit=100000) if s.isoformat() <= x.day <= e.isoformat()]
+                    bought, paid = sum(x.purchase for x in rows), sum(x.paid for x in rows)
+                else:
+                    bought, paid = await self._debts.period_totals(s, e)
+                active = sum(b.debt for b in bals if b.debt > 0.009)
+                out["qarz"] = {"period_purchased": _r(bought), "period_paid": _r(paid),
+                               "active_unpaid_now": _r(active), "active_unpaid_text": format_uzs(active),
+                               "stores_with_debt": [{"store": b.store, "debt": _r(b.debt)}
+                                                    for b in sorted(bals, key=lambda b: -b.debt) if b.debt > 0.009][:10]}
+                if _yes(history) or wants_history(period):
+                    pays = [x for x in await self._debts.entries(name or "", kind="payment", limit=100000)
+                            if s.isoformat() <= x.day <= e.isoformat()]
+                    out["qarz"]["payment_history"] = [{"date": x.day, "store": x.store, "paid": _r(x.paid),
+                                                       "paid_text": format_uzs(x.paid)} for x in pays[:30]]
+                    out["qarz"]["closures"] = [{"store": b.store, "closed_on": b.last_closed} for b in bals
+                                               if b.last_closed and s.isoformat() <= b.last_closed <= e.isoformat()]
+            except Exception:
+                logger.warning("period_report: qarz", exc_info=True)
+        if "qoldiq" in want:
+            try:
+                v = await self._t_value(ctx)
+                if isinstance(v, dict):
+                    out["qoldiq"] = dict(v, note="current warehouse snapshot (today), not historical")
+            except Exception:
+                logger.warning("period_report: qoldiq", exc_info=True)
+        out["answer_rules"] = ("Reply in 3-6 short lines: the period label, then ONLY the requested figures in "
+                               "'500,000 uzs' format, then the active unpaid debt if qarz was requested. Do NOT list "
+                               "past payments unless payment_history is present.")
+        return out
 
     async def _t_att(self, ctx: Ctx, **args) -> Any:
         start, end = self._period(args)
@@ -2145,7 +2245,12 @@ class AIAgent:
         common += (" INTENT FIRST: free text is usually a question or a command, NOT a product name. Classify it "
                    "(report / period figures, debts, payment history, inflow / outflow, food or other expense, "
                    "Q&A) and call the matching tool. Only call search_products when the user clearly asks about a "
-                   "specific product's stock / price; show at most the 3-5 best matches, never dump catalog lists.")
+                   "specific product's stock / price; show at most the 3-5 best matches, never dump catalog lists. "
+                   "PERIODS: for any timeframe question about kirim / chiqim / xarajat / qarz / qoldiq («bugun», "
+                   "«kecha», «shu hafta», «noyabr oyi», «kuzgi mavsum», «4-chorak», «2026 yil», «15.11 dan 04.12 "
+                   "gacha») call period_report with the user's own period words. Payment / closing history («qachon "
+                   "qancha to'langan») ONLY when explicitly asked (history=yes); otherwise give just the period figures "
+                   "and the active unpaid balance. All money as '500,000 uzs'.")
         if role == Role.BOSS:
             rights = ("ROLE = BOSS: full analytics (stock, valuations, deficits, unpriced items, new products, "
                       "store and other expenses, attendance, payroll, store debts, store statements, business "

@@ -1256,6 +1256,10 @@ class WarehouseService:
                                     "startColumnIndex": c, "endColumnIndex": c + 1},
                     "pasteType": "PASTE_FORMULA",
                 }})
+        if title == self.inventory_tab:
+            # 💵 Остатки: Средняя цена / Сумма остатка / Сумма расхода — har yozuvda «500,000 uzs» (shu batch ichida)
+            from app.services.sheet_format import inventory_requests
+            requests += inventory_requests(ws.id, values[:max(h + 1, 1)])
         if requests:
             self._sheets.spreadsheet.batch_update({"requests": requests})
         return list(range(first, first + n))
@@ -1783,6 +1787,11 @@ class WarehouseService:
                 done.append(f"{self.inventory_tab}: {moved} ta kromka -> {KROMKA_CATEGORY}")
         except Exception:
             logger.warning("Kromka kategoriyasini yangilab bo'lmadi", exc_info=True)
+        try:                                     # 💵 Остатки и Расходы: pul ustunlari «500,000 uzs» (idempotent)
+            from app.services import sheet_format
+            await sheet_format.retrofit(self, [self.inventory_tab], convert=True)
+        except Exception:
+            logger.warning("Остатки pul formatini qo'llab bo'lmadi", exc_info=True)
         if done:
             logger.info("Jadval ustunlari yangilandi: %s", "; ".join(done))
         self.invalidate()

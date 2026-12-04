@@ -79,9 +79,44 @@ def _grid_req(sheet_id: int, c0: int, r0: int, r1: Optional[int] = None) -> Dict
                            "fields": "userEnteredFormat.numberFormat"}}
 
 
+INVENTORY_BASE = "Остатки и Расходы"
+# «Остатки и Расходы {yil}»: aynan shu pul ustunlari (ma'lumot, formula va yig'indi qatorlari) — 500,000 uzs
+INVENTORY_MONEY = ("средняя цена", "сумма остатка", "сумма расхода", "сумма прихода")
+
+
+def inventory_money_columns(values: Sequence[Sequence[Any]]) -> Tuple[Optional[int], List[int]]:
+    """(sarlavha qatori, [Средняя цена (сум), Сумма остатка (сум), Сумма расхода (сум), Сумма прихода (сум)])."""
+    for i, row in enumerate(values[:8]):
+        cols = [c for c, h in enumerate(row) if any(k in _norm(h) for k in INVENTORY_MONEY)]
+        if cols:
+            return i, cols
+    return None, []
+
+
+def inventory_requests(sheet_id: int, values: Sequence[Sequence[Any]]) -> List[Dict[str, Any]]:
+    """Остатки varag'i: har bir pul ustuni sarlavhadan YUQORIDAGI (yig'indi) va PASTDAGI barcha qatorlar
+    (kelajakdagi qatorlar ham) — `#,##0" uzs"`. Faqat format: AVERAGEIF / SUMIFS formulalari o'zgarmaydi."""
+    hdr, cols = inventory_money_columns(values)
+    reqs: List[Dict[str, Any]] = []
+    if hdr is None:
+        return reqs
+    for c in cols:
+        if hdr > 0:
+            reqs.append(_grid_req(sheet_id, c, 0, hdr))
+        reqs.append(_grid_req(sheet_id, c, hdr + 1))
+    return reqs
+
+
 def build_requests(title: str, sheet_id: int, values: Sequence[Sequence[Any]]) -> List[Dict[str, Any]]:
     """Bitta varaq uchun `repeatCell` so'rovlari."""
     reqs: List[Dict[str, Any]] = []
+    if title.startswith(INVENTORY_BASE):
+        reqs = inventory_requests(sheet_id, values)
+        done = {r["repeatCell"]["range"]["startColumnIndex"] for r in reqs}
+        hdr, cols = money_columns(values)
+        if hdr is not None:
+            reqs += [_grid_req(sheet_id, c, hdr + 1) for c in cols if c not in done]
+        return reqs
     if title.startswith("Магазин"):
         from app.services.shop_grid import find_shop_blocks
         for b in find_shop_blocks([list(r) for r in values]):
