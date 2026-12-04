@@ -893,10 +893,21 @@ class AIAgent:
     async def _t_att(self, ctx: Ctx, **args) -> Any:
         start, end = self._period(args)
         st = await self._att.period_stats(start, end)
-        return {"period": [start.isoformat(), end.isoformat()], "recorded_days": st.recorded_days,
-                "work_days": st.work_days,
-                "workers": [{"name": w.name, "came": w.came, "absent": w.absent, "excused": w.excused}
-                            for w in st.workers]}
+        out = {"period": [start.isoformat(), end.isoformat()], "recorded_days": st.recorded_days,
+               "work_days": st.work_days,
+               "workers": [{"name": w.name, "came": w.came, "absent": w.absent, "excused": w.excused}
+                           for w in st.workers]}
+        today = self.today()
+        if start <= today <= end:                       # 📅 «Bugungi holat»: Kelgan / Kelmagan / Belgilanmagan
+            try:
+                from app.services.reports.attendance_pdf import status_from_mark
+                day = await self._att.peek_day(today)
+                if day is not None:
+                    names, marks = day
+                    out["today_status"] = {n: status_from_mark(m) for n, m in zip(names, marks)}
+            except Exception:
+                logger.warning("AI: bugungi davomat holatini o'qib bo'lmadi", exc_info=True)
+        return out
 
     async def _t_payroll(self, ctx: Ctx, year: Any = None, month: Any = None) -> Any:
         today = self.today()
@@ -1501,10 +1512,20 @@ class AIAgent:
             return ai_lists.from_rows(title, [t["ai_col_date"], t["ai_col_sum"]], [[d, v] for d, v in per.items()],
                                       lambda r: f"{_esc(str(r[0]))} — <b>{format_uzs(r[1])}</b>", "dokon")
         if tool == "attendance_summary":
-            return ai_lists.from_rows(
-                title, [t["ai_col_worker"], "✅", "❌", "🟡"],
-                [[w["name"], w["came"], w["absent"], w["excused"]] for w in result.get("workers", [])],
-                lambda r: f"<b>{_esc(str(r[0]))}</b> — ✅ {r[1]} · ❌ {r[2]} · 🟡 {r[3]}", "davomat")
+            # 📅 aniq sarlavhalar (emoji emas — PDF shriftida yo'q edi va ustunlar nomsiz «0 | 1 | 0» chiqardi)
+            from app.services.reports.attendance_pdf import WorkerRow, build_attendance_pdf
+            workers = [WorkerRow(w["name"], int(w["came"]), int(w["absent"]), int(w.get("excused") or 0))
+                       for w in result.get("workers", [])]
+            today = result.get("today_status") or None
+            p = result.get("period") or ["", ""]
+            period = " — ".join(_ru(x) for x in dict.fromkeys(p) if x)
+            lst = ai_lists.from_rows(
+                title, [t["att_col_name"], t["att_col_came"], t["att_col_absent"], t["att_col_pct"]],
+                [[w.name, w.came, w.missed, f"{w.pct:g}%" if w.pct is not None else "—"] for w in workers],
+                lambda r: f"<b>{_esc(str(r[0]))}</b> — ✅ {r[1]} · ❌ {r[2]} · {r[3]}", "davomat")
+            lst.period = period
+            lst.pdf = lambda tz, tt: build_attendance_pdf(tt or t, workers, period, today, tz)
+            return lst
         if tool == "payroll_summary":
             return ai_lists.from_rows(
                 title, [t["ai_col_worker"], t["ai_col_salary"], t["ai_col_deduct"], t["ai_col_payable"]],

@@ -35,9 +35,11 @@ GOLD = colors.HexColor("#F59E0B")
 HEAD = colors.HexColor("#13283F")
 PILL = {"out": (colors.HexColor("#FDE2E2"), colors.HexColor("#B91C1C")),
         "low": (colors.HexColor("#FEF3C7"), colors.HexColor("#B45309")),
-        "ok": (colors.HexColor("#D1FAE5"), colors.HexColor("#047857"))}
+        "ok": (colors.HexColor("#D1FAE5"), colors.HexColor("#047857")),
+        "none": (colors.HexColor("#E5E7EB"), colors.HexColor("#374151"))}      # Belgilanmagan
 BRAND = "ZIYO ZAMIR MCHJ"
-BAND_H = 58
+BAND_H = 66
+TOTAL_LABEL = "JAMI / ИТОГО"
 
 
 def clean(text: Any) -> str:
@@ -116,7 +118,8 @@ def _numbered_canvas(page_fmt: str):
     return NumberedCanvas
 
 
-def _decor(title: str, stamp: str):
+def _decor(title: str, stamp: str, period: str = ""):
+    """Executive sarlavha bandi: ZIYO ZAMIR MCHJ · hisobot nomi · davr / sana · yaratilgan vaqt (Asia/Tashkent)."""
     def on_page(c, _doc):
         w, h = A4
         c.saveState()
@@ -132,6 +135,10 @@ def _decor(title: str, stamp: str):
         c.setFillColor(colors.white)
         c.setFont(FONT_BOLD, 14)
         c.drawString(28, h - 41, clean(title)[:80])
+        if period:
+            c.setFont(FONT, 8.5)
+            c.setFillColor(colors.HexColor("#CBD5E1"))
+            c.drawString(28, h - 56, clean(period)[:110])
         c.setFont(FONT, 8)
         c.setFillColor(colors.HexColor("#CBD5E1"))
         c.drawRightString(w - 28, h - 20, "Asia/Tashkent")
@@ -227,10 +234,12 @@ def data_table(headers: Sequence[str], rows: Sequence[Sequence[Any]], widths: Se
 
 def build_exec_pdf(title: str, subtitle: str = "", kpis: Sequence[Sequence[Any]] = (),
                    sections: Sequence[Dict[str, Any]] = (), tz=None, page_fmt: str = "Sahifa {n} / {total}",
-                   footer_note: str = "", lines: Sequence[str] = ()) -> bytes:
+                   footer_note: str = "", lines: Sequence[str] = (), period: str = "") -> bytes:
     """sections: [{"heading", "headers", "rows", "widths", "right_cols", "total", "row_colors", "red_cells"}].
-    lines — oddiy matnli bo'lim (sarlavha: «:» bilan tugagan yoki BOSH HARFLI qatorlar qalin)."""
+    lines — oddiy matnli bo'lim (sarlavha: «:» bilan tugagan yoki BOSH HARFLI qatorlar qalin).
+    period — sarlavha bandidagi davr / sana qatori («01.11.2026 — 30.11.2026»)."""
     stamp = now_str(tz)
+    period = period or stamp[:10]               # davr berilmasa — hisobot sanasi (Asia/Tashkent)
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=28, rightMargin=28, topMargin=BAND_H + 18,
                             bottomMargin=42, title=clean(title), author="Ziyo Zamir MCHJ")
@@ -261,6 +270,6 @@ def build_exec_pdf(title: str, subtitle: str = "", kpis: Sequence[Sequence[Any]]
         story += [Spacer(1, 6), Paragraph(para_text(footer_note), STYLES["sub"])]
     if not story:
         story.append(Spacer(1, 1))
-    deco = _decor(title, stamp)
+    deco = _decor(title, stamp, period)
     doc.build(story, onFirstPage=deco, onLaterPages=deco, canvasmaker=_numbered_canvas(page_fmt))
     return buf.getvalue()

@@ -167,7 +167,9 @@ def _flow_line(t: dict[str, str], r: FlowRow, cols_found: bool) -> str:
 
 
 def format_flows_daily(t: dict[str, str], day: date, deltas: dict[str, FlowDelta],
-                       tabs: dict[str, str], max_lines: int = 30) -> str:
+                       tabs: dict[str, str], max_lines: int = 3) -> str:
+    """🔔 Ixcham kunlik xabar: har bo'limda eng ko'pi 3 ta qator + «yana N ta» + jami (500,000 uzs).
+    To'liq ro'yxat — 📄 PDF / Dashboard da."""
     lines = [t["rep_flow_daily_title"].format(date=day.strftime("%d.%m.%Y")), ""]
     for key, title_key in (("inflow", "rep_flow_in_title"), ("outflow", "rep_flow_out_title")):
         d = deltas[key]

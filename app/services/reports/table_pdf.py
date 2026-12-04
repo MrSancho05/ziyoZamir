@@ -8,6 +8,7 @@ import io
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from app.services.reports.executive import TOTAL_LABEL
 from app.services.reports.pdf import FONT, FONT_BOLD, _pdf_safe
 from app.utils.formatting import format_uzs
 
@@ -53,7 +54,7 @@ def debt_statement_pdf(t: Dict[str, str], store: str, entries: Sequence[Any], la
         t["st_title"].format(store=store), subtitle,
         [t["st_col_n"], t["st_col_date"], t["st_col_item"], t["st_col_buy"], t["st_col_paid"], t["st_col_bal"]],
         rows, [22, 62, 205, 80, 80, 90], tz,
-        total=["", "", t["st_total"], fmt_money(bought), fmt_money(paid), fmt_money(bal)],
+        total=["", "", TOTAL_LABEL, fmt_money(bought), fmt_money(paid), fmt_money(bal)],
         row_colors=colors_, right_cols=(3, 4, 5), footer_note=t["st_note"],
         kpis=[(t["st_col_buy"], fmt_money(bought)), (t["st_col_paid"], fmt_money(paid)), (t["st_col_bal"], fmt_money(bal))],
         page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"))
