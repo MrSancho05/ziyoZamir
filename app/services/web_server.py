@@ -1,13 +1,18 @@
 """📊 Jonli Dashboard — Telegram Mini App uchun kichik aiohttp server (bot polling bilan bir jarayonda).
 
 Marshrutlar:
-    GET /, GET /dashboard     -> app/webapp/dashboard.html (ma'lumotsiz statik sahifa)
-    GET /api/dashboard        -> KPI, grafiklar, tanqis tovarlar (JSON)
-    GET /healthz              -> "ok"
+    GET  /, GET /dashboard    -> app/webapp/dashboard.html (ma'lumotsiz statik sahifa)
+    GET  /api/dashboard       -> KPI, grafiklar, ombor, qarzlar, davomat (JSON; rolga qarab qisqartiriladi)
+    GET  /api/options         -> ➕ tezkor kiritish uchun ro'yxatlar (mahsulotlar, do'konlar, ustalar, kategoriyalar)
+    POST /api/entry           -> ➕ 📥 Kirim / 📤 Chiqim / 🥗 Oziq-ovqat / 🏪 Do'kon qarzi / 💸 Boshqa / ✅ Qarz yopish
+    GET  /api/report          -> 📊 Premium PDF / Excel CSV (fayl yoki botdan chatga)
+    GET  /healthz             -> "ok"
 
-Xavfsizlik: /api/dashboard faqat Telegram imzolagan `initData` bilan ishlaydi (X-Telegram-Init-Data sarlavhasi,
-bot tokeni bilan HMAC-SHA256 tekshiriladi) va faqat bazadagi faol BOSS yoki ADMIN uchun. Sahifaning o'zida
-hech qanday maxfiy ma'lumot yo'q.
+Xavfsizlik: /api/* faqat Telegram imzolagan `initData` bilan ishlaydi (X-Telegram-Init-Data sarlavhasi yoki
+fayl yuklash uchun `?auth=`; bot tokeni bilan HMAC-SHA256 tekshiriladi) va faqat bazadagi faol BOSS, ADMIN yoki
+SKLAD nazoratchisi uchun. Sklad qarz / xarajat raqamlarini ko'rmaydi (VIEW_DEBTS / VIEW_EXPENSES). Yozuvlar
+botdagi «✅ Tasdiqlash» bilan AYNAN bir xil yo'ldan o'tadi (`ai_confirm.execute`): ruxsatlar, Sheets chegaralari,
+kunlik hisob, Boss xabari, audit va keshlar. Sahifaning o'zida hech qanday maxfiy ma'lumot yo'q.
 
 Tezlik / kvota: har bir (davr, mavsum, siljish) uchun xom ma'lumot TTL keshda saqlanadi (standart 60 s) va bir
 vaqtdagi bir xil so'rovlar bitta o'qishga birlashtiriladi. Til faqat yorliqlarni o'zgartiradi, ma'lumot qayta
@@ -53,7 +58,8 @@ HTML_PATH = Path(__file__).resolve().parent.parent / "webapp" / "dashboard.html"
 CACHE_TTL = 20.0                    # yozuvlardan keyin cache_bus darhol tozalaydi; bu — qo'lda tahrir uchun
 INIT_DATA_MAX_AGE = 24 * 3600
 MAX_BACK = 60                       # orqaga eng ko'p 60 davr
-ALLOWED_ROLES = (Role.BOSS, Role.ADMIN)
+ALLOWED_ROLES = (Role.BOSS, Role.ADMIN, Role.STOREKEEPER)
+ENTRY_KINDS = ("inflow", "outflow", "food", "debt_purchase", "other", "debt_pay")
 
 
 # ---------------- Telegram initData tekshiruvi ----------------
@@ -139,6 +145,7 @@ class DashboardService:
         self._cache: Dict[Tuple, RawData] = {}
         self.debts = None                                  # 💳 SupplierDebtService (main.py)
         self.food = None                                   # 🥗 FoodLedger (main.py)
+        self.ops: Optional["EntryService"] = None          # ➕ Dashboard ichidan kiritish (main.py)
         self._locks: Dict[Tuple, asyncio.Lock] = {}
 
     def clear(self) -> None:
@@ -439,7 +446,7 @@ class DashboardService:
             label_c = cat_label(p.category, lang) if p.category else other
             if value > 0:
                 cap[label_c] = cap.get(label_c, 0.0) + value
-            warehouse.append({"name": localize_product_name(p.name, lang), "cat": label_c,
+            warehouse.append({"key": p.name, "name": localize_product_name(p.name, lang), "cat": label_c,
                               "unit": localize_unit(p.unit, lang), "stock": _n(p.stock), "min": _n(p.min_stock),
                               "price": round(p.avg_price or 0), "value": round(value), "low": bool(p.is_low)})
         warehouse.sort(key=lambda x: (not x["low"], -x["value"]))
@@ -563,25 +570,395 @@ Authorizer = Callable[[web.Request], Awaitable[Optional[str]]]     # None — ru
 
 def make_authorizer(bot_token: str, repo) -> Authorizer:
     async def authorize(request: web.Request) -> Optional[str]:
-        user = verify_init_data(request.headers.get("X-Telegram-Init-Data", ""), bot_token)
+        raw = request.headers.get("X-Telegram-Init-Data", "") or request.query.get("auth", "")
+        user = verify_init_data(raw, bot_token)
         if user is None:
             return "unauthorized"
         db_user = await repo.get(int(user["id"]))
         if db_user is None or not db_user.is_active or db_user.role not in ALLOWED_ROLES:
             return "forbidden"
         request["user_lang"] = db_user.lang          # 🌐 Dashboard tili = botdagi til (SQLite)
+        request["user"] = db_user                    # 👤 rol (qisqartirish) va ➕ yozuvlar uchun
         return None
     return authorize
 
 
+# ---------------- 🎭 rolga qarab: imkoniyatlar va qisqartirish ----------------
+def _has(role, perm_name: str) -> bool:
+    from app.core.permissions import Permission, has_permission
+    return role is not None and has_permission(role, Permission(perm_name))
+
+
+def capabilities(user) -> Dict[str, Any]:
+    """Frontend: qaysi bo'lim / tezkor amal ko'rinadi. Haqiqiy tekshiruv baribir serverda (`ai_confirm.allowed`)."""
+    role = getattr(user, "role", None)
+    if role is None:                     # testlar / eski authorizer: to'liq ko'rinish (Boss / Admin)
+        role = Role.BOSS
+    from app.handlers.ai_confirm import KIND_PERMISSION
+    from app.core.permissions import has_permission
+
+    def can(kind: str) -> bool:
+        perm = KIND_PERMISSION.get(kind)
+        perms = perm if isinstance(perm, tuple) else (perm,)
+        return perm is not None and any(has_permission(role, p) for p in perms)
+    return {"role": role.value, "name": getattr(user, "full_name", "") or "",
+            "can": {"inflow": can("inflow"), "outflow": can("outflow"), "food": can("shop"),
+                    "debt_purchase": can("debt_purchase"), "other": can("other"), "debt_pay": can("debt_pay"),
+                    "debts": _has(role, "view_debts"), "expenses": _has(role, "view_expenses"),
+                    "attendance": _has(role, "view_attendance") or _has(role, "mark_attendance"),
+                    "reports": _has(role, "download_reports")}}
+
+
+def redact(payload: Dict[str, Any], caps: Dict[str, Any]) -> Dict[str, Any]:
+    """🔒 Sklad nazoratchisi: qarzlar va xarajat summalari umuman yuborilmaydi (faqat yashirish emas)."""
+    can = caps.get("can", {})
+    kpi = payload.get("kpi", {})
+    if not can.get("debts"):
+        payload["debts"] = {"total": None, "stores_count": 0, "period_credit": 0, "period_paid": 0,
+                            "stores": [], "history": {}}
+        kpi["debt"] = {"value": None, "stores": 0}
+        cap = payload.get("capital") or {}
+        payload["capital"] = {"stock_value": cap.get("stock_value"), "debt": None, "net": None, "outflow_total": None}
+    if not can.get("expenses"):
+        kpi["food"] = {}
+        kpi["shop"] = {}
+        kpi["other"] = {"value": None, "prev": None, "delta": None, "count": 0}
+        payload["food_items"] = []
+        payload["other_categories"] = []
+        series = payload.get("series") or {}
+        for k in ("shop", "food", "other"):
+            if k in series:
+                series[k] = [0] * len(series[k])
+        if payload.get("capital"):
+            payload["capital"]["outflow_total"] = None
+    if not can.get("attendance"):
+        kpi["attendance"] = None
+    return payload
+
+
+# ---------------- ➕ tezkor kiritish (Dashboard ichidan) ----------------
+class EntryError(Exception):
+    def __init__(self, code: str, **extra: Any) -> None:
+        super().__init__(code)
+        self.code, self.extra = code, extra
+
+
+def _clean(value: Any, limit: int = 120) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _plain_html(text: str) -> str:
+    import html as _html
+    return _html.unescape(re.sub(r"<[^>]+>", "", str(text or ""))).strip()
+
+
+def parse_amount(value: Any, confirmed: bool = False) -> int:
+    """💵 Botdagi yagona qoida (`money_input.parse_uzs`): «8» / «450» -> «000 qo'shilsinmi?» chipi."""
+    from app.services.money_input import ASK, OK, parse_uzs
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = str(int(value)) if float(value).is_integer() else str(value)
+    p = parse_uzs(value)
+    if p.status == OK and p.amount and p.amount > 0:
+        return int(p.amount)
+    if p.status == ASK and p.amount and p.amount > 0:
+        if confirmed:
+            return int(p.amount)
+        raise EntryError("ask000", options=[int(p.amount) * 1000, int(p.amount)])
+    raise EntryError("bad_amount")
+
+
+def _qty(value: Any) -> float:
+    try:
+        q = float(str(value).replace(",", ".").replace(" ", ""))
+    except (TypeError, ValueError):
+        raise EntryError("bad_qty")
+    if not q > 0 or q > 10**9:
+        raise EntryError("bad_qty")
+    return q
+
+
+class EntryService:
+    """➕ Dashboard formasi -> qoralama (Draft) -> `ai_confirm.execute` (botdagi ✅ Tasdiqlash bilan bir xil)."""
+
+    def __init__(self, warehouse=None, flows=None, shop=None, pending=None, settings=None, bot=None, repo=None,
+                 debts=None, attendance=None, att_store=None, audit=None) -> None:
+        self.warehouse, self.flows, self.shop, self.pending = warehouse, flows, shop, pending
+        self.settings, self.bot, self.repo, self.debts = settings, bot, repo, debts
+        self.attendance, self.att_store, self.audit = attendance, att_store, audit
+
+    def today(self) -> date:
+        return datetime.now(self.settings.timezone).date()
+
+    def _day(self, iso: Any) -> date:
+        today = self.today()
+        if not iso:
+            return today
+        try:
+            day = date.fromisoformat(str(iso)[:10])
+        except ValueError:
+            raise EntryError("bad_date")
+        if day > today:
+            raise EntryError("future_date")
+        if day.year < today.year - 1:
+            raise EntryError("bad_date")
+        return day
+
+    async def options(self, lang: str, caps: Dict[str, Any]) -> Dict[str, Any]:
+        from app.services.i18n_names import localize_product_name, localize_unit
+        from app.services.other_expenses import DEFAULT_CATEGORIES, category_label
+        from app.services.resolve import is_food_label
+        out: Dict[str, Any] = {"ok": True, "today": self.today().isoformat(), "me": caps}
+        wh = self.warehouse
+        catalog = await wh.catalog() if wh is not None else []
+        out["products"] = [{"key": p.name, "name": localize_product_name(p.name, lang),
+                            "unit": localize_unit(p.unit, lang), "stock": _n(p.stock),
+                            "price": round(p.avg_price or 0)}
+                           for p in sorted(catalog, key=lambda p: localize_product_name(p.name, lang).casefold())]
+        from app.services.warehouse import RECIPIENT, SUPPLIER
+        for key, kind in (("suppliers", SUPPLIER), ("recipients", RECIPIENT)):
+            try:
+                out[key] = list(dict.fromkeys(await wh.directory(kind)))[:300] if wh is not None else []
+            except Exception:
+                logger.warning("Dashboard: Справочник (%s) o'qilmadi", kind, exc_info=True)
+                out[key] = []
+        out["stores"], out["open_debts"] = [], []
+        if self.debts is not None and (caps["can"].get("debts") or caps["can"].get("debt_purchase")):
+            try:
+                from app.services.resolve import FOOD_STORE
+                out["stores"] = [s for s in await self.debts.stores() if s.casefold() != FOOD_STORE.casefold()]
+                if caps["can"].get("debt_pay"):
+                    out["open_debts"] = [{"store": b.store, "debt": round(b.debt),
+                                          "label": category_label(FOOD_STORE, lang)
+                                          if b.store.casefold() == FOOD_STORE.casefold() else b.store}
+                                         for b in await self.debts.balances() if b.debt > 0.5]
+            except Exception:
+                logger.warning("Dashboard: do'konlar ro'yxati o'qilmadi", exc_info=True)
+        out["categories"] = [{"key": c, "label": category_label(c, lang)} for c, _uz, _ru in DEFAULT_CATEGORIES
+                             if not is_food_label(c)]
+        return out
+
+    async def build(self, user, body: Dict[str, Any], t: Dict[str, str]):
+        """Forma -> Draft. Xato — EntryError(kod)."""
+        from app.services.drafts import Draft
+        kind = str(body.get("kind") or "")
+        if kind not in ENTRY_KINDS:
+            raise EntryError("bad_kind")
+        day = self._day(body.get("date"))
+        confirmed = bool(body.get("confirmed_000"))
+        wh = self.warehouse
+
+        def draft(k: str, payload: Dict[str, Any]):
+            payload["notify_boss"] = body.get("notify_boss", True) is not False
+            return Draft(id="web", user_id=user.id, kind=k, payload=payload, card="", source="webapp")
+
+        if kind in ("inflow", "outflow"):
+            p = await wh.product(str(body.get("product") or ""), force=True)
+            if p is None:
+                raise EntryError("no_product")
+            qty = _qty(body.get("qty"))
+            if kind == "inflow":
+                from app.services.warehouse import SUPPLIER
+                supplier = _clean(body.get("party"), 60)
+                if not supplier:
+                    raise EntryError("need_supplier")
+                canon, similar = await wh.resolve_name(SUPPLIER, supplier)
+                if canon:
+                    supplier = canon
+                elif similar and not body.get("new_party"):
+                    raise EntryError("ambiguous_party", candidates=list(similar)[:6])
+                price = None
+                if str(body.get("price") or "").strip():
+                    price = float(parse_amount(body.get("price"), confirmed))
+                return draft("inflow", {"name": p.name, "unit": p.unit, "qty": qty, "price": price,
+                                        "supplier": supplier, "boxes": 0.0, "pack": p.pack or 1.0,
+                                        "iso": day.isoformat()})
+            from app.services.warehouse import RECIPIENT
+            if qty > p.stock + 1e-9:
+                raise EntryError("no_stock", stock=_n(max(p.stock, 0)), unit=p.unit)
+            who = _clean(body.get("party"), 60)
+            if not who:
+                raise EntryError("need_recipient")
+            canon, similar = await wh.resolve_name(RECIPIENT, who)
+            if canon:
+                who = canon
+            elif not body.get("new_party"):
+                raise EntryError("new_party" if not similar else "ambiguous_party",
+                                 candidates=list(similar or [])[:6])
+            return draft("outflow", {"name": p.name, "unit": p.unit, "qty": qty, "recipient": who,
+                                     "purpose": _clean(body.get("note"), 100), "iso": day.isoformat()})
+
+        amount_raw = body.get("amount")
+        desc = _clean(body.get("note"), 200)
+        from app.services.resolve import is_food, is_food_label
+
+        async def food(add: int, description: str):
+            old = None
+            try:
+                found = await self.shop.get_day(day)
+                old = found[1] if found and found[0] and found[1] is not None else None
+            except Exception:
+                logger.warning("Dashboard: «Магазин» kuni o'qilmadi", exc_info=True)
+            return draft("shop", {"iso": day.isoformat(), "amount": int(old or 0) + add, "old": old or 0,
+                                  "audit": False, "reason": "", "add": add, "description": description[:150]})
+
+        if kind == "food":
+            return await food(parse_amount(amount_raw, confirmed), desc)
+        if kind == "other":
+            from app.services.other_expenses import DEFAULT_CATEGORIES
+            cat = str(body.get("category") or "")
+            if cat not in [c for c, _u, _r in DEFAULT_CATEGORIES]:
+                raise EntryError("bad_category")
+            value = parse_amount(amount_raw, confirmed)
+            if is_food_label(cat):
+                return await food(value, desc)
+            if not desc:
+                raise EntryError("need_note")
+            return draft("other", {"iso": day.isoformat(), "category": cat, "description": desc, "amount": value})
+        if self.debts is None:
+            raise EntryError("not_configured")
+        store = _clean(body.get("store"), 60)
+        if not store:
+            raise EntryError("need_store")
+        if kind == "debt_purchase":
+            value = parse_amount(amount_raw, confirmed)
+            if is_food(store) and self.shop is not None:
+                return await food(value, desc)
+            canon = await self.debts.canonical_store(store)
+            return draft("debt_purchase", {"store": canon, "amount": value,
+                                           "description": desc or t["ai_debt_default_desc"], "iso": day.isoformat()})
+        canon = await self.debts.canonical_store(store)        # ✅ Qarz yopish
+        cur = await self.debts.balance(canon)
+        if cur.debt <= 0.5:
+            raise EntryError("no_debt")
+        raw = str(amount_raw or "").strip().lower()
+        value = float(cur.debt) if raw in ("", "full", "all") else float(parse_amount(amount_raw, confirmed))
+        if value > cur.debt + 0.01:
+            raise EntryError("over_debt", debt=round(cur.debt))
+        return draft("debt_pay", {"store": canon, "amount": value, "iso": day.isoformat()})
+
+    async def submit(self, user, body: Dict[str, Any], lang: str) -> Dict[str, Any]:
+        from app.handlers import ai_confirm
+        from app.services import audit_trail, cache_bus
+        from app.services.actor import reset_actor, set_actor
+        from app.services.notify import mute_boss
+        t = get_texts(lang)
+        token = set_actor(user.id, user.full_name, user.username or "", user.phone or "")   # 👤 kim kiritdi
+        try:
+            d = await self.build(user, body, t)
+            if not ai_confirm.allowed(user, d):
+                raise EntryError("denied")
+            quiet = d.payload.get("notify_boss", True) is False
+            try:
+                with mute_boss(quiet), audit_trail.quiet():
+                    detail = await ai_confirm.execute(d, t, user, self.warehouse, self.flows, self.shop,
+                                                      self.pending, self.settings, self.bot, self.repo,
+                                                      attendance=self.attendance, att_store=self.att_store,
+                                                      debts=self.debts)
+            except ai_confirm.DraftFailed as e:
+                raise EntryError("failed", message=_plain_html(e.text))
+            finally:
+                cache_bus.invalidate_all()               # ombor, «Прочие расходы», Dashboard — darhol yangi
+            notified = 0
+            if not quiet:
+                notified = await ai_confirm._boss_notice(self.bot, self.repo, user, d)
+            if self.audit is not None:
+                try:
+                    await self.audit.add(user.id, user.full_name, d.kind, str(d.payload.get("name") or
+                                         d.payload.get("store") or d.payload.get("iso") or ""), d.payload,
+                                         source="webapp")
+                except Exception:
+                    logger.exception("Audit jurnaliga yozib bo'lmadi (webapp)")
+            return {"ok": True, "kind": d.kind, "message": _plain_html(detail), "notified": notified}
+        finally:
+            reset_actor(token)
+
+    # ---------------- 📊 hisobotlar ----------------
+    async def report(self, user, kind: str, fmt: str, lang: str, rng: Range) -> Tuple[bytes, str, str]:
+        """(bayt, fayl nomi, content-type). kind: attendance | stock | deficit."""
+        import csv
+        import io
+        t = get_texts(lang)
+        stamp = self.today().strftime("%Y-%m-%d")
+        ctype = "application/pdf" if fmt == "pdf" else "text/csv; charset=utf-8"
+        if kind == "attendance":
+            from app.services.reports.attendance_pdf import WorkerRow, build_attendance_pdf, status_from_mark
+            st = await self.attendance.period_stats(rng.start, rng.end)
+            workers = [WorkerRow(w.name, int(w.came), int(w.absent), int(w.excused or 0)) for w in st.workers]
+            today = None
+            if rng.start <= self.today() <= rng.end:
+                try:
+                    peek = await self.attendance.peek_day(self.today())
+                    if peek is not None:
+                        today = {n: status_from_mark(m) for n, m in zip(*peek)}
+                except Exception:
+                    logger.warning("Dashboard: bugungi davomat o'qilmadi", exc_info=True)
+            period = (rng.start.strftime("%d.%m.%Y") if rng.start == rng.end else
+                      f"{rng.start.strftime('%d.%m.%Y')} — {rng.end.strftime('%d.%m.%Y')}")
+            if fmt == "pdf":
+                data = await asyncio.to_thread(build_attendance_pdf, t, workers, period, today,
+                                               self.settings.timezone)
+            else:
+                out = io.StringIO()
+                w = csv.writer(out)
+                w.writerow([t["att_col_name"], period])
+                w.writerow([])
+                w.writerow(["№", t["att_col_name"], t["att_col_came"], t["att_col_absent"], t["att_col_pct"],
+                            t["att_col_today"]])
+                labels = {"came": t["att_st_came"], "absent": t["att_st_absent"], "excused": t["att_st_excused"],
+                          "none": t["att_st_none"]}
+                for i, x in enumerate(sorted(workers, key=lambda x: x.name.casefold()), 1):
+                    w.writerow([i, x.name, x.came, x.missed, "" if x.pct is None else f"{x.pct:g}",
+                                labels[(today or {}).get(x.name, "none")]])
+                came, missed = sum(x.came for x in workers), sum(x.missed for x in workers)
+                w.writerow(["", "JAMI / ИТОГО", came, missed,
+                            f"{round(100.0 * came / (came + missed), 1):g}" if came + missed else "", ""])
+                data = out.getvalue().encode("utf-8-sig")
+            return data, f"davomat_{rng.start.isoformat()}_{rng.end.isoformat()}.{fmt}", ctype
+        from app.models import DeficitItem
+        from app.services.reports.csv_report import build_all_products_csv, build_deficit_csv
+        from app.services.reports.deficit_report import build_pdf, build_rows
+        catalog = await self.warehouse.catalog(force=True)
+        items = [DeficitItem(name=p.name, stock=max(float(p.stock or 0), 0.0), norm=max(float(p.min_stock or 0), 0.0),
+                             is_deficit=bool(p.is_low)) for p in catalog]
+        if kind == "deficit":
+            items = [i for i in items if i.is_deficit]
+        if fmt == "csv":
+            data = (build_deficit_csv if kind == "deficit" else build_all_products_csv)(items, t, lang)
+            return data, f"{'tanqis' if kind == 'deficit' else 'ombor'}_{stamp}.csv", ctype
+        rows = build_rows(items, catalog, lang)
+        title = t["rep_title_def"] if kind == "deficit" else t["rep_title_all"]
+        data = await asyncio.to_thread(build_pdf, rows, t, title, self.settings.timezone)
+        return data, f"{'tanqis' if kind == 'deficit' else 'ombor'}_{stamp}.pdf", ctype
+
+
+REPORT_KINDS = {"attendance": ("view_attendance", "mark_attendance"), "stock": ("download_reports",),
+                "deficit": ("download_reports",)}
+
+
+def _range_from_query(service: DashboardService, q) -> Range:
+    tf = q.get("tf", "w")
+    tf = tf if tf in TIMEFRAMES else "w"
+    try:
+        season = int(q.get("season", WINTER))
+        offset = max(-MAX_BACK, min(0, int(q.get("offset", "0"))))
+        days = int(q.get("days", "0") or 0)
+    except ValueError:
+        raise EntryError("bad_request")
+    season = season if season in SEASONS else WINTER
+    return service.last_days(days) if days in (14, 30) else shifted_range(tf, service.today(), season, offset)
+
+
 def create_app(service: DashboardService, authorize: Authorizer) -> web.Application:
+    def deny(error: str) -> web.Response:
+        return web.json_response({"ok": False, "error": error}, status=401 if error == "unauthorized" else 403)
+
     async def page(_request: web.Request) -> web.StreamResponse:
         return web.FileResponse(HTML_PATH, headers={"Cache-Control": "no-cache"})
 
     async def api(request: web.Request) -> web.Response:
         error = await authorize(request)
         if error:
-            return web.json_response({"ok": False, "error": error}, status=401 if error == "unauthorized" else 403)
+            return deny(error)
         q = request.query
         tf = q.get("tf", "w")
         tf = tf if tf in TIMEFRAMES else "w"
@@ -599,17 +976,99 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
         await sheet_sync.ensure_fresh()                  # 🔄 Dashboard so'rovidan oldin (5 s TTL)
         data = await service.raw(tf, season, offset, days if days in (14, 30) else 0)
         payload = service.render(data, lang, offset)
+        caps = capabilities(request.get("user"))
+        payload = redact(payload, caps)
+        payload["me"] = caps
         payload["lang"] = lang
         payload["ms"] = round((time.perf_counter() - started) * 1000, 1)
         return web.json_response(payload, headers={"Cache-Control": "no-store"})
 
+    def ops() -> Optional[EntryService]:
+        return getattr(service, "ops", None)
+
+    async def options(request: web.Request) -> web.Response:
+        error = await authorize(request)
+        if error:
+            return deny(error)
+        if ops() is None:
+            return web.json_response({"ok": False, "error": "not_configured"}, status=503)
+        lang = pick_lang(request.query.get("lang"), request.get("user_lang"))
+        try:
+            out = await ops().options(lang, capabilities(request.get("user")))
+        except Exception:
+            logger.exception("Dashboard: /api/options")
+            return web.json_response({"ok": False, "error": "server"}, status=500)
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+    async def entry(request: web.Request) -> web.Response:
+        error = await authorize(request)
+        if error:
+            return deny(error)
+        if ops() is None or request.get("user") is None:
+            return web.json_response({"ok": False, "error": "not_configured"}, status=503)
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError
+        except Exception:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        lang = pick_lang(body.get("lang"), request.get("user_lang"))
+        try:
+            out = await ops().submit(request["user"], body, lang)
+        except EntryError as e:
+            return web.json_response({"ok": False, "error": e.code, **e.extra},
+                                     status=403 if e.code == "denied" else 422)
+        except Exception:
+            logger.exception("Dashboard: /api/entry (%s)", body.get("kind"))
+            return web.json_response({"ok": False, "error": "server",
+                                      "message": _plain_html(get_texts(lang)["ai_fail_generic"])}, status=500)
+        return web.json_response(out)
+
+    async def report(request: web.Request) -> web.StreamResponse:
+        error = await authorize(request)
+        if error:
+            return deny(error)
+        q = request.query
+        kind, fmt = q.get("kind", ""), q.get("fmt", "pdf")
+        if kind not in REPORT_KINDS or fmt not in ("pdf", "csv") or ops() is None:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        user = request.get("user")
+        if user is not None and not any(_has(user.role, p) for p in REPORT_KINDS[kind]):
+            return deny("forbidden")
+        lang = pick_lang(q.get("lang"), request.get("user_lang"))
+        try:
+            rng = _range_from_query(service, q)
+            data, name, ctype = await ops().report(user, kind, fmt, lang, rng)
+        except EntryError:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        except Exception:
+            logger.exception("Dashboard: /api/report (%s, %s)", kind, fmt)
+            return web.json_response({"ok": False, "error": "server"}, status=500)
+        if q.get("deliver") == "chat":                   # 📨 botdan shaxsiy chatga — barcha Telegram ilovalarida
+            bot = ops().bot
+            if bot is None or user is None:
+                return web.json_response({"ok": False, "error": "not_configured"}, status=503)
+            from aiogram.types import BufferedInputFile
+            try:
+                await bot.send_document(user.id, BufferedInputFile(data, filename=name))
+            except Exception:
+                logger.exception("Dashboard: hisobotni chatga yuborib bo'lmadi")
+                return web.json_response({"ok": False, "error": "send_failed"}, status=502)
+            return web.json_response({"ok": True, "sent": name})
+        return web.Response(body=data, content_type=ctype.split(";")[0], charset="utf-8" if fmt == "csv" else None,
+                            headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                     "Cache-Control": "no-store"})
+
     async def health(_request: web.Request) -> web.Response:
         return web.Response(text="ok")
 
-    app = web.Application()
+    app = web.Application(client_max_size=64 * 1024)
     app.router.add_get("/", page)
     app.router.add_get("/dashboard", page)
     app.router.add_get("/api/dashboard", api)
+    app.router.add_get("/api/options", options)
+    app.router.add_post("/api/entry", entry)
+    app.router.add_get("/api/report", report)
     app.router.add_get("/healthz", health)
     return app
 

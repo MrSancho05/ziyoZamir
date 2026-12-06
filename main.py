@@ -24,7 +24,7 @@ from app.services.shop import ShopService
 from app.services.sheets import SheetsClient
 from app.services.other_expenses import OtherExpensesService
 from app.services.warehouse import WarehouseService
-from app.services.web_server import DashboardService, WebServer, create_app, make_authorizer
+from app.services.web_server import DashboardService, EntryService, WebServer, create_app, make_authorizer
 from app.keyboards.webapp import set_webapp_url
 from app.services.webapp_menu import sync_all_menu_buttons
 from app.storage.attendance_store import AttendanceStore
@@ -166,9 +166,10 @@ async def main() -> None:
     else:
         logging.info("AI yordamchi o'chiq: .env da GEMINI_API_KEY yo'q")
 
+    audit_log = AuditLog(db)
     dp = Dispatcher(repo=repo, store=store, sheets=sheets, settings=settings, attendance=attendance,
                     shop=shop, pending=pending, att_store=att_store, flows=flows,
-                    warehouse=warehouse, report_cache=report_cache, ai_agent=ai_agent, audit=AuditLog(db),
+                    warehouse=warehouse, report_cache=report_cache, ai_agent=ai_agent, audit=audit_log,
                     debts=debts)
 
     # outer_middleware: handler topilmasa ham ishlaydi, shuning uchun
@@ -205,6 +206,10 @@ async def main() -> None:
                                  tz=settings.timezone)
     dashboard.debts = debts                          # 💳 do'konlarga qarz KPI
     dashboard.food = food_ledger                     # 🥗 «Магазин» kataklari — faol oziq-ovqat qarzi
+    # ➕ Dashboard ichidan kiritish: botdagi «✅ Tasdiqlash» bilan bir xil yo'l (ai_confirm.execute)
+    dashboard.ops = EntryService(warehouse=warehouse, flows=flows, shop=shop, pending=pending, settings=settings,
+                                 bot=bot, repo=repo, debts=debts, attendance=attendance, att_store=att_store,
+                                 audit=audit_log)
     # 3 qatlamli kesh: har qanday yozishdan keyin ombor, «Прочие расходы» va Dashboard birga tozalanadi
     cache_bus.register(warehouse.reset_caches)
     cache_bus.register(warehouse.other.reset_cache)
