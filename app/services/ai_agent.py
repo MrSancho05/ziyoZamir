@@ -74,6 +74,17 @@ LANG_NAMES_SHORT = {"uz": "O'zbekcha (Lotin)", "cyrl": "Ўзбекча (Кири
 _TURN_START: ContextVar[Optional[float]] = ContextVar("ai_turn_start", default=None)
 
 
+def _transport_errors() -> tuple:
+    """Tarmoq uzilishi sinflari: google-genai 1.x — `httpx`, 3.x — `httpx2` (ikkalasi ham bo'lmasligi mumkin)."""
+    out = []
+    for mod in ("httpx", "httpx2"):
+        try:
+            out.append(__import__(mod).TransportError)
+        except (ImportError, AttributeError):
+            pass
+    return tuple(out)
+
+
 class AgentBusy(Exception):
     """Ikkala model ham limitda (429)."""
 
@@ -2453,7 +2464,6 @@ class AIAgent:
         (zaxiraga o'tilgach navbat oxirigacha zaxirada qoladi)."""
         import asyncio
 
-        import httpx
         from google.genai import errors
         models = [state.get("model") or self.model]
         if models[0] == self.model and self.fallback_model:
@@ -2470,7 +2480,7 @@ class AIAgent:
                     self.timeout_media if state.get("media") else self.timeout_text)
                 state["model"] = model
                 return resp
-            except (asyncio.TimeoutError, httpx.TransportError) as e:
+            except (asyncio.TimeoutError, *_transport_errors()) as e:
                 codes.append("timeout")
                 if model == self.model and self.fallback_model:
                     self._primary_down_until = time.monotonic() + PRIMARY_SKIP
