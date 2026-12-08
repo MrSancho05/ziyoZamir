@@ -90,8 +90,8 @@
   .snav button i { font-style: normal; font-size: 18px; width: 24px; text-align: center; }
   .snav button:hover { background: var(--line); color: var(--text); }
   .snav button.on { color: var(--text); background: linear-gradient(135deg, rgba(16,185,129,.22), rgba(245,158,11,.08)); box-shadow: inset 0 0 0 1px rgba(16,185,129,.35); }
-  .cta { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 15px; font-weight: 750; color: #04140d;
-    background: linear-gradient(135deg, var(--em2), var(--em)); box-shadow: 0 10px 26px -10px rgba(16,185,129,.9); }
+  .cta { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 15px; font-weight: 750; color: #FFFFFF; text-shadow: 0 1px 2px rgba(2,60,40,.45);
+    background: linear-gradient(135deg, #10B981, #059669); box-shadow: 0 10px 26px -10px rgba(16,185,129,.9); }
   .cta:hover { filter: brightness(1.06); } .cta:active { transform: scale(.98); }
   .sgroup { border: 1px solid var(--line); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 7px; background: var(--panel); }
   .sgroup > label, .sgroup > .lb { color: var(--muted); font-size: 11.5px; font-weight: 650; letter-spacing: .2px; }
@@ -108,14 +108,17 @@
   .prof b { display: block; font-size: 13.5px; } .prof span { color: var(--muted); font-size: 12px; }
   .side .foot { margin-top: auto; }
   /* ⚙️ Til / Hisobot yili / Fon — 3 ixcham tugma + popover menyular */
-  .ctl3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; position: relative; }
-  .ddb { width: 100%; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 8px 4px;
-    border-radius: 14px; border: 1px solid var(--line); background: var(--panel); font-size: 10.5px; font-weight: 700; color: var(--muted); text-align: center; line-height: 1.2;
-    transition: border-color .25s, background .25s, color .25s, transform .2s; }
-  .ddb:hover { border-color: var(--line2); color: var(--text); } .ddb:active { transform: scale(.97); }
-  .ddb > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; letter-spacing: .01em; }
-  @media (min-width: 1024px) { .ctl3 { gap: 5px; } .ddb { padding: 7px 2px; } .ddb > span { font-size: 9px; letter-spacing: 0; } .ddb em { font-size: 10.5px !important; letter-spacing: -.01em; } }
-  .ddb em { font-style: normal; color: var(--text); font-size: 11.5px; font-weight: 750; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctl3 { display: flex; flex-direction: column; gap: 8px; position: relative; }
+  .dd { position: relative; }
+  .ddb { width: 100%; min-height: 46px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px;
+    border-radius: var(--btn-r, 14px); border: 1px solid var(--line); background: var(--panel); font-size: 13px; color: var(--text); text-align: left; line-height: 1.2;
+    transition: border-color .15s, background-color .15s, color .15s, transform .15s; }
+  .ddb:hover { border-color: var(--line2); background: var(--panel3); } .ddb:active { transform: scale(.98); }
+  .ddb > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ddb::after { content: "▾"; color: var(--muted); font-size: 12px; transition: transform .2s; }
+  .dd.open .ddb::after { transform: rotate(180deg); }
+  #refresh.ddb::after { content: none; }
+  .ddb em { font-style: normal; color: var(--em2); font-size: 12px; font-weight: 600; max-width: 55%; padding: 3px 9px; border-radius: 999px; background: rgba(16,185,129,.12); flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dd.open .ddb { border-color: rgba(16,185,129,.6); background: rgba(16,185,129,.12); color: var(--text); }
   .ddm { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 60; padding: 6px; border-radius: 15px; background: var(--panel2);
     border: 1px solid var(--line2); box-shadow: 0 22px 44px -16px rgba(2, 6, 16, .6); opacity: 0; transform: translateY(-6px) scale(.98);
@@ -189,26 +192,30 @@
 
   /* ===== controls (period) ===== */
   .ctrl { padding: 6px; display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--gap); }
-  .tabs, .seasons, #tseg { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; min-width: 0;
+  .tabs, #tseg { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; min-width: 0;
     scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
-  .tabs::-webkit-scrollbar, .seasons::-webkit-scrollbar, #tseg::-webkit-scrollbar { display: none; }
-  .tabs { position: relative; }
-  .tabs button { flex: 1 0 auto; position: relative; z-index: 1; padding: 9px 12px; border-radius: 13px; font-weight: 650; font-size: 12.5px; color: var(--muted); transition: color .3s; white-space: nowrap; }
-  .tabs button.on { color: #fff; }
-  .pill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 13px; z-index: 0;
-    background: linear-gradient(135deg, rgba(16,185,129,.95), rgba(5,150,105,.95)); box-shadow: 0 6px 20px -6px rgba(16,185,129,.8);
-    transition: transform .5s var(--ease), width .5s var(--ease); }
-  .seasons { display: none; } .seasons.open { display: flex; }
+  .tabs::-webkit-scrollbar, #tseg::-webkit-scrollbar { display: none; }
+  /* 5 teng, siljimaydigan tugma: faol holat — tugmaning o'zida (0 ms, sirpanuvchi indikatorsiz) */
+  .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; }
+  .tabs button { padding: 9px 4px; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background-color .15s ease, color .15s ease; }
+  .tabs button:hover { background: var(--line); color: var(--text); }
+  .tabs button.on, .tabs button.on:hover { color: #fff; background: linear-gradient(135deg, #10B981, #059669); box-shadow: 0 6px 18px -8px rgba(16,185,129,.8); }
   #tseg button { flex: 1 0 auto; }
-  .seasons button { flex: 1 0 auto; white-space: nowrap; padding: 7px 10px; border-radius: 11px; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); transition: all .3s var(--ease); }
-  .seasons button.on { color: var(--text); border-color: rgba(245,158,11,.55); background: rgba(245,158,11,.12); }
+  /* ikkinchi qator: 4 ustunli teng setka (Mavsum tanlanganda silliq ochiladi) */
+  .seasons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; max-height: 0; opacity: 0; overflow: hidden; margin-top: -6px; pointer-events: none;
+    transition: max-height .25s var(--ease), opacity .2s ease, margin-top .25s var(--ease); }
+  .seasons.open { max-height: 52px; opacity: 1; margin-top: 0; pointer-events: auto; }
+  .seasons button { padding: 8px 4px; font-size: 12px; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease; }
+  .seasons button.on { color: var(--text); border-color: rgba(245,158,11,.55); background: rgba(245,158,11,.14); }
   .nav { display: flex; align-items: center; gap: 8px; }
   .nav button.arrow { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line); font-size: 16px; flex: none; }
   .nav button.arrow:disabled { opacity: .3; cursor: default; }
   .period { flex: 1; text-align: center; min-width: 0; }
   .period b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .period span { color: var(--muted); font-size: 11.5px; }
-  @media (min-width: 1024px) { .ctrl { flex-direction: row; align-items: center; } .ctrl .tabs { flex: 1.3 1 0; } .ctrl .nav { flex: 1 1 0; min-width: 190px; } .ctrl .seasons.open { flex: 1 1 0; } .ctrl #tseg { flex: .8 1 0; } }
+  @media (min-width: 1024px) { .ctrl { flex-direction: row; flex-wrap: wrap; align-items: center; } .ctrl .tabs { flex: 1.3 1 0; } .ctrl .nav { flex: 1 1 0; min-width: 190px; } .ctrl .seasons { flex: 1 1 100%; order: 9; } .ctrl #tseg { flex: .8 1 0; } }
 
   /* ===== stagger ===== */
   .st { opacity: 0; transform: translateY(22px) scale(.96); will-change: transform, opacity;
@@ -468,10 +475,23 @@
   @media (min-width: 768px) { .toast { left: calc(50% + var(--side) / 2); } }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .gate { padding: 40px 20px; text-align: center; margin: 18vh auto 0; max-width: 460px; } .gate div { font-size: 46px; }
+
+  /* ===== 🎛 yagona tugma tizimi: bir xil shrift, og'irlik (600), radius va hover/active ===== */
+  :root { --btn-r: 13px; }
+  .cta, .ddb, .ddl button, .tabs button, .seasons button, .mini button, .fchips button, .subtabs button, .snav button, .sgroup, .exp, .nav button.arrow, #tseg button {
+    font-family: inherit; font-weight: 600; }
+  .cta, .ddb, .tabs button, .seasons button, .mini button, .fchips button, .subtabs button, .snav button, .ddl button, #tseg button, .nav button.arrow { border-radius: var(--btn-r); }
+  .cta { padding: 12px 16px; }
+  button:not(:disabled):active { transform: scale(.98); }
+  #pbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 200; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  #pbar.on { opacity: 1; }
+  #pbar::after { content: ""; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, var(--em2), var(--gold), transparent); animation: pbar 1s linear infinite; }
+  @keyframes pbar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 </style>
 </head>
 <body>
 <canvas id="fx" aria-hidden="true"></canvas>
+<div id="pbar" aria-hidden="true"></div>
 <div class="aura" aria-hidden="true"></div>
 
 <!-- ☰ mobil drawer = desktop sidebar -->
@@ -491,7 +511,7 @@
     <div class="dd" id="ddTheme"><button class="ddb" type="button" aria-haspopup="menu" aria-expanded="false"><span id="lTheme"></span><em id="vTheme"></em></button>
       <div class="ddm" role="menu"><div class="ddl" id="themeSeg"><button data-t="dark" role="menuitemradio"></button><button data-t="light" role="menuitemradio"></button><button data-t="system" role="menuitemradio"></button></div></div></div>
   </div>
-  <button class="sgroup" id="refresh" style="flex-direction:row;align-items:center;justify-content:center;font-weight:700;cursor:pointer"></button>
+  <button class="sgroup ddb" id="refresh" type="button" style="justify-content:flex-start"></button>
   <div class="foot2 foot" id="foot"></div>
 </aside>
 <div class="shade drawer" id="dshade"></div>
@@ -509,7 +529,7 @@
       <button class="icobtn" id="eye2" aria-label="eye">👁</button><button class="icobtn" id="refresh2" aria-label="refresh">🔄</button></div>
 
     <section class="glass ctrl st" id="ctrl" style="--idx:0">
-      <div class="tabs" id="tabs"><span class="pill" id="pill"></span></div>
+      <div class="tabs" id="tabs"></div>
       <div class="seasons" id="seasons"></div>
       <div class="nav"><button class="arrow" id="prev" aria-label="prev">‹</button>
         <div class="period"><b id="period">—</b><span id="range"></span></div>
@@ -715,6 +735,11 @@
       partialErr: "Часть данных не удалось прочитать", mln: "млн", mlrd: "млрд", ming: "тыс",
       dIn: "📥 Приходы", dOut: "📤 Расходы", dFood: "🥗 Операции по питанию", dWh: "📦 Товары склада", dLow: "🚨 Дефицитные товары", dMaster: "👷 Мастер: ", dOther: "💸 Прочие расходы" },
   };
+  // {n}/{k}/{m} (va kirillchaga o'tib qolgan {н}/{к}/{м}) — haqiqiy son bilan; qolgan {...} hech qachon ko'rinmaydi
+  const CYR_KEY = { "н": "n", "к": "k", "м": "m" };
+  function fillTpl(tpl, vals) {
+    return String(tpl).replace(/\{([^{}]{1,8})\}/g, (_, k) => { const key = CYR_KEY[k] || k; return vals[key] === undefined ? "" : String(vals[key]); }).replace(/\s{2,}/g, " ").trim();
+  }
   function toCyrl(s) {
     const map = { a: "а", b: "б", d: "д", e: "е", f: "ф", g: "г", h: "ҳ", i: "и", j: "ж", k: "к", l: "л", m: "м",
       n: "н", o: "о", p: "п", q: "қ", r: "р", s: "с", t: "т", u: "у", v: "в", x: "х", y: "й", z: "з", c: "с", w: "в" };
@@ -740,7 +765,8 @@
       return out;
     });
   }
-  const deepCyrl = v => typeof v === "string" ? toCyrl(v) : Array.isArray(v) ? v.map(deepCyrl)
+  const toCyrlSafe = s => String(s).split(/(\{[A-Za-z]\w*\})/).map(x => /^\{[A-Za-z]\w*\}$/.test(x) ? x : toCyrl(x)).join("");   // {n} {k} {m} tegilmaydi
+  const deepCyrl = v => typeof v === "string" ? toCyrlSafe(v) : Array.isArray(v) ? v.map(deepCyrl)
     : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deepCyrl(x)])) : v;
   I18N.cyrl = deepCyrl(I18N.uz);
   I18N.cyrl.kindsSub = I18N.uz.kindsSub; I18N.cyrl.mIn = I18N.uz.mIn; I18N.cyrl.mOut = I18N.uz.mOut;   // varaq nomlari — asl holida
@@ -887,15 +913,13 @@
   document.addEventListener("keydown", e => { if (e.key === "Escape") goBack(); });
 
   // ---------- ⏱ davr boshqaruvi ----------
-  const tabs = $("tabs"), pill = $("pill"), seasonsEl = $("seasons");
+  const tabs = $("tabs"), seasonsEl = $("seasons");
   TF.forEach(tf => { const b = document.createElement("button"); b.dataset.tf = tf; tabs.appendChild(b); });
   [0, 1, 2, 3].forEach(i => { const b = document.createElement("button"); b.dataset.s = i; seasonsEl.appendChild(b); });
   $("tseg").innerHTML = `<button data-d="0"></button><button data-d="14"></button><button data-d="30"></button>`;
   function syncControls() {
     const btns = [...tabs.querySelectorAll("button")];
     btns.forEach(b => b.classList.toggle("on", b.dataset.tf === state.tf));
-    const on = btns.find(b => b.dataset.tf === state.tf);
-    if (on && on.offsetWidth) { pill.style.width = on.offsetWidth + "px"; pill.style.transform = `translateX(${on.offsetLeft}px)`; }
     seasonsEl.classList.toggle("open", state.tf === "s");
     [...seasonsEl.children].forEach(b => b.classList.toggle("on", Number(b.dataset.s) === state.season));
     [...$("tseg").children].forEach(b => b.classList.toggle("on", Number(b.dataset.d) === state.days));
@@ -977,7 +1001,7 @@
   function setLang(l) { if (!I18N[l]) return; LANG = l; L = I18N[l]; applyStatic(); }
   $("lsw").addEventListener("click", e => { const b = e.target.closest("button"); if (!b || b.dataset.l === LANG) return; haptic("medium");
     pinned = b.dataset.l; try { localStorage.setItem("zz_lang", pinned); } catch (err) {}
-    setLang(pinned); state.opts = null; if (state.data) render(state.data); load(); });
+    setLang(pinned); state.opts = null; pcache.clear(); warmed = false; if (state.data) render(state.data); load(); });
   setLang(LANG);
 
   // ---------- 🔄 sinxron holati ----------
@@ -1173,7 +1197,7 @@
     c.off("click"); c.on("click", p => { if (!p.name || !state.data) return; drillCategory(p.name, "out"); });
     const g = chart("c-gauge"); if (!g) return;
     const cnt = d.warehouse_count || 0, score = cnt ? Math.round((cnt - (d.low_count || 0)) * 100 / cnt) : 0;
-    const hs = $("healthSub"); if (hs) hs.innerHTML = cnt ? `<b>${esc(L.health)}</b> · ${esc(L.healthSub.replace("{n}", cnt).replace("{k}", Math.max(0, cnt - (d.low_count || 0))))}${d.low_count ? ` <span class="low">${esc(L.healthLow.replace("{m}", d.low_count))}</span>` : ""}` : "";
+    const hs = $("healthSub"); if (hs) hs.innerHTML = cnt ? `<b>${esc(L.health)}</b> · ${esc(fillTpl(L.healthSub, { n: cnt, k: Math.max(0, cnt - (d.low_count || 0)), m: d.low_count || 0 }))}${d.low_count ? ` <span class="low">${esc(fillTpl(L.healthLow, { m: d.low_count, n: cnt, k: Math.max(0, cnt - d.low_count) }))}</span>` : ""}` : "";
     g.setOption({ series: [{ type: "gauge", startAngle: 200, endAngle: -20, min: 0, max: 100, radius: "96%", center: ["50%", "72%"],
       progress: { show: true, width: 12, roundCap: true, itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: "#EF4444" }, { offset: .5, color: "#F59E0B" }, { offset: 1, color: "#10B981" }]), shadowBlur: 14, shadowColor: "rgba(16,185,129,.5)" } },
       axisLine: { roundCap: true, lineStyle: { width: 12, color: [[1, gridColor()]] } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false }, pointer: { show: false },
@@ -1615,7 +1639,7 @@
       const res = await fetch("api/entry", { method: "POST", headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": tg ? tg.initData : "" }, body: JSON.stringify(body) });
       const j = await res.json().catch(() => ({ ok: false, error: "server" }));
       if (j.ok) {
-        notifyH("success"); closeModal(); toast(`${L.saved} · ${j.message || ""}`.trim()); state.opts = null; load(); return;
+        notifyH("success"); closeModal(); toast(`${L.saved} · ${j.message || ""}`.trim()); state.opts = null; pcache.clear(); load(); return;
       }
       notifyH("error");
       if (j.error === "ask000") { const id = $("f-price") && val("f-price") ? "f-price" : "f-amount"; moneyPreview(id); err.textContent = L.add000; return; }
@@ -1640,27 +1664,61 @@
     document.querySelectorAll("#main > :not(.phead)").forEach(e => { e.hidden = true; }); $("main").querySelector(".phead").style.setProperty("display", "none", "important");
     $("main").insertAdjacentHTML("beforeend", `<div class="gate glass st"><div>${icon}</div><h2>${esc(title)}</h2><p style="color:var(--muted)">${esc(text)}</p></div>`);
   }
+  // ⚡ davr keshi: Map(kalit = til + yil/davr + mavsum + offset + kunlar) -> {data, at}; keshdan 0 ms, eskirsa fonda yangilanadi
+  const pcache = new Map(), STALE_MS = 30000;
+  let loadCtl = null, warmed = false;
+  const pkey = q => q.toString();
+  async function fetchPeriod(q, signal) {
+    const res = await fetch("api/dashboard?" + q, { headers: { "X-Telegram-Init-Data": tg ? tg.initData : "" }, signal });
+    const data = await res.json().catch(() => ({ ok: false }));
+    return { res, data };
+  }
+  function prewarm() {               // boshqa davrlar jim, ketma-ket (tarmoqni band qilmaydi)
+    if (warmed) return; warmed = true;
+    const base = { tf: state.tf, season: state.season, offset: 0, days: 0 };
+    const jobs = ["d", "w", "m", "s", "y"].map(tf => ({ ...base, tf }));
+    (async () => {
+      for (const j of jobs) {
+        const q = new URLSearchParams({ tf: j.tf, season: j.season, offset: 0, days: 0 }); q.set("lang", LANG); if (!pinned) q.delete("lang");
+        if (pcache.has(pkey(q))) continue;
+        await new Promise(r => (window.requestIdleCallback || setTimeout)(r, { timeout: 1500 }));
+        try { const { res, data } = await fetchPeriod(q); if (res.ok && data.ok) pcache.set(pkey(q), { data, at: Date.now() }); } catch (e) {}
+      }
+    })();
+  }
   async function load(opts = {}) {
     const initData = tg ? tg.initData : "";
     if (!initData) { gate("🔒", L.gateTitle, L.gateText); return; }
     const id = ++state.reqId;
-    setSync("busy"); if (!state.data) { $("kpis").classList.add("skeleton"); $("hero").classList.add("skeleton"); }
+    if (loadCtl) loadCtl.abort();                                    // eskirgan so'rov bekor qilinadi
+    const ctl = loadCtl = new AbortController();
     const q = periodQuery(); if (!pinned) q.delete("lang");          // aks holda server botdagi tilni (SQLite) tanlaydi
+    const key = pkey(q), hit = pcache.get(key);
+    if (opts.manual) pcache.clear();
+    if (hit && !opts.manual) {
+      render(hit.data); setSync("ok");                               // ⚡ 0 ms
+      if (Date.now() - hit.at < STALE_MS) { $("pbar").classList.remove("on"); return; }
+    } else {
+      setSync("busy"); if (!state.data) { $("kpis").classList.add("skeleton"); $("hero").classList.add("skeleton"); }
+    }
+    $("pbar").classList.add("on");
     try {
-      const res = await fetch("api/dashboard?" + q, { headers: { "X-Telegram-Init-Data": initData } });
-      const data = await res.json().catch(() => ({ ok: false }));
+      const { res, data } = await fetchPeriod(q, ctl.signal);
       if (id !== state.reqId) return;
       if (res.status === 403) { gate("⛔", L.noAccess, L.forbidden); return; }
       if (res.status === 401) { gate("🔒", L.gateTitle, L.gateText); return; }
       if (!data.ok) throw new Error(data.error || res.status);
+      pcache.set(key, { data, at: Date.now() }); if (pcache.size > 80) pcache.delete(pcache.keys().next().value);
       if (data.lang && data.lang !== LANG) setLang(data.lang);
       render(data); setSync("ok");
       if (data.errors && data.errors.length) toast(`⚠️ ${L.partialErr}`); else if (opts.manual) toast(`✅ ${L.synced} · ${data.generated_at}`);
+      prewarm();
     } catch (e) {
-      if (id === state.reqId) { toast(`⚠️ ${L.err}`); setSync("err"); }
+      if (e && e.name === "AbortError") return;
+      if (id === state.reqId) { if (!hit) toast(`⚠️ ${L.err}`); setSync(hit ? "ok" : "err"); }
       console.error(e);
     } finally {
-      if (id === state.reqId) { $("kpis").classList.remove("skeleton"); $("hero").classList.remove("skeleton"); }
+      if (id === state.reqId) { $("pbar").classList.remove("on"); $("kpis").classList.remove("skeleton"); $("hero").classList.remove("skeleton"); }
     }
   }
   function render(d) {
