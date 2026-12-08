@@ -42,13 +42,6 @@ class AccessMiddleware(BaseMiddleware):
             if user.full_name != tg_user.full_name or user.username != tg_user.username:
                 await self._repo.update_profile(user.id, tg_user.full_name, tg_user.username)
                 user = replace(user, full_name=tg_user.full_name, username=tg_user.username)
-            # 🎭 Rolni sinash: haqiqiy admin vaqtincha boshqa rol ko'rinishida (bazadagi rol o'zgarmaydi)
-            override = self._store.get_role_override(user.id) if self._store is not None else None
-            if override is not None:
-                if user.role == Role.ADMIN:
-                    user = replace(user, role=override, real_role=Role.ADMIN)
-                else:
-                    self._store.clear_role_override(user.id)
             data["user"] = user
             data["lang"] = user.lang
             data["t"] = get_texts(user.lang)

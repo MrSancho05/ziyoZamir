@@ -19,7 +19,6 @@ class UserStore:
         self._drafts: dict[int, AttendanceDraft] = {}
         self._draft_locks: dict[int, asyncio.Lock] = {}
         self._awaiting: dict[int, tuple[str, int, float]] = {}
-        self._role_override: dict[int, Role] = {}    # 🎭 admin -> sinalayotgan rol (faqat xotirada)
         self._money: dict[int, dict] = {}            # «000 qo'shilsinmi?» javobi kutilmoqda (FSM bo'lmagan oqimlar)
         self._audit: dict[int, dict] = {}            # do'kon xarajati tuzatishi: sabab kutilmoqda
 
@@ -64,16 +63,6 @@ class UserStore:
 
     def clear_awaiting(self, user_id: int) -> None:
         self._awaiting.pop(user_id, None)
-
-    # --- 🎭 Rolni sinash (bazadagi rol o'zgarmaydi) ---
-    def set_role_override(self, user_id: int, role: Role) -> None:
-        self._role_override[user_id] = role
-
-    def get_role_override(self, user_id: int) -> Role | None:
-        return self._role_override.get(user_id)
-
-    def clear_role_override(self, user_id: int) -> None:
-        self._role_override.pop(user_id, None)
 
     # --- do'kon xarajati: Bossga yuborilgan kun tahrirlanganda sabab kutilmoqda ---
     def set_audit(self, user_id: int, data: dict) -> None:

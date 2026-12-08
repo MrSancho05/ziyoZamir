@@ -35,6 +35,7 @@ router = Router(name="ai_confirm")
 
 W, E = Permission.MANAGE_WAREHOUSE, Permission.MARK_EXPENSES
 WR = (Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS)       # 👔 Boss ham: 📥 Kirim, 🏪 Do'kon qarzi
+WD = (Permission.MANAGE_WAREHOUSE, Permission.MANAGE_DEBTS)   # 👔 Boss ham: tugmali Qarz / Do'kon CRUD
 KIND_PERMISSION = {
     "inflow": WR, "outflow": Permission.MAKE_OUTFLOW, "product": W, "adjust": W, "price": W, "other": W,
     "del_in": W, "del_out": W, "edit_in": W, "edit_out": W, "del_other": W, "edit_other": W,
@@ -43,7 +44,7 @@ KIND_PERMISSION = {
     "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
     "debt_close_months": Permission.MANAGE_DEBTS, "store_month_pdf": Permission.MANAGE_DEBTS,
     "food_tx": E,
-    "store_add": W, "store_rename": W, "store_del": W, "debt_edit": W, "debt_del": W,
+    "store_add": WD, "store_rename": WD, "store_del": WD, "debt_edit": WD, "debt_del": WD,
     "rollover": Permission.MANAGE_USERS,
 }
 

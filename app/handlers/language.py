@@ -8,6 +8,7 @@ from app.keyboards.reply import main_menu_kb
 from app.locales.texts import TEXTS, all_texts, get_texts
 from app.models import User
 from app.services.access import register_access_request
+from app.services.webapp_menu import sync_user_menu_button
 from app.storage.users import UserRepository
 
 router = Router(name="language")
@@ -32,6 +33,7 @@ async def set_language(callback: CallbackQuery, callback_data: LangCb, repo: Use
     if user is not None:
         await repo.set_lang(user.id, code)
         await callback.message.answer(t["lang_changed"], reply_markup=main_menu_kb(t, user.role, user.real_role))
+        await sync_user_menu_button(bot, user.id, user.role, code)        # 🔘 tugma nomi va Mini App tili
         await callback.answer()
         return
 

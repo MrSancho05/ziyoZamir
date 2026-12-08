@@ -7,6 +7,7 @@ from app.handlers import (
     ai_lists,
     attendance,
     analytics,
+    debt_manage,
     deficit,
     download,
     fallback,
@@ -21,16 +22,16 @@ from app.handlers import (
     roles,
     shop,
     start,
-    top_products,
     warehouse,
 )
 
 router = Router(name="root")
 router.include_routers(
     money.router,       # 💵 «000 qo'shilsinmi?» (barcha oqimlar uchun yagona)
-    roles.router,       # 🎭 Rolni sinash / 🔙 Adminga qaytish / ❓ Yordam
+    roles.router,       # ❓ Yordam
     profile.router,     # 📱 telefonni tasdiqlash (request_contact) / Admin: telefonni tahrirlash
     master.router,      # 🧰 Usta: faqat 3 tugma va o'z chiqimi (boshqa bo'limlardan OLDIN)
+    debt_manage.router,   # 🏪 / 💳 tugmali CRUD (Boss, Admin) — AI siz
     menus.router,       # 🧸 ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 / 💳 / 📊 / 💰 / 📅
     reports.router,     # Boss/Admin hisobotlari: Batafsil <-> Qisqacha (joyida tahrirlash)
     warehouse.router,
@@ -42,7 +43,6 @@ router.include_routers(
     analytics.router,
     shop.router,
     my_attendance.router,
-    top_products.router,
     deficit.router,
     download.router,
     history.router,     # 🗂 Yozuvlarni tahrirlash / o'chirish (menyu)

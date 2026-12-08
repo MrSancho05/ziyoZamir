@@ -18,7 +18,7 @@ class Permission(str, Enum):
     MARK_EXPENSES = "mark_expenses"
     VIEW_OWN_ATTENDANCE = "view_own_attendance"
     VIEW_EXPENSES = "view_expenses"
-    VIEW_TOP_PRODUCTS = "view_top_products"   # "Top mahsulotlar": FAQAT admin
+    VIEW_ANALYTICS = "view_analytics"         # 🔎 Davomat tahlili / 📈 Xarajat tahlili: FAQAT Boss
     MANAGE_WAREHOUSE = "manage_warehouse"     # Kirim / Chiqim / Mahsulotlar: FAQAT admin va sklad nazoratchisi
     MAKE_OUTFLOW = "make_outflow"             # 📤 Chiqim: admin, sklad nazoratchisi va usta
     USE_AI = "use_ai"                         # 🤖 AI yordamchi (matn / ovoz): admin, boss, sklad, usta — o'z ruxsatlari doirasida
@@ -41,7 +41,6 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.VIEW_ATTENDANCE,
         Permission.VIEW_EXPENSES,
         Permission.MARK_EXPENSES,
-        Permission.VIEW_TOP_PRODUCTS,
         Permission.MANAGE_WAREHOUSE,
         Permission.MAKE_OUTFLOW,
         Permission.USE_AI,
@@ -51,6 +50,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     }),
     # 👔 Boss: tahlil + 📥 Kirim, 📤 Chiqim, 🥗 Oziq-ovqat, 🏪 Do'kon qarzi, ✅ Qarz yopish (tugma va AI orqali)
     Role.BOSS: frozenset({
+        Permission.VIEW_ANALYTICS,
         Permission.VIEW_DEFICIT,
         Permission.DOWNLOAD_REPORTS,
         Permission.VIEW_ATTENDANCE,

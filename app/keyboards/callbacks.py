@@ -58,11 +58,6 @@ class MyCb(CallbackData, prefix="my"):
     action: str  # this | prev
 
 
-class TopCb(CallbackData, prefix="top"):
-    """"Top mahsulotlar" (faqat admin): davr tanlash."""
-    period: str   # 30 | 90 | all
-
-
 class WhCb(CallbackData, prefix="wh"):
     """Sklad (Kirim / Chiqim / Mahsulotlar). i — ro'yxatdagi tartib raqami (holatda saqlangan ro'yxat bo'yicha)."""
     a: str          # amal: cat | cats | pg | p | new | mode | lp | who | whonew | skip | more | rm | dl | cart | save
@@ -78,9 +73,12 @@ class RepCb(CallbackData, prefix="rp"):
     s: str = "brief"   # brief | detail | shop | wh | att
 
 
-class RoleCb(CallbackData, prefix="role"):
-    """Admin uchun 🎭 Rolni sinash: vaqtincha boshqa rol ko'rinishiga o'tish."""
-    r: str          # boss | storekeeper | worker | admin (qaytish)
+class DmCb(CallbackData, prefix="dg"):
+    """💳 Qarz / 🏪 do'kon boshqaruvi (tugmalar): a — amal, i — do'kon indeksi, p — sahifa, e — yozuv id."""
+    a: str
+    i: int = -1
+    p: int = 0
+    e: int = 0
 
 
 class AiCb(CallbackData, prefix="ai"):

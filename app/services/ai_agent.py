@@ -311,6 +311,11 @@ def sees_prices(role: Optional[Role]) -> bool:
     return has_permission(role, Permission.MANAGE_WAREHOUSE) or has_permission(role, Permission.VIEW_EXPENSES)
 
 
+def _non_admin(*perms: Permission) -> Callable[[Optional[Role]], bool]:
+    """🔎 Davomat / 🥗 xarajat tahlili: Admin uchun yo'q (faqat Boss va ruxsati bor rollar)."""
+    return lambda role: ai_allowed(role) and role != Role.ADMIN and any(has_permission(role, p) for p in perms)
+
+
 def _writer(*perms: Permission) -> Callable[[Optional[Role]], bool]:
     """Yozuvchi vosita: rol AI ga ruxsatli va berilgan ruxsatlardan kamida bittasi bor."""
     return lambda role: ai_allowed(role) and any(has_permission(role, p) for p in perms)
@@ -404,9 +409,9 @@ class AIAgent:
             Tool("warehouse_movements", "Davr bo'yicha kirim (Приход) va chiqim (Расход): soni, summasi, eng katta "
                  "mahsulotlar; bugungi qatorlar ham.", period, ["start_date"], execs, self._t_flows),
             Tool("shop_expenses", "🥗 Oziq-ovqat xarajati davr bo'yicha: jami, kunlar, summa kiritilmagan kunlar.",
-                 period, ["start_date"], _perm(Permission.VIEW_EXPENSES, Permission.MARK_EXPENSES), self._t_shop),
+                 period, ["start_date"], _non_admin(Permission.VIEW_ANALYTICS, Permission.MARK_EXPENSES), self._t_shop),
             Tool("other_expenses", "🧾 Boshqa xarajatlar (Прочие расходы) davr bo'yicha: jami, kategoriyalar.",
-                 period, ["start_date"], _perm(Permission.VIEW_EXPENSES, Permission.MANAGE_WAREHOUSE),
+                 period, ["start_date"], _non_admin(Permission.VIEW_ANALYTICS, Permission.MANAGE_WAREHOUSE),
                  self._t_other),
             Tool("period_report", "📅 ISTALGAN DAVR uchun yig'ma raqamlar: kirim, chiqim, xarajat (oziq-ovqat + "
                  "boshqa), qarz (davrda olingan / to'langan + HOZIRGI aktiv to'lanmagan qarz) va qoldiq (ombor "
@@ -423,7 +428,7 @@ class AIAgent:
                   "history": {"type": S, "description": "yes — to'lov / yopilish tarixi ham (faqat aniq so'ralsa)"}},
                  [], _perm(Permission.VIEW_EXPENSES, Permission.VIEW_DEBTS), self._t_period_report),
             Tool("attendance_summary","Davomat davr bo'yicha: har bir ishchi necha kun keldi / kelmadi.",
-                 period, ["start_date"], _perm(Permission.VIEW_ATTENDANCE), self._t_att),
+                 period, ["start_date"], _non_admin(Permission.VIEW_ANALYTICS), self._t_att),
             Tool("payroll_summary", "Oy bo'yicha maosh hisobi (davomat asosida): oylik, ushlanma, to'lanadigan.",
                  {"year": {"type": N, "description": "Yil"}, "month": {"type": N, "description": "Oy (1-12)"}},
                  [], _perm(Permission.VIEW_ATTENDANCE), self._t_payroll),
@@ -532,16 +537,12 @@ class AIAgent:
                                                             "benzin quyildi», «Ustalar tushligi (6 kishi)», «Sex "
                                                             "elektr energiyasi uchun to'lov»"}, "date": day},
                  ["amount", "description"], _writer(Permission.MANAGE_WAREHOUSE), self._w_other, True),
-            Tool("top_products", "🏆 Eng ko'p aylanadigan mahsulotlar (ABCD reyting: chiqim miqdori, chiqim va kirim "
-                 "soni bo'yicha). days: oxirgi necha kun (7, 30, 90; bo'sh — barcha vaqt).",
-                 {"days": {"type": N, "description": "Oxirgi necha kun (ixtiyoriy)"}}, [],
-                 _perm(Permission.VIEW_TOP_PRODUCTS), self._t_top),
             Tool("open_live_dashboard", "📊 Jonli Dashboard (Telegram Mini App) tugmasini yuborish. Foydalanuvchi "
                  "«dashboardni och», «grafiklarni ko'rsat», «открой дашборд» desa — darhol chaqiring.", {}, [],
                  lambda r: ai_allowed(r) and r in (Role.ADMIN, Role.BOSS, Role.STOREKEEPER), self._t_dashboard),
             Tool("export_file", "📄 Hisobotni PDF yoki CSV fayl qilib yuborish. report: deficit (tanqis), all_stock "
                  "(barcha qoldiqlar), unpriced (narxsiz kirimlar), debts (do'konlarga qarz), other_expenses, "
-                 "shop_expenses, attendance, payroll, new_products, top_products yoki last_list (oxirgi ro'yxat).",
+                 "shop_expenses, attendance, payroll, new_products yoki last_list (oxirgi ro'yxat).",
                  {"report": {"type": S, "description": "Hisobot turi (yuqoridagilardan biri)"},
                   "file_format": {"type": S, "description": "pdf yoki csv"},
                   "start_date": {"type": S, "description": "Davr boshi YYYY-MM-DD (xarajat / davomat uchun)"},
@@ -1604,13 +1605,6 @@ class AIAgent:
                  for i in result.get("items", [])],
                 lambda r: f"{_esc(str(r[0]))} · <b>{_esc(str(r[1]))}</b> · {_esc(str(r[2]))}",
                 "yangi_mahsulotlar")
-        if tool == "top_products":
-            return ai_lists.from_rows(
-                title, ["#", t["ai_col_class"], t["col_name"], t["ai_col_out"], t["ai_col_ops"]],
-                [[i["rank"], i["class"], i["display_name"], i["out_qty"], i["out_count"] + i["in_count"]]
-                 for i in result.get("items", [])],
-                lambda r: f"<b>{_esc(str(r[1]))}</b> · {_esc(str(r[2]))} — 📤 {_n(r[3])} "
-                          f"({r[4]})", "top_mahsulotlar")
         if tool == "find_entries":
             outs = result.get("kind") == "outflow" or any("recipient" in e for e in result.get("entries", []))
             party_col = t["ai_col_recipient"] if outs else t["ai_col_supplier"]
@@ -1626,7 +1620,7 @@ class AIAgent:
         return None
 
     _LIST_KEYS = ("items", "matches", "stores", "rows", "workers", "entries")
-    _ANALYTIC = {"top_products", "stock_value", "low_stock_products", "products_in_category", "warehouse_movements", "shop_expenses",
+    _ANALYTIC = {"stock_value", "low_stock_products", "products_in_category", "warehouse_movements", "shop_expenses",
                  "other_expenses", "attendance_summary", "payroll_summary", "get_supplier_debts", "unpriced_inflows",
                  "new_products_log"}
 
@@ -1684,10 +1678,9 @@ class AIAgent:
             "attendance": ("attendance_summary", lambda: self._t_att(ctx, **args)),
             "payroll": ("payroll_summary", lambda: self._t_payroll(ctx)),
             "new_products": ("new_products_log", lambda: self._t_new(ctx, **args)),
-            "top_products": ("top_products", lambda: self._t_top(ctx)),
         }
-        perm = {"top_products": Permission.VIEW_TOP_PRODUCTS, "other_expenses": Permission.VIEW_EXPENSES, "shop_expenses": Permission.VIEW_EXPENSES,
-                "attendance": Permission.VIEW_ATTENDANCE, "payroll": Permission.VIEW_ATTENDANCE,
+        perm = {"other_expenses": Permission.VIEW_ANALYTICS, "shop_expenses": Permission.VIEW_ANALYTICS,
+                "attendance": Permission.VIEW_ANALYTICS, "payroll": Permission.VIEW_ATTENDANCE,
                 "debts": Permission.VIEW_DEBTS}
         if rep in ("deficit", "all_stock") and self._wh is not None:
             # 📄 menyudagi tugmalar bilan AYNAN bir xil generator (DejaVu PDF / utf-8-sig CSV), nomlar to'liq
@@ -2224,19 +2217,6 @@ class AIAgent:
         card = t["ai_d_debt_all"].format(lines="\n".join(lines), total=_n(sum(b.debt for b in open_)))
         return self._draft(ctx, "debt_settle_all", {"stores": [[b.store, b.debt] for b in open_],
                                                     "iso": self.today().isoformat()}, card)
-
-    # ---- 🏆 top mahsulotlar ----
-    async def _t_top(self, ctx: Ctx, days: Any = None) -> Any:
-        from app.services.top_products import build_report
-        if self._flows is None:
-            return {"error": "not configured"}
-        d = int(_num(days) or 0) or None
-        tables = await self._flows.tables()
-        rep = build_report(tables.get("inflow"), tables.get("outflow"), self.today(), d)
-        return {"period_days": d or "all", "items": [
-            {"rank": s.rank, "class": s.cls, "name": s.name, "display_name": localize_product_name(s.name, ctx.lang),
-             "out_qty": _r(s.out_qty), "out_count": s.out_cnt, "in_count": s.in_cnt, "no_inflow": s.no_inflow,
-             "overstock": s.overstock} for s in rep.items[:100]]}
 
     # ---- 🏷 yangi kategoriya ----
     async def _w_category(self, ctx: Ctx, name: str = "") -> Any:

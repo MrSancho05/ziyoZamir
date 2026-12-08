@@ -51,16 +51,6 @@ async def back_main(message: Message, t: Dict[str, str], user: User, state: FSMC
     await message.answer(t["menu_main_title"], reply_markup=main_menu_kb(t, user.role, user.real_role))
 
 
-@router.message(F.text.in_(all_texts("btn_dashboard")))
-async def dashboard(message: Message, t: Dict[str, str], user: User) -> None:
-    from app.handlers.fallback import launch_dashboard
-    from app.services.webapp_menu import DASHBOARD_ROLES
-    if user.role not in DASHBOARD_ROLES:
-        await message.answer(t["no_permission"])
-        return
-    await launch_dashboard(message, t, user)
-
-
 # ---------------- 📈 Hisobot va AI maslahat ----------------
 @router.message(F.text.in_(all_texts("btn_report_ai")))
 async def report_ai(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse=None,
@@ -89,7 +79,8 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
         return
     bals = await debts.balances(include_closed=True)
     if not bals:
-        await message.answer(t["debts_menu_empty"])
+        manage = _manage_rows(t, user)         # 🏪 birinchi do'konni tugma bilan qo'shish mumkin
+        await message.answer(t["debts_menu_empty"], reply_markup=InlineKeyboardMarkup(inline_keyboard=manage) if manage else None)
         return
     total = sum(b.debt for b in bals if b.debt > 0)
     lines = [t["debts_menu_title"].format(total=_n(total), n=sum(1 for b in bals if b.debt > 0)), ""]
@@ -102,12 +93,17 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
     rows = [[InlineKeyboardButton(text=f"📄 {b.store}"[:60], callback_data=MnCb(a="st", i=i).pack())]
             for i, b in enumerate(bals[:30])]
     await message.answer("\n".join(lines) + "\n\n" + t["debts_menu_hint"],
-                         reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + rows))
+                         reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + _manage_rows(t, user) + rows))
 
 
 # ---------------- 🏪 Do'kon qarzi / ✅ Qarz yopish (tugmalar: Boss, Admin, Sklad) ----------------
 class DebtSt(StatesGroup):
     amount = State()
+
+
+def _manage_rows(t: Dict[str, str], user: User) -> list:
+    from app.handlers.debt_manage import entry_points
+    return entry_points(t, user)
 
 
 def _debt_ops_row(t: Dict[str, str], user: User) -> list:

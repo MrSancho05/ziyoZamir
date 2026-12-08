@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 router = Router(name="analytics")
 
 KIND_ATT, KIND_SHOP = "att", "shop"
-PERMISSIONS = {KIND_ATT: Permission.VIEW_ATTENDANCE, KIND_SHOP: Permission.VIEW_EXPENSES}
+PERMISSIONS = {KIND_ATT: Permission.VIEW_ANALYTICS, KIND_SHOP: Permission.VIEW_ANALYTICS}
 
 # "Batafsil" <-> "Qisqacha" almashtirishda Google Sheets qayta o'qilmasligi uchun qisqa muddatli kesh.
 # Kalit tilni ham o'z ichiga oladi (matnlar tilga bog'liq). Muddati o'tsa, ma'lumot qaytadan o'qiladi.
@@ -117,20 +117,20 @@ async def _safe_edit(message: Message, text: str, reply_markup) -> None:
 
 
 # ---------------- menyu tugmalari (pastki klaviatura) ----------------
-@router.message(F.text.in_(all_texts("btn_check")), HasPermission(Permission.VIEW_ATTENDANCE))
+@router.message(F.text.in_(all_texts("btn_check")), HasPermission(Permission.VIEW_ANALYTICS))
 async def open_attendance_menu(message: Message, t: dict[str, str], user: User, store: UserStore) -> None:
     store.clear_awaiting(user.id)
     await message.answer(_menu_text(t, KIND_ATT), reply_markup=analytics_menu_kb(t, KIND_ATT))
 
 
-@router.message(F.text.in_(all_texts("btn_shop_check")), HasPermission(Permission.VIEW_EXPENSES))
+@router.message(F.text.in_(all_texts("btn_shop_check")), HasPermission(Permission.VIEW_ANALYTICS))
 async def open_expenses_menu(message: Message, t: dict[str, str], user: User, store: UserStore) -> None:
     store.clear_awaiting(user.id)
     await message.answer(_menu_text(t, KIND_SHOP), reply_markup=analytics_menu_kb(t, KIND_SHOP))
 
 
 # Eski ("Bugun / O'tgan hafta / Shu oy") tugmalari Telegramda qolib ketgan bo'lsa: yangi menyuga o'tkazamiz
-@router.callback_query(ViewCb.filter(), HasPermission(Permission.VIEW_ATTENDANCE))
+@router.callback_query(ViewCb.filter(), HasPermission(Permission.VIEW_ANALYTICS))
 async def legacy_view_menu(callback: CallbackQuery, t: dict[str, str]) -> None:
     await _safe_edit(callback.message, _menu_text(t, KIND_ATT), analytics_menu_kb(t, KIND_ATT))
     await callback.answer()

@@ -13,7 +13,7 @@ _MAIN: Dict[Role, Tuple[str, ...]] = {
     Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_attendance", "btn_shop", "btn_more"),   # 📝 Yo'qlama — 1 bosishda; 📊 Qoldiqlar -> ⚙️ Qo'shimcha
     Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage"),
     # 👔 Boss: 📥 Kirim / 📤 Chiqim / 🥗 Oziq-ovqat — 1 bosishda; 💳 qarzlar (🏪 Do'kon qarzi, ✅ Qarz yopish)
-    Role.BOSS: ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts", "btn_dashboard", "btn_report_ai"),
+    Role.BOSS: ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts", "btn_report_ai"),
     Role.WORKER: ("btn_my", "btn_my_pay"),
     Role.MASTER: ("btn_m_take", "btn_m_stock", "btn_m_mine"),     # 🧰 Usta: faqat o'z chiqimi
 }
@@ -23,9 +23,8 @@ _SECOND: Tuple[Tuple[Optional[Permission], str], ...] = (
     (Permission.MANAGE_WAREHOUSE, "btn_other_exp"),
     (Permission.MARK_ATTENDANCE, "btn_attendance"),
     (Permission.VIEW_DEBTS, "btn_debts"),
-    (Permission.VIEW_ATTENDANCE, "btn_check"),
-    (Permission.VIEW_EXPENSES, "btn_shop_check"),
-    (Permission.VIEW_TOP_PRODUCTS, "btn_top_products"),
+    (Permission.VIEW_ANALYTICS, "btn_check"),
+    (Permission.VIEW_ANALYTICS, "btn_shop_check"),
     (Permission.VIEW_DEFICIT, "btn_deficit"),
     (Permission.VIEW_EXPENSES, "btn_report_ai"),     # 📈 Hisobot va AI maslahat: Admin va Boss
     (Permission.MANAGE_USERS, "btn_users"),
@@ -42,10 +41,6 @@ def _second_keys(role: Optional[Role], main: Sequence[str]) -> List[str]:
             continue
         if perm is None or has_permission(role, perm):
             out.append(key)
-    if role == Role.ADMIN:
-        out.append("btn_role_test")
-    if role in (Role.ADMIN, Role.BOSS) and "btn_dashboard" not in main:
-        out.insert(0, "btn_dashboard")
     return out
 
 
@@ -65,8 +60,6 @@ def main_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[Ro
     for key in keys or _fallback_main(role):
         kb.add(KeyboardButton(text=t[key]))
     kb.adjust(2)
-    if real_role == Role.ADMIN and role != Role.ADMIN:
-        kb.row(KeyboardButton(text=t["btn_admin_back"]))    # 1 bosishda admin rejimiga qaytish
     if needs_phone():
         kb.row(KeyboardButton(text=t["btn_share_phone"], request_contact=True))   # 📱 bir martalik
     return kb.as_markup(resize_keyboard=True)
@@ -87,8 +80,6 @@ def second_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[
         kb.add(KeyboardButton(text=t[key]))
     kb.adjust(2)
     kb.row(KeyboardButton(text=t["btn_main_back"]))
-    if real_role == Role.ADMIN and role != Role.ADMIN:
-        kb.row(KeyboardButton(text=t["btn_admin_back"]))
     return kb.as_markup(resize_keyboard=True)
 
 

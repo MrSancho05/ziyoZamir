@@ -18,23 +18,39 @@ from app.storage.users import UserRepository
 
 logger = logging.getLogger(__name__)
 
-MENU_TEXT = "📊 Dashboard"
 DASHBOARD_ROLES = (Role.BOSS, Role.ADMIN)        # sklad nazoratchisi — oddiy menyu (MenuButtonDefault)
 
 
-async def sync_menu_button(bot: Bot, user: User) -> None:
-    """Bitta foydalanuvchining Menu tugmasini uning roliga moslaydi. Xato bo'lsa jim o'tadi."""
+def menu_button_for(role, lang: str, active: bool = True):
+    """Rolga mos tugma: Boss / Admin — 📊 WebApp tugmasi (chat ro'yxati + yozish maydoni yonida), qolganlar — oddiy."""
+    from app.locales.texts import get_texts
+    if active and role in DASHBOARD_ROLES and webapp_enabled():
+        return MenuButtonWebApp(text=get_texts(lang)["menu_btn_dashboard"],
+                                web_app=WebAppInfo(url=dashboard_url(lang)))
+    return MenuButtonDefault()
+
+
+async def sync_user_menu_button(bot: Bot, user_id: int, role, lang: str = "uz") -> bool:
+    """🔘 Bitta foydalanuvchining chat menyusi (`set_chat_menu_button(chat_id=user_id)`): Boss / Admin — rolga mos
+    nomli «Dashboard» WebApp tugmasi; Sklad / Usta / Ishchi / ruxsatsiz — `MenuButtonDefault` (tugma ko'rinmaydi).
+    `role` — Role yoki uning qiymati («boss»). Xato bo'lsa (bot bloklangan / hali yozmagan) False qaytadi."""
     if not webapp_enabled():
-        return
+        return False
     try:
-        if user.is_active and user.role in DASHBOARD_ROLES:
-            await bot.set_chat_menu_button(
-                chat_id=user.id,
-                menu_button=MenuButtonWebApp(text=MENU_TEXT, web_app=WebAppInfo(url=dashboard_url(user.lang))))
-        else:
-            await bot.set_chat_menu_button(chat_id=user.id, menu_button=MenuButtonDefault())
-    except Exception as exc:                 # botni bloklagan / hali yozmagan foydalanuvchi
-        logger.debug("Menu tugmasini %s uchun o'rnatib bo'lmadi: %s", user.id, exc)
+        role = Role(role) if role is not None and not isinstance(role, Role) else role
+    except ValueError:
+        role = None
+    try:
+        await bot.set_chat_menu_button(chat_id=user_id, menu_button=menu_button_for(role, lang))
+        return True
+    except Exception as exc:
+        logger.debug("Menu tugmasini %s uchun o'rnatib bo'lmadi: %s", user_id, exc)
+        return False
+
+
+async def sync_menu_button(bot: Bot, user: User) -> None:
+    """User obyekti uchun qisqa yo'l (admin tomonidan rol berilganda / o'zgartirilganda)."""
+    await sync_user_menu_button(bot, user.id, user.role if user.is_active else None, user.lang)
 
 
 async def sync_all_menu_buttons(bot: Bot, repo: UserRepository) -> int:
