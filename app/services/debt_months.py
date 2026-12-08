@@ -60,9 +60,16 @@ def pay_month(description: str) -> Optional[Month]:
     return _find_pay(description)[1]
 
 
+_PAY_WORD = {"uz": "To'lov", "cyrl": "Тўлов", "ru": "Оплата"}
+_PAY_WORDS = {"оплата", "to'lov", "toʻlov", "to‘lov", "тўлов", "payment"}
+
+
 def localize_pay_desc(description: str, lang: str) -> str:
-    """API / Dashboard / PDF: «Оплата за 11.2026» (yoki boshqa tildagi shakl) -> faol tildagi oy nomi bilan."""
+    """API / Dashboard / PDF: «Оплата за 11.2026» (yoki boshqa tildagi shakl) -> faol tildagi oy nomi bilan;
+    yolg'iz «Оплата» / «To'lov» -> faol tildagi so'z."""
     s = str(description or "")
+    if s.strip().casefold() in _PAY_WORDS:
+        return _PAY_WORD.get(lang, _PAY_WORD["uz"])
     m, ym = _find_pay(s)
     if m is None:
         return s

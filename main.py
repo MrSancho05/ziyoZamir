@@ -216,6 +216,8 @@ async def main() -> None:
     cache_bus.register(warehouse.reset_caches)
     cache_bus.register(warehouse.other.reset_cache)
     cache_bus.register(dashboard.clear)
+    from app.services import sheet_sync as _sheet_sync
+    cache_bus.register(_sheet_sync.invalidate)         # 🔄 sheets_cache: keyingi o'qish darhol yangi
     # 🔄 Google Sheets dagi qo'lda tahrirlar (har 15 s, bitta batchGet): keshlar + qo'lda o'zgartirilgan nomlar
     from app.services.sheet_sync import SheetSync
     from app.services.product_catalog import migrate_catalog

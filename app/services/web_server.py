@@ -106,6 +106,7 @@ class RawData:
     debt_stores: int = 0
     debt_list: List[Dict[str, Any]] = field(default_factory=list)          # 💳 har bir do'kon
     debt_history: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    food_month_debt: Dict[str, List[float]] = field(default_factory=dict)   # 🥗 "YYYY-MM" -> [xarid, qoplangan]
     debt_credit: float = 0.0                           # davrda qarzga olingan
     debt_paid: float = 0.0                             # davrda to'langan
     in_rows: List[Tuple[date, float]] = field(default_factory=list)         # 📦 ombor xaridlari (kun, summa)
@@ -131,6 +132,50 @@ class RawData:
     in_detail: List[Dict[str, Any]] = field(default_factory=list)    # 📥 sana, tovar, miqdor, do'kon, summa
     errors: List[str] = field(default_factory=list)
     built_at: float = 0.0
+
+
+def food_month_debt(entries, pending: float = 0.0, today: Optional[date] = None) -> Dict[str, List[float]]:
+    """🥗 «Озиқ-овқат» qarz jurnali -> {"YYYY-MM": [xarid, qoplangan]}. Yopilgan sikl xaridlari — to'liq qoplangan;
+    joriy sikl — debt_months.allocate (oyga atalgan to'lov avval o'sha oyga, qolgani FIFO). To'lov qatorlari
+    hech qachon xarajat / qarz summasiga qo'shilmaydi. `pending` — varaqda hali ko'chirilmagan kataklar (bu oy)."""
+    from app.services.debt_months import allocate
+    entries = list(entries)
+    covered = allocate([e for e in entries if not e.closed_on])
+    out: Dict[str, List[float]] = {}
+    for e in entries:
+        if e.purchase > 0:
+            m = out.setdefault(str(e.day)[:7], [0.0, 0.0])
+            m[0] += e.purchase
+            m[1] += e.purchase if e.closed_on else min(e.purchase, covered.get(e.id, 0.0))
+    if abs(pending) > 0.5 and today is not None:
+        m = out.setdefault(today.isoformat()[:7], [0.0, 0.0])
+        m[0] += pending
+    return out
+
+
+def build_food_months(items: List[Dict[str, Any]], debt: Dict[str, List[float]], rng: Range) -> List[Dict[str, Any]]:
+    """📅 Oylar kesimida: har oy uchun Jami xarajat, To'langan, Qolgan aktiv qarz va holat.
+    status: settled (✅ To'langan, Yopilgan) | partial (⏳ Qisman) | unpaid (🔴 To'lanmagan, Faol qarz).
+    To'lov qatorlari (manfiy summa) jami xarajatga ham, qarzga ham QO'SHILMAYDI."""
+    spent: Dict[str, float] = {}
+    for x in items:
+        if x.get("payment") or (x.get("amount") or 0) <= 0:
+            continue
+        spent[str(x["date"])[:7]] = spent.get(str(x["date"])[:7], 0.0) + float(x["amount"])
+    lo, hi = rng.start.isoformat()[:7], rng.end.isoformat()[:7]
+    keys = set(spent) | {k for k in debt if lo <= k <= hi}
+    out = []
+    for k in sorted(keys, reverse=True):
+        purchased, covered = debt.get(k, [0.0, 0.0])
+        total = max(spent.get(k, 0.0), purchased)
+        outstanding = min(max(0.0, purchased - covered), total)
+        paid = max(0.0, total - outstanding)
+        if total <= 0.5:
+            continue
+        status = "settled" if outstanding <= 0.5 else ("partial" if paid > 0.5 else "unpaid")
+        out.append({"ym": k, "total": round(total), "paid": round(paid), "outstanding": round(outstanding),
+                    "status": status})
+    return out
 
 
 def _n(x: float) -> float:
@@ -244,7 +289,9 @@ class DashboardService:
                             d.debt_stores = (d.debt_stores or 0) + 1
                     d.food_debt = float(food["debt"])
                     s, e = rng.start.isoformat(), rng.end.isoformat()
-                    for en in await self.debts.entries(FOOD_STORE, limit=100000):
+                    food_all = await self.debts.entries(FOOD_STORE, limit=100000)
+                    d.food_month_debt = food_month_debt(food_all, d.food_pending, today)
+                    for en in food_all:
                         if (en.day == today.isoformat() and en.purchase > 0 and not is_mirror(en.description)
                                 and not past_year):        # 🥗 bugun to'g'ridan-to'g'ri qarzga olingan
                             d.food_today = (d.food_today or 0.0) + en.purchase
@@ -254,7 +301,8 @@ class DashboardService:
                                 continue                # «Прочие расходы» qatori allaqachon sanalgan
                             d.food_credit += en.purchase
                             d.food_entries.append({"date": en.day, "kind": "debt", "desc": en.description,
-                                                   "amount": round(en.purchase or -en.paid), "who": en.who})
+                                                   "amount": round(en.purchase or -en.paid), "who": en.who,
+                                                   "payment": en.purchase <= 0})   # ✅ to'lov — qarzga QO'SHILMAYDI
                 except Exception:
                     logger.exception("Dashboard: qarzlarni o'qib bo'lmadi")
                     d.errors.append("debts")
@@ -461,6 +509,7 @@ class DashboardService:
         food_items += [{"date": dy.isoformat(), "kind": "shop", "kind_label": t.get("dash_food_daily", "🏪"),
                         "desc": "", "amount": round(a), "who": ""} for dy, a in d.shop_days.items() if a]
         food_items.sort(key=lambda x: x["date"], reverse=True)
+        food_months = build_food_months(food_items, d.food_month_debt, d.rng)
         food_total = (d.shop_total or 0) + sum(a for _d, a in food_other) + d.food_credit
         food_series = [round(buckets[k][0]) for k in order]
         for dy, a in food_other:
@@ -511,6 +560,7 @@ class DashboardService:
                        "other": [round(b[2]) for b in (buckets[k] for k in order)],
                        "inflow": [round(b[3]) for b in (buckets[k] for k in order)], "food": food_series},
             "food_items": food_items[:400],
+            "food_months": food_months,
             "out_detail": detail(d.out_detail),
             "in_detail": detail(d.in_detail),
             # 💳 Do'konlar qarzi (har bir do'kon + drill-down tarixi)
@@ -624,6 +674,7 @@ def redact(payload: Dict[str, Any], caps: Dict[str, Any]) -> Dict[str, Any]:
         kpi["shop"] = {}
         kpi["other"] = {"value": None, "prev": None, "delta": None, "count": 0}
         payload["food_items"] = []
+        payload["food_months"] = []
         payload["other_categories"] = []
         series = payload.get("series") or {}
         for k in ("shop", "food", "other"):

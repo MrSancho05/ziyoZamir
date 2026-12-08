@@ -824,7 +824,7 @@ class SupplierDebtService:
                        tx_id: Optional[str] = None) -> StoreBalance:
         return await self.record(day, store, description, amount, 0, who, tx_id=tx_id)
 
-    async def pay(self, day: date, store: str, amount: float, who: str, note: str = "Оплата") -> StoreBalance:
+    async def pay(self, day: date, store: str, amount: float, who: str, note: str = "To'lov") -> StoreBalance:
         return await self.record(day, store, note, 0, amount, who)
 
     async def balances(self, include_closed: bool = False) -> List[StoreBalance]:

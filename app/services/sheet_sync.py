@@ -39,6 +39,12 @@ def install(sync: Optional["SheetSync"]) -> None:
     _current = sync
 
 
+def invalidate() -> None:
+    """cache_bus: har qanday yozishdan keyin keyingi o'qish (Dashboard / AI) Sheets ni darhol qayta tekshiradi."""
+    if _current is not None:
+        _current._last = 0.0
+
+
 async def ensure_fresh() -> None:
     """Har bir o'qish / AI so'rovi / Dashboard so'rovidan oldin (5 s TTL). Xato — jim (o'qish to'xtamaydi)."""
     if _current is not None:

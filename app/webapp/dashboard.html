@@ -326,6 +326,21 @@
   details.mon[open] summary::after { transform: rotate(90deg); }
   details.mon summary b { font-weight: 720; } details.mon summary .v { font-weight: 800; white-space: nowrap; }
   details.mon .body { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 5px; }
+  details.mon summary { grid-template-columns: minmax(0, 1fr) auto auto 18px; }
+  details.mon.ms-ok { border-left: 3px solid #10B981; } details.mon.ms-part { border-left: 3px solid #F59E0B; } details.mon.ms-bad { border-left: 3px solid #E11D48; }
+  .mpill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 750; white-space: nowrap; letter-spacing: .1px; }
+  .mpill.ms-ok { color: #047857; background: rgba(16,185,129,.16); border: 1px solid rgba(16,185,129,.45); }
+  .mpill.ms-part { color: #B45309; background: rgba(245,158,11,.16); border: 1px solid rgba(245,158,11,.45); }
+  .mpill.ms-bad { color: #BE123C; background: rgba(225,29,72,.14); border: 1px solid rgba(225,29,72,.45); }
+  :root:not([data-theme="light"]) .mpill.ms-ok { color: #6EE7B7; } :root:not([data-theme="light"]) .mpill.ms-part { color: #FCD34D; } :root:not([data-theme="light"]) .mpill.ms-bad { color: #FDA4AF; }
+  .mstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0 10px 8px; }
+  .mstats > div { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 7px 9px; min-width: 0; }
+  .mstats span { display: block; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mstats b { font-size: 13px; font-weight: 800; white-space: nowrap; } .mstats .ok b { color: #10B981; } .mstats .bad b { color: #F43F5E; }
+  .mbar { margin: 0 10px 9px; }
+  .health-sub { text-align: center; font-size: 12px; color: var(--muted); margin-top: -4px; line-height: 1.45; }
+  .health-sub b { color: var(--text); font-weight: 750; } .health-sub .low { color: #F59E0B; white-space: nowrap; }
+  @media (max-width: 420px) { details.mon summary { grid-template-columns: minmax(0, 1fr) auto 18px; } details.mon summary .mpill { grid-column: 1 / -1; grid-row: 2; justify-self: start; } }
   .it { display: grid; grid-template-columns: 50px 1fr auto; gap: 10px; align-items: center; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); }
   .it .d { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.2; } .it .d b { display: block; font-size: 15px; color: var(--text); }
   .it .t { font-weight: 650; overflow: hidden; text-overflow: ellipsis; } .it .s { color: var(--muted); font-size: 11.5px; }
@@ -463,7 +478,7 @@
         <div class="glass card st" style="--idx:7"><h3><span id="h-flow"></span><span class="mini" id="flowMode"><button data-m="2d" class="on">2D</button><button data-m="3d">3D</button></span></h3>
           <div class="chart" id="c-flow"></div></div>
         <div class="glass card st" style="--idx:8"><h3><span id="h-ring"></span><span class="hint" id="ringTotal"></span></h3>
-          <div class="chart sm" id="c-ring"></div><div class="chart" id="c-gauge" style="height:150px;margin-top:-6px"></div></div>
+          <div class="chart sm" id="c-ring"></div><div class="chart" id="c-gauge" style="height:150px;margin-top:-6px"></div><div class="health-sub" id="healthSub"></div></div>
       </div>
     </section>
 
@@ -568,7 +583,10 @@
       whSum: "📊 Ombor xulosasi", sValue: "Jami qiymat", sCount: "Mahsulotlar", sLow: "Tanqis", sOut: "Tugagan", sNoPrice: "Narxsiz", sIn: "Davr kirimi",
       lowT: "🚨 Tanqis mahsulotlar",
       tFood: "🥗 Oziq-ovqat", tStores: "🏪 Do'kon qarzlari", tOther: "💸 Boshqa xarajatlar",
-      unpaid: "To'lanmagan qoldiq", periodSpent: "Davr xarajati", paid: "to'langan", bought: "olingan", daily: "kundalik", credit: "qarzga",
+      unpaid: "To'lanmagan qoldiq", periodSpent: "Davr xarajati", paid: "to'langan", bought: "olingan", daily: "Kundalik jami", credit: "qarzga",
+      mTotal: "Jami xarajat", mPaid: "To'langan", mLeft: "Qolgan aktiv qarz", activeDebt: "Aktiv qarz",
+      stSettled: "✅ To'langan (Yopilgan)", stPartial: "⏳ Qisman to'langan", stUnpaid: "🔴 To'lanmagan (Faol qarz)",
+      healthSub: "{n} ta mahsulotdan {k} tasida zaxira mavjud", healthLow: "⚠️ {m} tasi tanqis", payRow: "✅ To'lov",
       monthly: "📅 Oylar kesimida", history: "💳 To'lovlar va xaridlar tarixi", debtsT: "💳 Do'konlar balansi", periodCredit: "Davrda qarzga olindi", periodPaid: "Davrda to'landi",
       closed: "Yopilgan", partial: "Qisman to'langan", active: "Faol qarz", byCat: "🧾 Kategoriyalar bo'yicha", byPeriod: "📅 Davr bo'yicha",
       locked: "Bu bo'lim sizning rolingiz uchun yopiq", purchase: "Xarid", payment: "To'lov", debtNow: "qarz", total: "Jami", ops: "amal",
@@ -614,7 +632,10 @@
       whSum: "📊 Итоги склада", sValue: "Стоимость", sCount: "Товаров", sLow: "Дефицит", sOut: "Закончились", sNoPrice: "Без цены", sIn: "Приход за период",
       lowT: "🚨 Дефицитные товары",
       tFood: "🥗 Питание", tStores: "🏪 Долги магазинам", tOther: "💸 Прочие расходы",
-      unpaid: "Неоплаченный остаток", periodSpent: "Расход за период", paid: "оплачено", bought: "куплено", daily: "ежедневно", credit: "в долг",
+      unpaid: "Неоплаченный остаток", periodSpent: "Расход за период", paid: "оплачено", bought: "куплено", daily: "Итого за день", credit: "в долг",
+      mTotal: "Всего расходов", mPaid: "Оплачено", mLeft: "Остаток активного долга", activeDebt: "Активный долг",
+      stSettled: "✅ Оплачено (закрыто)", stPartial: "⏳ Частично оплачено", stUnpaid: "🔴 Не оплачено (активный долг)",
+      healthSub: "Из {n} товаров запас есть у {k}", healthLow: "⚠️ {m} в дефиците", payRow: "✅ Оплата",
       monthly: "📅 По месяцам", history: "💳 История оплат и покупок", debtsT: "💳 Баланс магазинов", periodCredit: "Взято в долг за период", periodPaid: "Оплачено за период",
       closed: "Закрыт", partial: "Частично оплачен", active: "Активный долг", byCat: "🧾 По категориям", byPeriod: "📅 По периоду",
       locked: "Раздел закрыт для вашей роли", purchase: "Покупка", payment: "Оплата", debtNow: "долг", total: "Итого", ops: "оп.",
@@ -1046,6 +1067,7 @@
     c.off("click"); c.on("click", p => { if (!p.name || !state.data) return; drillCategory(p.name, "out"); });
     const g = chart("c-gauge"); if (!g) return;
     const cnt = d.warehouse_count || 0, score = cnt ? Math.round((cnt - (d.low_count || 0)) * 100 / cnt) : 0;
+    const hs = $("healthSub"); if (hs) hs.innerHTML = cnt ? `<b>${esc(L.health)}</b> · ${esc(L.healthSub.replace("{n}", cnt).replace("{k}", Math.max(0, cnt - (d.low_count || 0))))}${d.low_count ? ` <span class="low">${esc(L.healthLow.replace("{m}", d.low_count))}</span>` : ""}` : "";
     g.setOption({ series: [{ type: "gauge", startAngle: 200, endAngle: -20, min: 0, max: 100, radius: "96%", center: ["50%", "72%"],
       progress: { show: true, width: 12, roundCap: true, itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: "#EF4444" }, { offset: .5, color: "#F59E0B" }, { offset: 1, color: "#10B981" }]), shadowBlur: 14, shadowColor: "rgba(16,185,129,.5)" } },
       axisLine: { roundCap: true, lineStyle: { width: 12, color: [[1, gridColor()]] } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false }, pointer: { show: false },
@@ -1215,6 +1237,7 @@
   const monthKey = iso => String(iso || "").slice(0, 7);
   const monthLbl = ym => { const [y, m] = ym.split("-").map(Number); if (!y) return ym;
     try { return new Date(y, m - 1, 1).toLocaleDateString(LANG === "ru" ? "ru-RU" : "uz-UZ", { month: "long", year: "numeric" }); } catch (e) { return ym; } };
+  const MSTATUS = { settled: ["ms-ok", "stSettled"], partial: ["ms-part", "stPartial"], unpaid: ["ms-bad", "stUnpaid"] };
   function byMonth(items, amountOf) {
     const g = {}; items.forEach(x => { const k = monthKey(x.date); (g[k] = g[k] || []).push(x); });
     return Object.keys(g).sort().reverse().map(k => ({ k, items: g[k], total: sum(g[k], amountOf) }));
@@ -1233,17 +1256,22 @@
     if (state.dtab === "food") {
       if (!can("expenses")) { pane.innerHTML = lockHtml(); return; }
       const f = (d.kpi || {}).food || {}, items = d.food_items || [];
-      const months = byMonth(items, x => x.amount);
+      const months = byMonth(items, x => (x.payment ? 0 : x.amount)), fm = d.food_months || [];   // ✅ to'lovlar qarzga qo'shilmaydi
       pane.innerHTML = `<div class="grid g2"><div class="glass card st" style="--idx:2"><h3><span>${esc(L.tFood)}</span><span class="sheetname">Магазин ${esc(year)} · Озиқ-овқат</span></h3>
           <div class="kpis" style="grid-template-columns:repeat(2,1fr);margin:0">
             <div class="kpi glass" style="--accent:var(--red);cursor:default"><div class="ico">🔴</div><div class="lbl">${esc(L.unpaid)}</div><div class="val"><span class="money" data-count="${f.value || 0}">0</span><small>uzs</small></div>
               <div class="sub"><span class="chip ${f.value > 0 ? "down" : "up"}">${f.value > 0 ? "🔴 " + esc(L.active) : "✅ " + esc(L.closed)}</span></div></div>
             <div class="kpi glass" style="--accent:var(--gold);cursor:default"><div class="ico">🥗</div><div class="lbl">${esc(L.periodSpent)}</div><div class="val"><span class="money" data-count="${f.spent || 0}">0</span><small>uzs</small></div>
               <div class="sub">${deltaChip(f.delta, true)}<span class="chip up">${esc(L.paid)} <b class="money">${compact(f.paid || 0)}</b></span></div></div></div>
-          <div class="sh-sum" style="margin-top:10px">${chips([[`${L.today}`, f.today || 0, "gold"], [`🏪 ${L.daily}`, f.daily || 0], [`🧾 ${L.other2}`, f.other || 0], [`💳 ${L.credit}`, f.credit || 0, "down"]])}</div></div>
-        <div class="glass card st" style="--idx:3"><h3><span>${esc(L.monthly)}</span><span class="hint money">${uzs(sum(items, x => x.amount))}</span></h3>
-          ${months.length ? months.map(m => `<details class="mon"><summary><b>${esc(monthLbl(m.k))}</b><span class="v money">${uzs(m.total)}</span></summary>
-            <div class="body">${m.items.slice(0, 200).map((e, i) => itemHtml({ d: ddmm(e.date), t: `${e.kind_label || ""} ${e.desc || L.food}`.trim(), s: e.who || "", a: uzs(e.amount), neg: e.amount < 0 }, i)).join("")}</div></details>`).join("")
+          <div class="sh-sum" style="margin-top:10px">${chips([[`${L.today}`, f.today || 0, "gold"], [`🏪 ${L.daily}`, f.daily || 0], [`🧾 ${L.other2}`, f.other || 0]].concat((f.credit || 0) > 0.5 ? [[`💳 ${L.credit}`, f.credit, "down"]] : []))}</div></div>
+        <div class="glass card st" style="--idx:3"><h3><span>${esc(L.monthly)}</span><span class="hint">${esc(L.activeDebt)}: <b class="money">${uzs(sum(fm, m => m.outstanding))}</b></span></h3>
+          ${fm.length ? fm.map(m => { const its = months.find(x => x.k === m.ym), st = MSTATUS[m.status] || MSTATUS.unpaid;
+            return `<details class="mon ${st[0]}"><summary><b>${esc(monthLbl(m.ym))}</b><span class="mpill ${st[0]}">${esc(L[st[1]])}</span>
+              <span class="v money">${uzs(m.outstanding)}</span></summary>
+              <div class="mstats"><div><span>${esc(L.mTotal)}</span><b class="money">${uzs(m.total)}</b></div><div class="ok"><span>${esc(L.mPaid)}</span><b class="money">${uzs(m.paid)}</b></div>
+                <div class="${m.outstanding > 0.5 ? "bad" : "ok"}"><span>${esc(L.mLeft)}</span><b class="money">${uzs(m.outstanding)}</b></div></div>
+              <div class="bar mbar"><b data-w="${m.total ? Math.round(m.paid * 100 / m.total) : 0}"></b></div>
+              <div class="body">${((its && its.items) || []).slice(0, 200).map((e, i) => itemHtml({ d: ddmm(e.date), t: e.payment ? `${L.payRow} · ${e.desc || ""}`.trim() : `${e.kind_label || ""} ${e.desc || L.food}`.trim(), s: e.who || "", a: e.payment ? "−" + uzs(Math.abs(e.amount)) : uzs(e.amount), neg: !!e.payment }, i)).join("")}</div></details>`; }).join("")
             : `<div class="empty">${esc(L.noData)}</div>`}</div></div>`;
     } else if (state.dtab === "stores") {
       if (!can("debts")) { pane.innerHTML = lockHtml(); return; }
