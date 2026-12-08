@@ -289,7 +289,7 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
 
     Faol jarayon (FSM holati) bo'lmasa:
     - mahsulot nomi (aniq / qism-so'z) — sklad / admin / boss uchun darhol mahsulot kartasi;
-    - savol, gap, xato yozilgan nom, ovozli xabar, rasm — 🤖 AI yordamchi (USE_AI: Admin va Boss, GEMINI_API_KEY bo'lsa).
+    - savol, gap, xato yozilgan nom, ovozli xabar, rasm — 🤖 AI yordamchi (USE_AI: Admin, Boss, Sklad, Usta — GEMINI_API_KEY bo'lsa).
     Qolganlarga: tushuntirib, menyuni hozirgi rolga moslab yangilaymiz."""
     if user is None:
         return

@@ -68,9 +68,33 @@ def draft_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
 
 
 def card_text(t: Dict[str, str], draft: Draft) -> str:
-    """Karta + joriy holat: «🔔 Bossga yuboriladi» / «🔕 Bossga yuborilmaydi» (tugma bilan almashadi)."""
+    """Karta + joriy holat: «🔔 Bossga yuboriladi» / «🌙 Bossga yuborilmadi — kechki hisobotga» /
+    «🔕 Bossga yuborilmaydi» (tugma bilan almashadi)."""
     on = draft.payload.get("notify_boss", True) is not False
-    return f"{draft.card}\n\n{t['ai_nb_state_on'] if on else t['ai_nb_state_off']}"
+    if on:
+        state = t["ai_nb_state_on"]
+    elif draft.payload.get("deferred"):
+        state = t["ai_nb_state_deferred"]
+    else:
+        state = t["ai_nb_state_off"]
+    return f"{draft.card}\n\n{state}"
+
+
+def tx_key(draft: Draft) -> str:
+    """Barqaror amal kaliti (Boss dedup va «Bossga yuborilmadi» daftari)."""
+    return f"{draft.source or 'ai'}:{draft.id}"
+
+
+async def record_ledger(user: User, draft: Draft, settings: Optional[Settings], status: str) -> None:
+    """📒 Operatsion yozuv kunlik daftarga: kechki yagona hisobot shu yerdan yig'iladi."""
+    from app.services import boss_ledger
+    if draft.kind not in boss_ledger.DEFERRED_KINDS:
+        return
+    tz = getattr(settings, "timezone", None)
+    day = datetime.now(tz).date().isoformat() if tz is not None else date.today().isoformat()
+    await boss_ledger.record(tx_key(draft), day, draft.kind, draft.payload, source=draft.source or "ai",
+                             user_id=user.id, who=user.full_name, role=getattr(user.role, "value", "") or "",
+                             card=draft.card, status=status)
 
 
 # 🔔 tasdiqlangandan keyin Bossga qisqa xabar (o'z xabarini yuboradigan turlardan tashqari)
@@ -93,8 +117,8 @@ async def _boss_notice(bot, repo, user: User, draft: Draft) -> int:
 
     def build(bt: Dict[str, str], lang: str) -> str:
         return notices.build(bt, lang, draft.kind, draft.payload, user.full_name, draft.card) or ""
-    try:
-        return await send_to_bosses(bot, repo, build)
+    try:                                          # 🔁 bitta amal — Bossga bitta xabar (tugma / AI / fon)
+        return await send_to_bosses(bot, repo, build, dedup_key=f"{tx_key(draft)}:notice", via=draft.source or "ai")
     except Exception:
         logger.exception("Bossga tasdiq xabarini yuborib bo'lmadi")
         return 0
@@ -224,7 +248,7 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
             if unmarked and not is_saturday(day):
                 return out + "\n" + t["ai_att_not_all"].format(count=unmarked)
             delivered = await send_to_bosses(bot, repo, lambda bt, lang: attendance_day_text(
-                bt, day, names, new, user.full_name))
+                bt, day, names, new, user.full_name), dedup_key=f"attendance:{day.isoformat()}", via="ai")
             if delivered:
                 await att_store.mark_sent(day, int(datetime.now(settings.timezone).timestamp()), auto=False, by=user.id)
                 await notify_workers(bot, repo, att_store, day, names, new)
@@ -555,7 +579,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             # hisobot qayta yuborilmaydi — faqat ✏️ tuzatish xabari Boss va Adminga
             count = await _shop_audit_notice(bot, repo, user, day, old, new, p.get("reason", ""))
             return t["ai_done_shop_audit"].format(count=count)
-        if kind == "shop" and pending is not None:
+        if kind == "shop" and pending is not None and not boss_muted():
+            # 🌙 AI orqali (Bossga yuborilmadi) — 30 daqiqalik avto-yuborish yo'q: kechki hisobotda jamlanadi
             await pending.ready("shop", day.isoformat(), user.id, int(datetime.now(settings.timezone).timestamp()))
         if kind == "clear_shop":
             return t["ai_done_shop_clear"]
@@ -625,17 +650,29 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
         pass
     ok = False
     quiet = draft.payload.get("notify_boss", True) is False
+    deferred = quiet and bool(draft.payload.get("deferred"))
     try:
-        from app.services import audit_trail
-        with mute_boss(quiet), audit_trail.quiet():   # 🔕 Boss xabarlari; 🧾 audit — pastda bitta yozuv
+        from app.services import audit_trail, boss_ledger
+        with mute_boss(quiet), audit_trail.quiet(), boss_ledger.tx_scope(tx_key(draft)):
+            # 🔕 Boss xabarlari; 🧾 audit — pastda bitta yozuv; 🔁 amal ichidagi xabarlar takrorlanmaydi
             detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
                                    attendance=attendance, att_store=att_store, debts=debts)
-        result = t["ai_done"].format(detail=detail) + (f"\n{t['ai_quiet_done']}" if quiet else "")
+        if deferred:
+            result = t["ai_done"].format(detail=detail) + f"\n{t['ai_deferred_done']}"
+        else:
+            result = t["ai_done"].format(detail=detail) + (f"\n{t['ai_quiet_done']}" if quiet else "")
         ok = True
+        sent = 0
         if not quiet and draft.user_id is not None:
             sent = await _boss_notice(bot, repo, user, draft)    # 🔔 darhol, tasdiqlash bilan birga
             if sent:
                 result += "\n" + t["ai_boss_notified"].format(count=sent)
+        try:                                       # 📒 kechki yagona hisobot uchun kunlik daftar
+            await record_ledger(user, draft, settings,
+                                boss_ledger.STATUS_PENDING if deferred else boss_ledger.STATUS_SENT
+                                if not quiet else "Bossga yuborilmasin")
+        except Exception:
+            logger.exception("Boss daftariga yozib bo'lmadi")
     except DraftFailed as e:
         result = e.text
     except Exception:

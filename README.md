@@ -10,7 +10,10 @@
      `GEMINI_PRIMARY_MODEL` (standart `gemini-3.5-flash`, `GEMINI_MODEL` ham qabul qilinadi) va
      `GEMINI_FALLBACK_MODEL` (standart `gemini-3.5-flash-lite`: asosiy model 429 / 503 / 404 bersa).
      Kalit bo'lmasa yordamchi o'chiq, bot avvalgidek ishlaydi.
-     FAQAT Admin (faol roli Admin bo'lganda; 🎭 boshqa rolni sinayotganda va boshqa rollarda — o'chiq).
+     Rollar: Admin, Boss, Sklad nazoratchisi va Usta — har biri ovoz / matn bilan FAQAT o'z tugmalaridagi amallarni
+     bajaradi (Usta: o'zi uchun 📤 chiqim, 📦 qoldiq narxsiz, 📋 o'z chiqimlari). Ishchi uchun o'chiq.
+     🌙 AI orqali kiritilgan operatsion yozuvlar `Bossga yuborilmadi` holatida saqlanadi va 20:00 dagi yagona
+     **Kechki kunlik hisobot** da jamlanadi (Bossga har bir xabar faqat bir marta — `boss_ledger` dedup).
      Faqat zavod ishiga oid savollar.
      Barcha yozish / tahrirlash / o'chirish — karta orqali, «✅ Tasdiqlash» bosilgandagina.
      Batafsil: [docs/AI_VOICE_GUIDE_UZ.md](docs/AI_VOICE_GUIDE_UZ.md).

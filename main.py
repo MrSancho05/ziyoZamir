@@ -121,6 +121,8 @@ async def main() -> None:
     # 💳 Do'konlarga qarzlar: «Долги магазинам» + «Баланс магазинов» (yo'q bo'lsa yaratiladi) + SQLite
     from app.services import audit_trail
     audit_trail.install(db)                            # 🧾 kim kiritdi: har bir operatsion yozuv
+    from app.services import boss_ledger
+    boss_ledger.install(db)                            # 🔁 Boss xabarlari dedup + 🌙 «Bossga yuborilmadi» daftari
     debts = SupplierDebtService(sheets, db, settings.timezone)
     try:
         await debts.ensure_sheets()

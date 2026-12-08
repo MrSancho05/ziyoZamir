@@ -44,13 +44,38 @@ async def _send_document(bot: Bot, chat_id: int, doc: Optional[Tuple[bytes, str,
 
 async def send_to_bosses(bot: Bot, repo: UserRepository, build: Callable[[dict[str, str], str], str],
                          markup: Optional[Callable[[dict[str, str], str], Any]] = None,
-                         document: Optional[Callable[[dict[str, str], str], Optional[Tuple[bytes, str, str]]]] = None
-                         ) -> int:
+                         document: Optional[Callable[[dict[str, str], str], Optional[Tuple[bytes, str, str]]]] = None,
+                         dedup_key: Optional[str] = None, via: str = "") -> int:
     """Matnni har bir bossga uning tilida yuboradi va xuddi shu xabarning NUSXASINI Adminlarga ham yuboradi
     (admin boss ro'yxatida bo'lsa, ikki marta yuborilmaydi). Bossga yetkazilganlar soni qaytariladi
     (admin nusxalari sanalmaydi). Nusxa faqat boss(lar)ga yetib borgandan keyin yuboriladi: shunda xabar
-    qayta uriniladigan bo'lsa, admin bir xil xabarni ko'p marta olmaydi."""
+    qayta uriniladigan bo'lsa, admin bir xil xabarni ko'p marta olmaydi.
+
+    🔁 `dedup_key` (yoki tasdiqlangan amal ichida — `boss_ledger.tx_scope` + matn xeshi): shu kalit bilan xabar
+    allaqachon yuborilgan bo'lsa (tugma, AI yoki rejalashtiruvchi orqali) — hech kimga yuborilmaydi, 0 qaytadi."""
+    from app.services import boss_ledger
     bosses, mirrors = await boss_circle(repo)
+    if not bosses:
+        return 0
+    key = dedup_key
+    if key is None and boss_ledger.current_tx():
+        try:
+            key = boss_ledger.scoped_key(build(get_texts("uz"), "uz"))
+        except Exception:
+            key = None
+    if key and not await boss_ledger.claim(key, via):
+        logger.info("Boss xabari takrorlanmadi (allaqachon yuborilgan): %s", key)
+        return 0
+    delivered = 0
+    try:
+        delivered = await _deliver_all(bot, bosses, mirrors, build, markup, document)
+    finally:
+        if key and not delivered:
+            await boss_ledger.release(key)
+    return delivered
+
+
+async def _deliver_all(bot: Bot, bosses, mirrors, build, markup, document) -> int:
     delivered = 0
 
     async def deliver(user) -> bool:

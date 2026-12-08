@@ -171,10 +171,16 @@ class Database:
                 return cur.fetchone()
             if mode == "all":
                 return cur.fetchall()
+            if mode == "count":
+                return cur.rowcount
             return None
 
     async def execute(self, sql: str, params: Sequence[Any] = ()) -> None:
         await asyncio.to_thread(self._run, sql, params, "none")
+
+    async def execute_count(self, sql: str, params: Sequence[Any] = ()) -> int:
+        """O'zgargan qatorlar soni (atomar «claim»: INSERT OR IGNORE -> 1 / 0)."""
+        return await asyncio.to_thread(self._run, sql, params, "count")
 
     async def fetchone(self, sql: str, params: Sequence[Any] = ()) -> sqlite3.Row | None:
         return await asyncio.to_thread(self._run, sql, params, "one")

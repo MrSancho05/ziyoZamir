@@ -27,7 +27,7 @@ _SECOND: Tuple[Tuple[Optional[Permission], str], ...] = (
     (Permission.VIEW_EXPENSES, "btn_shop_check"),
     (Permission.VIEW_TOP_PRODUCTS, "btn_top_products"),
     (Permission.VIEW_DEFICIT, "btn_deficit"),
-    (Permission.USE_AI, "btn_report_ai"),
+    (Permission.VIEW_EXPENSES, "btn_report_ai"),     # 📈 Hisobot va AI maslahat: Admin va Boss
     (Permission.MANAGE_USERS, "btn_users"),
     (Permission.MANAGE_USERS, "btn_rollover"),
 )

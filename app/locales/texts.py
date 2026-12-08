@@ -2711,6 +2711,60 @@ _V24_TEXTS = {
 for _lang, _texts in _V24_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# ---------------- v30: 🌙 kechki yagona hisobot, «Bossga yuborilmadi», 🤖 barcha rollar uchun AI, 📨 chatga fayl ----------------
+_V30_TEXTS = {
+    "uz": {
+        "ai_nb_state_deferred": "🌙 Bossga yuborilmadi — 20:00 dagi kechki hisobotga qo'shiladi",
+        "ai_deferred_done": "🌙 Bossga yuborilmadi — kechki kunlik hisobotda jamlanadi",
+        "es_title": "🌙 <b>KECHKI KUNLIK HISOBOT</b>\n🗓 {date}, {weekday}",
+        "ev_entries_title": "🗂 <b>Kun davomidagi yozuvlar: {n} ta</b> (jami {amount})",
+        "ev_entries_new": "🆕 Bossga hali yuborilmagan: {n} ta",
+        "ev_entries_none": "🗂 Bugun bot orqali yozuv kiritilmadi.",
+        "ev_grp_in": "📥 Kirim", "ev_grp_out": "📤 Chiqim", "ev_grp_food": "🥗 Oziq-ovqat",
+        "ev_grp_other": "🧾 Boshqa xarajatlar", "ev_grp_debt": "💳 Qarzlar",
+        "ev_grp_line": "{title}: {n} ta · {amount}",
+        "ev_more": "… yana {n} ta (📊 Dashboard da)",
+        "ev_btn_entries": "🗂 Yozuvlar ({n})",
+        "ev_sent_mark": "✔️",
+        "ev_new_mark": "🆕",
+        "dash_sent_chat": "✅ «{name}» Telegram chatingizga yuborildi",
+        "dash_export_caption": "📄 {title}\n📅 {period}\n🕒 {stamp} (Asia/Tashkent)",
+        "caps_ai_tail": "🤖 Savolingizni yozing yoki 🎙 ovozli xabar yuboring — AI yordamchi rolingiz tugmalaridagi barcha amallarni bajaradi (har biri ✅ bilan tasdiqlanadi). Til: «Tilni rus tiliga o'zgartir» yoki /lang.",
+        "m_ai_hint": "🤖 Ovoz yoki matn bilan yozing: «2 ta petlya oldim», «petlya qoldig'i qancha?», «mening olganlarim».",
+        "caps_storekeeper": ("📦 <b>Sklad nazoratchisi sifatida (tugma yoki 🤖 ovoz/matn):</b>\n• 📥 Kirim, 📤 Chiqim, "
+                             "📦 Mahsulotlar, narx va qoldiq tuzatish\n• 📝 Yo'qlama: «hamma keldi, Ali kelmadi»\n"
+                             "• 🥗 Oziq-ovqat va 🧾 Boshqa xarajatlar\n• 🏪 Do'kondan qarzga xarid\n• 📄 PDF / CSV, ⚠️ tanqis mahsulotlar"),
+        "caps_master": ("🧰 <b>Usta sifatida (tugma yoki 🤖 ovoz/matn):</b>\n• 📤 «2 ta petlya oldim» — chiqim kartasi\n"
+                        "• 📦 «Petlya qoldig'i qancha?» — qoldiq (narxsiz)\n• 📋 «Mening olganlarim» — o'z chiqimlaringiz"),
+    },
+    "ru": {
+        "ai_nb_state_deferred": "🌙 Боссу не отправлено — войдёт в вечерний отчёт в 20:00",
+        "ai_deferred_done": "🌙 Боссу не отправлено — будет в вечернем дневном отчёте",
+        "es_title": "🌙 <b>ВЕЧЕРНИЙ ДНЕВНОЙ ОТЧЁТ</b>\n🗓 {date}, {weekday}",
+        "ev_entries_title": "🗂 <b>Записи за день: {n}</b> (итого {amount})",
+        "ev_entries_new": "🆕 Ещё не отправлено боссу: {n}",
+        "ev_entries_none": "🗂 Сегодня через бота записей не было.",
+        "ev_grp_in": "📥 Приход", "ev_grp_out": "📤 Расход", "ev_grp_food": "🥗 Питание",
+        "ev_grp_other": "🧾 Прочие расходы", "ev_grp_debt": "💳 Долги",
+        "ev_grp_line": "{title}: {n} · {amount}",
+        "ev_more": "… ещё {n} (в 📊 Дашборде)",
+        "ev_btn_entries": "🗂 Записи ({n})",
+        "ev_sent_mark": "✔️",
+        "ev_new_mark": "🆕",
+        "dash_sent_chat": "✅ «{name}» отправлен в ваш чат Telegram",
+        "dash_export_caption": "📄 {title}\n📅 {period}\n🕒 {stamp} (Asia/Tashkent)",
+        "caps_ai_tail": "🤖 Напишите вопрос или отправьте 🎙 голосовое — AI-помощник выполняет все действия кнопок вашей роли (каждое подтверждается ✅). Язык: «Смени язык на узбекский» или /lang.",
+        "m_ai_hint": "🤖 Пишите голосом или текстом: «взял 2 петли», «сколько осталось петель?», «мои взятые».",
+        "caps_storekeeper": ("📦 <b>Как кладовщик (кнопки или 🤖 голос/текст):</b>\n• 📥 Приход, 📤 Расход, 📦 Товары, "
+                             "цены и корректировка остатка\n• 📝 Посещаемость: «все пришли, Али нет»\n"
+                             "• 🥗 Питание и 🧾 Прочие расходы\n• 🏪 Покупка в долг\n• 📄 PDF / CSV, ⚠️ дефицит"),
+        "caps_master": ("🧰 <b>Как мастер (кнопки или 🤖 голос/текст):</b>\n• 📤 «Взял 2 петли» — карточка расхода\n"
+                        "• 📦 «Сколько петель осталось?» — остаток (без цен)\n• 📋 «Мои взятые» — ваши расходы"),
+    },
+}
+for _lang, _texts in _V30_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus
 # matni va kodlar o'zgarmaydi). Shu fayl OXIRIDA — barcha bloklar (TEXTS["uz"].update) qo'llanganidan keyin.
 from app.locales.translit import latin_to_cyrillic as _to_cyrl  # noqa: E402

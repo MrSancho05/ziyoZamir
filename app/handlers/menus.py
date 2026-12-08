@@ -65,7 +65,7 @@ async def dashboard(message: Message, t: Dict[str, str], user: User) -> None:
 @router.message(F.text.in_(all_texts("btn_report_ai")))
 async def report_ai(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse=None,
                     flows=None, shop=None, debts=None, settings=None) -> None:
-    if not has_permission(user.role, Permission.USE_AI) and user.role != Role.BOSS:
+    if not has_permission(user.role, Permission.VIEW_EXPENSES):          # 📈 moliyaviy maslahat: Admin va Boss
         await message.answer(t["no_permission"])
         return
     await state.clear()

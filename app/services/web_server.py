@@ -454,7 +454,7 @@ class DashboardService:
         fcat = FOOD_CATEGORY.casefold()
         from app.services.food_report import is_food_category
         food_other = [(dy, a) for dy, c, a in d.other_rows if is_food_category(c or "")]
-        food_items = [dict(x, kind_label=t.get("dash_food_debt", "💳"), desc=plain_description(x["desc"]))
+        food_items = [dict(x, kind_label=t.get("dash_food_debt", "💳"), desc=plain_description(x["desc"], lang))
                       for x in d.food_entries]
         food_items += [{"date": dy.isoformat(), "kind": "other", "kind_label": t.get("dash_food_other", "🧾"),
                         "desc": other_label(FOOD_CATEGORY, lang), "amount": round(a), "who": ""} for dy, a in food_other]
@@ -520,7 +520,7 @@ class DashboardService:
                       "stores": [dict(x, label=other_label(FOOD_CATEGORY, lang) if x.get("food") else x["name"])
                                  for x in d.debt_list],
                       "history": {k: [dict(r, purchase=round(r["purchase"]), paid=round(r["paid"]),
-                                           desc=plain_description(r.get("desc", ""))) for r in v]
+                                           desc=plain_description(r.get("desc", ""), lang)) for r in v]
                                   for k, v in d.debt_history.items()}},
             # 💰 Biznes balansi: sof ombor kapitali = ombor qiymati − do'konlar qarzi
             "capital": {"stock_value": round(d.stock_value) if d.stock_value is not None else None,
@@ -749,7 +749,8 @@ class EntryService:
 
         def draft(k: str, payload: Dict[str, Any]):
             payload["notify_boss"] = body.get("notify_boss", True) is not False
-            return Draft(id="web", user_id=user.id, kind=k, payload=payload, card="", source="webapp")
+            import secrets
+            return Draft(id=secrets.token_hex(5), user_id=user.id, kind=k, payload=payload, card="", source="webapp")
 
         if kind in ("inflow", "outflow"):
             p = await wh.product(str(body.get("product") or ""), force=True)
@@ -848,8 +849,9 @@ class EntryService:
             if not ai_confirm.allowed(user, d):
                 raise EntryError("denied")
             quiet = d.payload.get("notify_boss", True) is False
+            from app.services import boss_ledger
             try:
-                with mute_boss(quiet), audit_trail.quiet():
+                with mute_boss(quiet), audit_trail.quiet(), boss_ledger.tx_scope(ai_confirm.tx_key(d)):
                     detail = await ai_confirm.execute(d, t, user, self.warehouse, self.flows, self.shop,
                                                       self.pending, self.settings, self.bot, self.repo,
                                                       attendance=self.attendance, att_store=self.att_store,
@@ -861,6 +863,11 @@ class EntryService:
             notified = 0
             if not quiet:
                 notified = await ai_confirm._boss_notice(self.bot, self.repo, user, d)
+            try:                                         # 📒 kechki yagona hisobot uchun kunlik daftar
+                await ai_confirm.record_ledger(user, d, self.settings, boss_ledger.STATUS_SENT if not quiet
+                                               else "Bossga yuborilmasin")
+            except Exception:
+                logger.exception("Boss daftariga yozib bo'lmadi (webapp)")
             if self.audit is not None:
                 try:
                     await self.audit.add(user.id, user.full_name, d.kind, str(d.payload.get("name") or
@@ -1024,6 +1031,64 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
                                       "message": _plain_html(get_texts(lang)["ai_fail_generic"])}, status=500)
         return web.json_response(out)
 
+    async def deliver_to_chat(user, kind: str, fmt: str, lang: str, data: bytes, name: str,
+                              rng: Range) -> web.Response:
+        """📨 Hisobot faylini bot orqali foydalanuvchining shaxsiy Telegram chatiga yuboradi (aniq javob bilan)."""
+        bot = ops().bot if ops() is not None else None
+        t = get_texts(lang)
+        if bot is None or user is None:
+            return web.json_response({"ok": False, "error": "not_configured",
+                                      "message": _plain_html(t["ai_fail_generic"])}, status=503)
+        from aiogram.types import BufferedInputFile
+        titles = {"attendance": t.get("att_pdf_title", "Davomat"), "stock": t.get("rep_title_all", "Ombor"),
+                  "deficit": t.get("rep_title_def", "Tanqis")}
+        period = (rng.start.strftime("%d.%m.%Y") if rng.start == rng.end else
+                  f"{rng.start.strftime('%d.%m.%Y')} — {rng.end.strftime('%d.%m.%Y')}")
+        tz = getattr(getattr(ops(), "settings", None), "timezone", None)
+        stamp = datetime.now(tz).strftime("%d.%m.%Y %H:%M") if tz else datetime.now().strftime("%d.%m.%Y %H:%M")
+        caption = t["dash_export_caption"].format(title=_plain_html(str(titles.get(kind, kind))),
+                                                  period=period, stamp=stamp)
+        try:
+            await asyncio.wait_for(bot.send_document(user.id, BufferedInputFile(data, filename=name),
+                                                     caption=caption[:1000]), timeout=60)
+        except Exception:
+            logger.exception("Dashboard: hisobotni chatga yuborib bo'lmadi (%s, %s)", kind, fmt)
+            return web.json_response({"ok": False, "error": "send_failed",
+                                      "message": _plain_html(t["ai_fail_generic"])}, status=502)
+        return web.json_response({"ok": True, "sent": name, "format": fmt, "size": len(data),
+                                  "message": _plain_html(t["dash_sent_chat"].format(name=name))})
+
+    async def export(request: web.Request) -> web.Response:
+        """📄 POST /api/export {kind, fmt, tf, season, offset, days, lang}: Premium PDF / UTF-8 BOM CSV yaratiladi va
+        DOIM bot orqali Telegram chatga yuboriladi (barcha Telegram ilovalarida ishlaydi)."""
+        error = await authorize(request)
+        if error:
+            return deny(error)
+        try:
+            body = await request.json() if request.can_read_body else {}
+            if not isinstance(body, dict):
+                raise ValueError
+        except Exception:
+            body = {}
+        q = {**dict(request.query), **{k: str(v) for k, v in body.items() if v is not None}}
+        kind, fmt = q.get("kind", ""), q.get("fmt", "pdf")
+        if kind not in REPORT_KINDS or fmt not in ("pdf", "csv") or ops() is None:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        user = request.get("user")
+        if user is not None and not any(_has(user.role, p) for p in REPORT_KINDS[kind]):
+            return deny("forbidden")
+        lang = pick_lang(q.get("lang"), request.get("user_lang"))
+        try:
+            rng = _range_from_query(service, q)
+            data, name, _ctype = await asyncio.wait_for(ops().report(user, kind, fmt, lang, rng), timeout=90)
+        except EntryError:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        except Exception:
+            logger.exception("Dashboard: /api/export (%s, %s)", kind, fmt)
+            return web.json_response({"ok": False, "error": "server",
+                                      "message": _plain_html(get_texts(lang)["ai_fail_generic"])}, status=500)
+        return await deliver_to_chat(user, kind, fmt, lang, data, name, rng)
+
     async def report(request: web.Request) -> web.StreamResponse:
         error = await authorize(request)
         if error:
@@ -1045,16 +1110,7 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
             logger.exception("Dashboard: /api/report (%s, %s)", kind, fmt)
             return web.json_response({"ok": False, "error": "server"}, status=500)
         if q.get("deliver") == "chat":                   # 📨 botdan shaxsiy chatga — barcha Telegram ilovalarida
-            bot = ops().bot
-            if bot is None or user is None:
-                return web.json_response({"ok": False, "error": "not_configured"}, status=503)
-            from aiogram.types import BufferedInputFile
-            try:
-                await bot.send_document(user.id, BufferedInputFile(data, filename=name))
-            except Exception:
-                logger.exception("Dashboard: hisobotni chatga yuborib bo'lmadi")
-                return web.json_response({"ok": False, "error": "send_failed"}, status=502)
-            return web.json_response({"ok": True, "sent": name})
+            return await deliver_to_chat(user, kind, fmt, lang, data, name, rng)
         return web.Response(body=data, content_type=ctype.split(";")[0], charset="utf-8" if fmt == "csv" else None,
                             headers={"Content-Disposition": f'attachment; filename="{name}"',
                                      "Cache-Control": "no-store"})
@@ -1069,6 +1125,8 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
     app.router.add_get("/api/options", options)
     app.router.add_post("/api/entry", entry)
     app.router.add_get("/api/report", report)
+    app.router.add_post("/api/export", export)          # 📨 PDF / CSV -> Telegram chat (Dashboard tugmalari)
+    app.router.add_get("/api/export", export)
     app.router.add_get("/healthz", health)
     return app
 

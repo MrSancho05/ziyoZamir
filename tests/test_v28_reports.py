@@ -53,7 +53,7 @@ class T1Attendance(unittest.TestCase):
                 continue                                              # pypdf yo'q — faqat yaratilishi tekshirildi
             for key in ("att_col_name", "att_col_came", "att_col_pct", "att_kpi_total", "att_kpi_pct", "att_st_none"):
                 self.assertIn(t[key].split()[0], text, (lang, key))
-            self.assertIn("ZIYO", text)
+            self.assertIn("ZIYO", text.replace(" ", ""))   # sarlavha harflari oraliq bilan chiziladi
             self.assertIn("JAMI / ИТОГО", text)
             self.assertIn("86.4%", text)
             self.assertIn("O'ktamov", text)                          # html.unescape

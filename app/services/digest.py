@@ -52,6 +52,7 @@ class DigestData:
     new_products: List[Any] = field(default_factory=list)          # 🆕 NewProduct
     cat_values: Dict[str, Tuple[float, float]] = field(default_factory=dict)   # kategoriya -> (qiymat, sarf)
     unpriced_ctl: List[Any] = field(default_factory=list)          # ⚠️ UnpricedItem (12:00 muddati o'tgan)
+    ledger: List[Dict[str, Any]] = field(default_factory=list)     # 📒 kun davomidagi bot yozuvlari (boss_ledger)
 
 
 def _cmp(t: Dict[str, str], kind: str, cur: int, prev: Optional[int]) -> str:
@@ -265,6 +266,7 @@ class ExecDay:
     new_products: List[Any] = field(default_factory=list)          # 🆕 NewProduct
     cat_values: Dict[str, Tuple[float, float]] = field(default_factory=dict)   # kategoriya -> (qiymat, sarf)
     unpriced_ctl: List[Any] = field(default_factory=list)          # ⚠️ UnpricedItem (12:00 muddati o'tgan)
+    ledger: List[Dict[str, Any]] = field(default_factory=list)     # 📒 kun davomidagi bot yozuvlari (boss_ledger)
 
 
 def _flow_totals(d: ExecDay, key: str) -> tuple:
@@ -327,7 +329,8 @@ def render_exec_summary(t: Dict[str, str], lang: str, d: ExecDay) -> Dict[str, s
     if d.unpriced_ctl:
         issues += 1
     verdict = t["es_all_ok"] if issues == 0 else t["es_issues"].format(n=issues)
-    brief = "\n".join(head + [shop_line, att_line, wh_line] + extra + ["", verdict])
+    entries_brief, entries_full = _ledger_block(t, lang, d.ledger)
+    brief = "\n".join(head + [shop_line, att_line, wh_line] + extra + [""] + entries_brief + ["", verdict])
 
     # ---- batafsil ----
     lines = head + [t["es_d_shop"], shop_line]
@@ -365,8 +368,44 @@ def render_exec_summary(t: Dict[str, str], lang: str, d: ExecDay) -> Dict[str, s
             lines.append(f"… +{len(d.low) - 10}")
     lines += _other_block(t, d) + _cat_block(t, d.cat_values, period=False) + _new_block(t, d.new_products) + \
         _unpriced_block(t, d.unpriced_ctl, d.day)
-    lines += ["", verdict]
-    return {"brief": brief, "detail": fit_message("\n".join(lines), t["an_truncated"])}
+    lines += [""] + entries_brief + ["", verdict]
+    return {"brief": fit_message(brief, t["an_truncated"]),
+            "detail": fit_message("\n".join(lines), t["an_truncated"]),
+            "entries": fit_message("\n".join(head + entries_full), t["an_truncated"]),
+            "count": str(len(d.ledger))}
+
+
+def _ledger_block(t: Dict[str, str], lang: str, ledger: Sequence[Dict[str, Any]]) -> Tuple[List[str], List[str]]:
+    """🗂 Kun davomidagi bot yozuvlari (AI / tugma / Dashboard): qisqacha — guruhlar bo'yicha soni va summasi;
+    to'liq — har bir yozuv bitta qatorda (🆕 — Bossga hali yuborilmagan, ✔️ — darhol yuborilgan)."""
+    from app.services import boss_ledger as bl
+    if not ledger:
+        return [t["ev_entries_none"]], ["", t["ev_entries_none"]]
+    total = sum(float(e.get("amount") or 0) for e in ledger)
+    new = [e for e in ledger if e.get("status") == bl.STATUS_PENDING]
+    brief = [t["ev_entries_title"].format(n=len(ledger), amount=_money(total))]
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for e in ledger:
+        groups.setdefault(bl.KIND_GROUP.get(e.get("kind", ""), "other"), []).append(e)
+    for g in bl.GROUP_ORDER:
+        items = groups.get(g)
+        if items:
+            brief.append(t["ev_grp_line"].format(title=t[f"ev_grp_{g}"], n=len(items),
+                                                 amount=_money(sum(float(e.get("amount") or 0) for e in items))))
+    if new:
+        brief.append(t["ev_entries_new"].format(n=len(new)))
+    full = ["", brief[0]]
+    for g in bl.GROUP_ORDER:
+        items = groups.get(g)
+        if not items:
+            continue
+        full += ["", f"<b>{t[f'ev_grp_{g}']}</b>"]
+        for e in items[:25]:
+            mark = t["ev_new_mark"] if e.get("status") == bl.STATUS_PENDING else t["ev_sent_mark"]
+            full.append(f"{mark} {bl.entry_line(t, lang, e)[2:]}")
+        if len(items) > 25:
+            full.append(t["ev_more"].format(n=len(items) - 25))
+    return brief, full
 
 
 

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from app.locales.texts import month_name
 from app.utils.formatting import format_uzs
-from app.services.debt_months import allocate, purchase_status
+from app.services.debt_months import allocate, localize_pay_desc, purchase_status
 from app.services.food_report import month_bounds, plain_description
 from app.services.resolve import FOOD_CATEGORY, FOOD_STORE
 
@@ -136,7 +136,7 @@ def build_pdf(t: Dict[str, str], lang: str, rep: MonthReport, tz=None) -> bytes:
         for n, i in enumerate(sm.items, 1):
             d = i["date"]
             kind, label = pills.get(i["status"], pills["open"])
-            rows.append([n, f"{d[8:10]}.{d[5:7]}.{d[:4]}", i["desc"] or "—", i["who"] or "—",
+            rows.append([n, f"{d[8:10]}.{d[5:7]}.{d[:4]}", localize_pay_desc(i["desc"], t.get("lang_code", "uz")) or "—", i["who"] or "—",
                          _money(i["purchase"]) if i["purchase"] else "—", _money(i["paid"]) if i["paid"] else "—",
                          Pill(kind, label)])
         sections.append({

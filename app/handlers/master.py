@@ -326,8 +326,47 @@ async def confirm(callback: CallbackQuery, t: Dict[str, str], user: User, state:
 
 
 # ---------------- erkin matn / ovoz ----------------
+def _ai_on(ai_agent, user: Optional[User]) -> bool:
+    """🤖 Usta uchun AI (USE_AI): faqat 📤 o'z chiqimi, 📦 qoldiq (narxsiz), 📋 o'z chiqimlari."""
+    from app.services.ai_agent import ai_allowed
+    return bool(ai_agent is not None and getattr(ai_agent, "enabled", False) and user is not None
+                and ai_allowed(user.role))
+
+
+async def _ask_ai(message: Message, t: Dict[str, str], user: User, state: FSMContext, ai_agent, repo=None) -> bool:
+    """AI javobi (kartalar ✅ bilan tasdiqlanadi). False — AI ishlamadi, oddiy tahlilchiga qaytiladi."""
+    from app.handlers.fallback import Thinking, _download
+    from app.handlers.ai_confirm import card_text as ai_card_text, draft_kb
+    from app.services.ai_agent import AgentCooldown
+    audio = None
+    try:
+        if message.voice:
+            audio = await _download(message)
+            if audio is None:
+                return False
+        async with Thinking(message, t) as thinking:
+            reply = await ai_agent.ask(user.id, user.role, t.get("lang_code", "uz"), text=message.text or "",
+                                       audio=audio, name=user.full_name, on_wait=thinking.waiting,
+                                       master_name=user.master_name or "")
+    except AgentCooldown:
+        await message.answer(t["ai_wait"])
+        return True
+    except Exception:
+        logger.exception("Usta: AI javob bermadi — oddiy tahlilchi ishlatiladi")
+        return False
+    await state.clear()
+    if reply.text and reply.text != "…":
+        await message.answer(reply.text)
+    for draft in reply.drafts:                     # ✍️ yozish faqat ✅ Tasdiqlash dan keyin (ai_confirm)
+        await message.answer(ai_card_text(t, draft), reply_markup=draft_kb(t, draft))
+    return True
+
+
 @router.message(F.voice)
-async def voice(message: Message, t: Dict[str, str], state: FSMContext, warehouse, ai_agent=None) -> None:
+async def voice(message: Message, t: Dict[str, str], state: FSMContext, warehouse, ai_agent=None,
+                user: Optional[User] = None, repo=None) -> None:
+    if _ai_on(ai_agent, user) and await _ask_ai(message, t, user, state, ai_agent, repo):
+        return
     text = ""
     if ai_agent is not None and getattr(ai_agent, "enabled", True):
         try:
@@ -345,8 +384,14 @@ async def voice(message: Message, t: Dict[str, str], state: FSMContext, warehous
 
 
 @router.message(F.text, ~F.text.startswith("/"))
-async def free_text(message: Message, t: Dict[str, str], state: FSMContext, warehouse) -> None:
-    await _free_text(message, t, state, warehouse, message.text or "")
+async def free_text(message: Message, t: Dict[str, str], state: FSMContext, warehouse, ai_agent=None,
+                    user: Optional[User] = None, repo=None) -> None:
+    from app.services.ai_agent import is_trivial
+    text = message.text or ""
+    if (_ai_on(ai_agent, user) and not is_trivial(text) and parse_take(text) is None
+            and await _ask_ai(message, t, user, state, ai_agent, repo)):
+        return                                   # 🤖 savol / buyruq — AI; «2 ta petlya oldim» — darhol karta (0 token)
+    await _free_text(message, t, state, warehouse, text)
 
 
 async def _free_text(message: Message, t: Dict[str, str], state: FSMContext, warehouse, text: str) -> None:

@@ -176,7 +176,8 @@ class OpsScheduler:
                 return 0
             amount, total = found[1], await self._shop.month_total_until(day)
             return await send_to_bosses(self._bot, self._repo,
-                                        lambda t, lang: format_shop_daily(t, day, amount, total))
+                                        lambda t, lang: format_shop_daily(t, day, amount, total),
+                                        dedup_key=f"shop:{item.key}", via="auto")
         return 0
 
     async def _notify_auto_sent(self, item: PendingReport) -> None:
@@ -209,7 +210,8 @@ class OpsScheduler:
                 if await self._att_store.is_sent(day):
                     return True
                 delivered = await send_to_bosses(
-                    self._bot, self._repo, lambda t, lang: attendance_day_text(t, day, names, marks, None))
+                    self._bot, self._repo, lambda t, lang: attendance_day_text(t, day, names, marks, None),
+                    dedup_key=f"attendance:{day.isoformat()}", via="auto")
                 if delivered == 0:
                     logger.warning("Yo'qlama avto-yuborish: hech bir bossga yetib bormadi, qayta uriniladi")
                     self._retry_at["att_auto_send"] = now + RETRY_AFTER
@@ -310,7 +312,8 @@ class OpsScheduler:
                                                 unpriced)
             await self._cache.save("fd", key, lang, sections[lang])
         return await send_to_bosses(self._bot, self._repo, lambda t, lang: sections[lang]["brief"],
-                                    markup=lambda t, lang: report_toggle_kb(t, "fd", key))
+                                    markup=lambda t, lang: report_toggle_kb(t, "fd", key),
+                                    dedup_key=f"flows_daily:{key}", via="scheduler")
 
     async def _flows_daily(self, now: datetime) -> None:
         async def job() -> bool:
@@ -416,20 +419,33 @@ class OpsScheduler:
     # ---------------- 📋 20:00 kunlik ijroiya xulosasi (dushanba–shanba) ----------------
     async def _exec_summary(self, now: datetime) -> None:
         async def job() -> bool:
+            from app.keyboards.inline import exec_report_kb
+            from app.services import boss_ledger
             today = now.date()
-            if today.weekday() == 6:                       # yakshanba — dam olish
+            key = today.isoformat()
+            if today.weekday() == 6 and not await boss_ledger.pending(key):   # yakshanba — faqat yozuv bo'lsa
                 return True
             data = await self._collect_exec_day(today)
-            if len(data.errors) >= 3:
+            if len(data.errors) >= 3 and not data.ledger:
                 raise RuntimeError("ijroiya xulosasi: hech bir bo'limni o'qib bo'lmadi")   # 10 daqiqadan keyin qayta
-            key = today.isoformat()
             sections = {}
             for lang in TEXTS:
                 sections[lang] = render_exec_summary(get_texts(lang), lang, data)
                 await self._cache.save("es", key, lang, sections[lang])
+            n = len(data.ledger)
+            # 🌙 Kechki kunlik hisobot: kunning HAMMA yozuvlari bitta interaktiv xabarda (🔁 kuniga bir marta)
             delivered = await send_to_bosses(self._bot, self._repo, lambda t, lang: sections[lang]["brief"],
-                                             markup=lambda t, lang: report_toggle_kb(t, "es", key))
-            logger.info("Ijroiya xulosasi yuborildi (%s), bosslar: %d", key, delivered)
+                                             markup=lambda t, lang: exec_report_kb(t, key, "brief", n),
+                                             dedup_key=f"evening:{key}", via="scheduler")
+            if delivered:
+                closed = await boss_ledger.close_day(key, via="evening")
+                logger.info("Kechki hisobot yuborildi (%s), bosslar: %d, yozuvlar: %d (yangi: %d)",
+                            key, delivered, n, closed)
+            elif await boss_ledger.was_sent(f"evening:{key}"):
+                return True                                 # boshqa yo'l bilan allaqachon yuborilgan
+            else:
+                self._retry_at["exec_summary"] = now + RETRY_AFTER
+                return False                                # bossga yetmadi — 10 daqiqadan keyin qayta
             return True
         await self._daily("exec_summary", now, self._summary_at, job, end=time(23, 0))
 
@@ -474,6 +490,12 @@ class OpsScheduler:
             logger.exception("Ijroiya xulosasi: ombor qoldig'ini o'qib bo'lmadi")
             d.errors.append("stock")
         await self._collect_extras(d, day, day)
+        try:                                               # 📒 bot yozuvlari (🔕 «Bossga yuborilmasin» — chiqmaydi)
+            from app.services import boss_ledger
+            d.ledger = [e for e in await boss_ledger.entries(day.isoformat())
+                        if e.get("status") in (boss_ledger.STATUS_PENDING, boss_ledger.STATUS_SENT)]
+        except Exception:
+            logger.exception("Kechki hisobot: yozuvlar daftarini o'qib bo'lmadi")
         return d
 
     # ---------------- 🧾 / 🆕 / 📦 kategoriya / ⚠️ narxsiz — hisobotlar uchun qo'shimcha ma'lumot ----------------

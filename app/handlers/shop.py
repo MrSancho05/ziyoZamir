@@ -468,7 +468,13 @@ async def send_to_boss(callback: CallbackQuery, callback_data: ShopCb, t: dict[s
 
     amount = found[1]
     month_total = await shop.month_total_until(day)
-    delivered = await send_to_bosses(bot, repo, lambda bt, lang: format_shop_daily(bt, day, amount, month_total))
+    from app.services import boss_ledger
+    if await boss_ledger.was_sent(f"shop:{key}"):          # 🔁 avto-yuborish / AI allaqachon yuborgan
+        await pending.mark_sent("shop", key, _now_ts(settings))
+        await callback.answer(t["shop_already_sent"], show_alert=True)
+        return
+    delivered = await send_to_bosses(bot, repo, lambda bt, lang: format_shop_daily(bt, day, amount, month_total),
+                                     dedup_key=f"shop:{key}", via="button")
     if delivered == 0:
         await callback.answer(t["att_no_boss"], show_alert=True)
         return

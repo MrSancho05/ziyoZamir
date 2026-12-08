@@ -303,6 +303,19 @@ def report_toggle_kb(t: dict[str, str], kind: str, key: str, showing: str = "bri
     return _kb([[_btn(t["rp_btn_brief"], RepCb(k=kind, p=key, s="brief"))]] + dashboard_rows(t))
 
 
+def exec_report_kb(t: dict[str, str], key: str, showing: str = "brief", count: int = 0) -> InlineKeyboardMarkup:
+    """🌙 Kechki kunlik hisobot: [📄 Batafsil | 🔼 Qisqacha] [🗂 Yozuvlar (N)] + 📊 Dashboard (joyida tahrirlash)."""
+    from app.keyboards.callbacks import RepCb
+    row = []
+    if showing != "brief":
+        row.append(_btn(t["rp_btn_brief"], RepCb(k="es", p=key, s="brief")))
+    if showing != "detail":
+        row.append(_btn(t["rp_btn_detail"], RepCb(k="es", p=key, s="detail")))
+    if showing != "entries" and count:
+        row.append(_btn(t["ev_btn_entries"].format(n=count), RepCb(k="es", p=key, s="entries")))
+    return _kb([row] + dashboard_rows(t))
+
+
 def digest_kb(t: dict[str, str], kind: str, key: str, showing: str = "brief") -> InlineKeyboardMarkup:
     """Haftalik / oylik yig'ma hisobot: bo'limlar batafsil + 🔼 Qisqacha (hammasi bitta xabarda)."""
     from app.keyboards.callbacks import RepCb

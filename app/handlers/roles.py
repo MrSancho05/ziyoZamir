@@ -66,7 +66,7 @@ def role_help_text(t: Dict[str, str], role: Optional[Role]) -> str:
     role = role or Role.WORKER
     text = t[f"caps_{role.value}"]
     from app.services.ai_agent import ai_allowed
-    if ai_allowed(role):                            # 🤖 AI yordamchi: USE_AI (Admin, Boss)
+    if ai_allowed(role):                            # 🤖 AI yordamchi: USE_AI (Admin, Boss, Sklad, Usta)
         text += "\n\n" + t["caps_ai_tail"]
     return text
 

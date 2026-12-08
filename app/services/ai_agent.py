@@ -41,6 +41,7 @@ from app.services.i18n_names import (contains_any, exact_any, fuzzy_any, localiz
                                      localize_unit, pn, pu)
 from app.services.search import exact_match, normalize, search_products
 from app.services import money_input
+from app.services.debt_months import localize_pay_desc
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +63,8 @@ MAX_ANSWER = 3800
 MAX_RANGE_DAYS = 366
 MAX_PRODUCT_HITS = 5                 # 🔎 mahsulot qidiruvi: eng mos 3–5 ta (uzun ro'yxat to'kilmaydi)
 
-AI_ROLES = (Role.ADMIN, Role.BOSS)    # faqat permissions.py dagi USE_AI (🎭 boshqa rolda — o'sha rol bo'yicha)
+# 🤖 USE_AI: Admin, Boss, Sklad nazoratchisi va Usta — har biri FAQAT o'z tugmalaridagi amallarni (permissions.py)
+AI_ROLES = (Role.ADMIN, Role.BOSS, Role.STOREKEEPER, Role.MASTER)
 
 
 LANG_NAMES_SHORT = {"uz": "O'zbekcha (Lotin)", "cyrl": "Ўзбекча (Кирилл)", "ru": "Русский"}
@@ -89,7 +91,7 @@ class AgentDenied(Exception):
 
 
 def ai_allowed(role: Optional[Role]) -> bool:
-    """AI faqat USE_AI ruxsati bor faol rolda (Admin, Boss). Ishchi / Usta / Sklad — 0 token."""
+    """AI faqat USE_AI ruxsati bor faol rolda (Admin, Boss, Sklad, Usta). Ishchi — 0 token."""
     return has_permission(role, Permission.USE_AI)
 
 
@@ -249,6 +251,8 @@ class Ctx:
     analytic: bool = False
     money_ok: bool = False                                          # 💵 summa foydalanuvchi tomonidan tasdiqlangan
     money_asks: List[Dict[str, Any]] = field(default_factory=lambda: [])  # «000 qo'shilsinmi?» kutayotgan summalar
+    trusted: bool = False                                           # 🗂 menyu (Gemini siz) — «menu» manbasi
+    master_name: str = ""                                           # 🧰 Usta: Справочник «Мастера» dagi ismi
 
 
 @dataclass
@@ -289,6 +293,11 @@ def wants_quiet(text: str) -> bool:
 
 def _perm(*perms: Permission) -> Callable[[Optional[Role]], bool]:
     return lambda role: ai_allowed(role) and any(has_permission(role, p) for p in perms)
+
+
+def sees_prices(role: Optional[Role]) -> bool:
+    """💰 Narx / qiymat: Admin, Boss, Sklad. 🧰 Usta — faqat qoldiq (narxsiz), tugmalardagi kabi."""
+    return has_permission(role, Permission.MANAGE_WAREHOUSE) or has_permission(role, Permission.VIEW_EXPENSES)
 
 
 def _writer(*perms: Permission) -> Callable[[Optional[Role]], bool]:
@@ -356,13 +365,19 @@ class AIAgent:
         day = {"type": S, "description": "Sana YYYY-MM-DD (kiritilmasa — bugun)"}
         kind = {"type": S, "description": "inflow (Приход) | outflow (Расход) | other (Прочие расходы) | shop (Магазин)"}
         read_stock = _perm(Permission.VIEW_DEFICIT)
-        execs = ai_allowed
+        execs = lambda role: ai_allowed(role) and sees_prices(role)     # 💰 qiymat / narx / harakatlar (Usta — yo'q)
+        audit = _perm(Permission.VIEW_EXPENSES, Permission.MANAGE_USERS)
         return [
             # ---- hamma AI rollari ----
             Tool("change_language", "Foydalanuvchi tilini darhol almashtirish (tasdiqlashsiz).",
                  {"language": {"type": S, "description": "uz (o'zbek lotin), cyrl (ўзбек кирилл) yoki ru"}},
                  ["language"], ai_allowed, self._t_lang),
             # ---- o'qish ----
+            Tool("my_outflows", "📋 Mening olganlarim / ustaning chiqimlari: oxirgi chiqim (Расход) yozuvlari — sana, "
+                 "mahsulot, miqdor. Usta uchun — faqat o'zi olganlari; boshqalar uchun recipient (usta ismi) bilan.",
+                 {"recipient": {"type": S, "description": "Usta / oluvchi ismi (Usta roli uchun e'tiborsiz)"},
+                  "limit": {"type": N, "description": "Nechta (standart 15)"}}, [],
+                 _perm(Permission.MAKE_OUTFLOW), self._t_my_outflows),
             Tool("search_products", "Ombordagi mahsulotni nomi bo'yicha qidirish: qoldiq, birlik, kategoriya, "
                  "Мин. остаток, tanqisligi (ruxsat bo'lsa narx).", {"query": {"type": S, "description": "Nom"}},
                  ["query"], read_stock, self._t_search),
@@ -610,12 +625,12 @@ class AIAgent:
                  "(ism, @username, telefon, vaqt, amal). «Bu ma'lumotni kim kiritdi?», «Petlya chiqimini kim "
                  "yozgan?», «12-dekabr oziq-ovqatni kim kiritdi?» (sana YYYY-MM-DD ko'rinishida).",
                  {"query": {"type": S, "description": "Mahsulot / do'kon nomi, sana (YYYY-MM-DD) yoki izoh"}},
-                 ["query"], lambda role: ai_allowed(role), self._r_audit_who),
+                 ["query"], audit, self._r_audit_who),
             Tool("audit_user_entries", "🧾 Falonchi nimalar kiritgan? Foydalanuvchi (ism, @username, telefon yoki ID) "
                  "kiritgan oxirgi yozuvlar: ism, @username, telefon va yozuvlar ro'yxati.",
                  {"user": {"type": S, "description": "Ism, @username, telefon yoki Telegram ID"},
                   "limit": {"type": N, "description": "Nechta (default 20)"}},
-                 ["user"], lambda role: ai_allowed(role), self._r_audit_user),
+                 ["user"], audit, self._r_audit_user),
             Tool("send_month_debt_report", "📑 Oylik qarzlar PDF (HAR BIR do'kon + 🥗 Oziq-ovqat: kunma-kun yozuvlar, "
                  "oyda qarzga olingan, to'langan, keyingi oyga o'tgan qoldiq) — Bossga yuborish qoralamasi. "
                  "«Oylik qarz hisobotini Bossga yubor», «noyabr oyi do'konlar hisobotini yubor», «Oziq-ovqatning "
@@ -659,12 +674,14 @@ class AIAgent:
         return start, end
 
     @staticmethod
-    def _product_row(p, lang: str = "uz") -> Dict[str, Any]:
-        return {"name": p.name, "display_name": localize_product_name(p.name, lang),
-                "display_unit": localize_unit(p.unit, lang), "category": cat_label(p.category, lang) if p.category else "",
-                "unit": p.unit, "stock": _r(p.stock),
-                "min_norm": _r(p.min_stock), "low": bool(p.is_low), "pack": _r(p.pack),
-                "avg_price_sum": _r(p.avg_price), "stock_value_sum": _r(p.value or p.stock * p.avg_price)}
+    def _product_row(p, lang: str = "uz", prices: bool = True) -> Dict[str, Any]:
+        row = {"name": p.name, "display_name": localize_product_name(p.name, lang),
+               "display_unit": localize_unit(p.unit, lang), "category": cat_label(p.category, lang) if p.category else "",
+               "unit": p.unit, "stock": _r(p.stock),
+               "min_norm": _r(p.min_stock), "low": bool(p.is_low), "pack": _r(p.pack)}
+        if prices:                                   # 🧰 Usta — narxsiz (tugmalardagi kabi)
+            row.update(avg_price_sum=_r(p.avg_price), stock_value_sum=_r(p.value or p.stock * p.avg_price))
+        return row
 
     def _warm_snapshot(self, since: float) -> None:
         warm = getattr(self._wh, "warm", None)
@@ -714,11 +731,11 @@ class AIAgent:
         names = [p.name for p in catalog]
         hits = contains_any(query, names)[:MAX_PRODUCT_HITS] or fuzzy_any(query, names, 3)   # 🔎 top 3–5
         by = {p.name: p for p in catalog}
-        return {"matches": [self._product_row(by[n], ctx.lang) for n in hits if n in by]}
+        return {"matches": [self._product_row(by[n], ctx.lang, sees_prices(ctx.role)) for n in hits if n in by]}
 
     async def _t_low(self, ctx: Ctx) -> Any:
         low = sorted(await self._wh.low_items(), key=lambda p: p.stock / (p.min_stock or 1))
-        return {"count": len(low), "items": [self._product_row(p, ctx.lang) for p in low[:40]]}
+        return {"count": len(low), "items": [self._product_row(p, ctx.lang, sees_prices(ctx.role)) for p in low[:40]]}
 
     async def _t_category(self, ctx: Ctx, category: str = "") -> Any:
         catalog = await self._wh.catalog()
@@ -730,7 +747,7 @@ class AIAgent:
         k = normalize(category)
         items = [p for p in catalog if k and k in normalize(p.category or "")]
         return {"category": category, "count": len(items),
-                "items": [self._product_row(p, ctx.lang) for p in items[:60]]}
+                "items": [self._product_row(p, ctx.lang, sees_prices(ctx.role)) for p in items[:60]]}
 
     async def _t_value(self, ctx: Ctx) -> Any:
         by: Dict[str, float] = {}
@@ -979,7 +996,13 @@ class AIAgent:
     def _draft(self, ctx: Ctx, kind: str, payload: Dict[str, Any], card: str) -> Dict[str, Any]:
         if len(ctx.drafts) >= MAX_DRAFTS_PER_ASK:
             return {"error": "too many drafts in one message"}
-        d = self.drafts.add(ctx.user_id, kind, payload, card)
+        from app.services.boss_ledger import DEFERRED_KINDS
+        source = "menu" if ctx.trusted else "ai"
+        if source == "ai" and kind in DEFERRED_KINDS and "notify_boss" not in payload:
+            # 🎙 ovoz / matn AI yozuvi: Bossga darhol emas — «Bossga yuborilmadi», 20:00 kechki hisobotda jamlanadi
+            payload["notify_boss"] = False
+            payload["deferred"] = True
+        d = self.drafts.add(ctx.user_id, kind, payload, card, source=source)
         ctx.drafts.append(d)
         return {"status": "awaiting_user_confirmation", "draft_id": d.id,
                 "note": "Saved NOT yet. The user must press ✅ Tasdiqlash on the card."}
@@ -1059,9 +1082,14 @@ class AIAgent:
             return {"error": "insufficient_stock", "stock": _r(available), "unit": p.unit, "message": _neg(ctx.lang, p.name, available, p.unit, qty)}
         recipient = _clean(recipient, 60)
         from app.services.warehouse import RECIPIENT
+        if ctx.role == Role.MASTER:                  # 🧰 Usta FAQAT o'zi uchun oladi (Справочник «Мастера» dagi ismi)
+            if not ctx.master_name:
+                return {"error": "master_not_linked", "message": _plain(get_texts(ctx.lang)["m_not_linked"])}
+            recipient = ctx.master_name
         if not recipient:
             return {"error": "recipient required", "known_recipients": await self._wh.top_names(RECIPIENT, 8)}
-        canon, similar = await self._wh.resolve_name(RECIPIENT, recipient)       # «Samadga» -> «Самад Уста»
+        canon, similar = ((recipient, []) if ctx.role == Role.MASTER
+                          else await self._wh.resolve_name(RECIPIENT, recipient))       # «Samadga» -> «Самад Уста»
         new_party = False
         if canon:
             recipient = canon
@@ -1089,6 +1117,32 @@ class AIAgent:
             card += "\n" + t["ai_d_past_date"].format(date=day.strftime("%d.%m.%Y"))
         return self._draft(ctx, "outflow", {"name": p.name, "unit": p.unit, "qty": qty, "recipient": recipient,
                                             "purpose": purpose, "iso": day.isoformat() if day else None}, card)
+
+    async def _t_my_outflows(self, ctx: Ctx, recipient: str = "", limit: Any = None) -> Any:
+        """📋 Mening olganlarim (🧰 Usta: faqat o'zi) / ustaning chiqimlari."""
+        if ctx.role == Role.MASTER:
+            if not ctx.master_name:
+                return {"error": "master_not_linked", "message": _plain(get_texts(ctx.lang)["m_not_linked"])}
+            who = ctx.master_name
+        else:
+            who = _clean(recipient, 60)
+            if who:
+                from app.services.warehouse import RECIPIENT
+                canon, _similar = await self._wh.resolve_name(RECIPIENT, who)
+                who = canon or who
+        n = max(1, min(int(_num(limit) or 15), 50))
+        entries = await self._wh.flow_entries("out", limit=100_000)
+        key = " ".join(who.split()).casefold()
+        own = [e for e in entries if not key or " ".join(str(e.party or "").split()).casefold() == key][:n]
+        prices = sees_prices(ctx.role)
+        items = []
+        for e in own:
+            row = {"date": e.day.isoformat() if e.day else "", "product": localize_product_name(e.name, ctx.lang),
+                   "qty": _r(e.qty), "unit": localize_unit(e.unit, ctx.lang), "recipient": e.party or ""}
+            if prices and e.total is not None:
+                row["amount_sum"] = _r(e.total)
+            items.append(row)
+        return {"recipient": who, "count": len(items), "items": items}
 
     async def _find_entry(self, kind: str, row: Any):
         r = int(_num(row) or 0)
@@ -1763,7 +1817,7 @@ class AIAgent:
         t = get_texts(lang)
         return {"entry_id": e.id, "row": e.sheet_row, "date": e.day, "store": e.store,
                 "type": e.kind, "type_label": _plain(t["ai_debt_t_" + e.kind]), "amount": _r(e.amount),
-                "description": e.description, "who": e.who}
+                "description": localize_pay_desc(e.description, lang), "who": e.who}
 
     async def _t_statement(self, ctx: Ctx, store: str = "") -> Any:
         if self._debts is None:
@@ -2216,6 +2270,8 @@ class AIAgent:
         allowed.pop("notify_boss", None)
         quiet = _falsy((args or {}).get("notify_boss")) if tool.write else False
         before = len(ctx.drafts)
+        if trusted:
+            ctx.trusted = True
         if tool.write and not trusted and not ctx.money_ok:
             asked = self._money_gate(name, allowed, ctx)
             if asked is not None:
@@ -2234,7 +2290,8 @@ class AIAgent:
                 self._snap[ck] = (time.monotonic(), result)
             if quiet:
                 for d in ctx.drafts[before:]:
-                    d.payload["notify_boss"] = False      # 🔕 Bossga yuborilmasin
+                    d.payload["notify_boss"] = False      # 🔕 Bossga yuborilmasin (kechki hisobotga ham emas)
+                    d.payload["deferred"] = False
         except Exception as e:
             logger.exception("AI vositasi xatosi: %s", name)
             return {"error": type(e).__name__}
@@ -2281,6 +2338,24 @@ class AIAgent:
                       "(draft_store_payment, draft_close_debt, draft_settle_all_debts). For other expenses (Прочие "
                       "расходы), attendance or catalog changes politely say that the Admin or the Storekeeper does "
                       "it. " + common)
+        elif role == Role.STOREKEEPER:
+            rights = ("ROLE = STOREKEEPER (Sklad nazoratchisi): exactly the storekeeper's buttons by voice/text — "
+                      "📥 inflow (draft_inflow), 📤 outflow (draft_outflow), product catalog (draft_new_product, "
+                      "draft_rename_product, draft_delete_product, create_product_category, draft_directory), stock "
+                      "adjustment and prices (draft_stock_adjustment, draft_set_price), edit/delete inflow/outflow/expense "
+                      "rows (find_entries first, then draft_edit_entry / draft_delete_entry), 📝 attendance "
+                      "(draft_attendance), 🥗 food expense (draft_shop_expense mode=add, food_entries, "
+                      "draft_food_entry_change), 🧾 other expenses (draft_other_expense), 🏪 store credit purchase "
+                      "(draft_store_purchase), stock / deficit lists, PDF/CSV (export_file) and the Live Dashboard. "
+                      "NOT allowed: store debt balances and payments, closing debts, attendance analytics, payroll, "
+                      "period finance reports, user management — politely say the Admin or the Boss does it. " + common)
+        elif role == Role.MASTER:
+            rights = ("ROLE = MASTER (Usta): ONLY three things, exactly like the master's buttons: 📤 take materials "
+                      "for HIMSELF (draft_outflow — the recipient is ALWAYS the master himself, never ask who), 📦 stock "
+                      "left (search_products / low_stock_products / products_in_category; NEVER mention prices or "
+                      "values), 📋 his own taken items (my_outflows). Everything else (inflow, prices, expenses, debts, "
+                      "attendance, reports, other masters) — politely say the Storekeeper or the Admin does it. "
+                      "Keep answers to 1-3 short lines. " + common)
         else:
             rights = ("ROLE = ADMIN: may create, edit and delete records (today or past dates), attendance, catalog, "
                       "categories, store credit purchases and debt payments. SUPPLIER STORES & DEBT LEDGER (full CRUD): "
@@ -2454,7 +2529,7 @@ class AIAgent:
 
     async def ask(self, user_id: int, role: Optional[Role], lang: str, text: str = "",
                   audio: Optional[bytes] = None, image: Optional[bytes] = None,
-                  image_mime: str = "image/jpeg", name: str = "", on_wait=None) -> AgentReply:
+                  image_mime: str = "image/jpeg", name: str = "", on_wait=None, master_name: str = "") -> AgentReply:
         """Javob (Telegram HTML) + tasdiqlash kerak bo'lgan qoralamalar + (bo'lsa) yangi til."""
         if not self.enabled:
             raise RuntimeError("AI agent is disabled")
@@ -2464,7 +2539,7 @@ class AIAgent:
         self._check_cooldown(user_id)
         from app.services import sheet_sync
         await sheet_sync.ensure_fresh()                  # 🔄 AI kontekstidan oldin: jadvaldagi qo'lda tahrirlar
-        ctx = Ctx(user_id, role, lang, name)
+        ctx = Ctx(user_id, role, lang, name, master_name=master_name or "")
         parts = []
         if audio:
             parts.append(types.Part.from_bytes(data=audio, mime_type="audio/ogg"))
@@ -2515,5 +2590,6 @@ class AIAgent:
         if wants_quiet(text):                                # 🔕 matnda «bossga yuborma» — barcha kartalar jim
             for d in ctx.drafts:
                 d.payload["notify_boss"] = False
+                d.payload["deferred"] = False
         return AgentReply(to_telegram_html(answer), ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
                           ctx.dashboard, ctx.analytic, ctx.money_asks)

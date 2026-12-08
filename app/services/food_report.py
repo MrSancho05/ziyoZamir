@@ -53,9 +53,13 @@ def is_mirror(description: str) -> bool:
     return is_other_mirror(description) or is_shop_mirror(description)
 
 
-def plain_description(description: str) -> str:
+def plain_description(description: str, lang: Optional[str] = None) -> str:
+    """Texnik yorliqlarsiz izoh. `lang` berilsa — «Оплата за 11.2026» faol tilda («Noyabr 2026 uchun to'lov»)."""
     import re
     d = str(description or "")
+    if lang:
+        from app.services.debt_months import localize_pay_desc
+        d = localize_pay_desc(d, lang)
     for tag in _TAGS:
         if d.endswith(tag):
             d = d[: -len(tag)]

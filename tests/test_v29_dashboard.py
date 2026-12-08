@@ -203,7 +203,7 @@ class FakeOps:
     def __init__(self):
         self.calls, self.bot = [], SimpleNamespace(sent=[])
 
-        async def send_document(uid, doc):
+        async def send_document(uid, doc, **kw):
             self.bot.sent.append((uid, doc.filename))
         self.bot.send_document = send_document
 

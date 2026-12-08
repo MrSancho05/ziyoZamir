@@ -21,7 +21,7 @@ class Permission(str, Enum):
     VIEW_TOP_PRODUCTS = "view_top_products"   # "Top mahsulotlar": FAQAT admin
     MANAGE_WAREHOUSE = "manage_warehouse"     # Kirim / Chiqim / Mahsulotlar: FAQAT admin va sklad nazoratchisi
     MAKE_OUTFLOW = "make_outflow"             # 📤 Chiqim: admin, sklad nazoratchisi va usta
-    USE_AI = "use_ai"                         # 🤖 AI yordamchi (matn / ovoz): admin va boss
+    USE_AI = "use_ai"                         # 🤖 AI yordamchi (matn / ovoz): admin, boss, sklad, usta — o'z ruxsatlari doirasida
     VIEW_DEBTS = "view_debts"                 # 💳 do'konlarga qarzlar: ko'rish
     MANAGE_DEBTS = "manage_debts"             # 💳 qarzni to'lash / yopish
     RECORD_OPS = "record_ops"                 # 📥 Kirim / 📤 Chiqim / 🏪 Do'kon qarzi yozish (Boss ham)
@@ -70,12 +70,14 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.MANAGE_WAREHOUSE,
         Permission.MAKE_OUTFLOW,
         Permission.RECORD_OPS,
+        Permission.USE_AI,                    # 🤖 ovoz / matn — faqat sklad tugmalaridagi amallar
     }),
     # 👷 Usta: qoldiq va tanqislarni ko'radi (narxsiz), 📤 Chiqim qiladi. Kirim, narxlar, katalog, xarajatlar,
     # tahrirlash / o'chirish va Boss hisobotlari — YOPIQ
     Role.MASTER: frozenset({
         Permission.VIEW_DEFICIT,
         Permission.MAKE_OUTFLOW,
+        Permission.USE_AI,                    # 🤖 ovoz / matn: 📤 o'zi uchun chiqim, 📦 qoldiq (narxsiz), 📋 o'z chiqimlari
     }),
     Role.WORKER: frozenset({
         Permission.VIEW_DEFICIT,

@@ -1313,31 +1313,22 @@
   }
   function periodQuery() { const q = new URLSearchParams({ tf: state.tf, season: state.season, offset: state.offset, days: state.days }); q.set("lang", LANG); return q; }
   async function download(btn) {
-    const r = REPORTS.find(x => x[0] === btn.dataset.r); if (!r) return;
+    // 📨 Har doim botdan Telegram chatga: POST /api/export (Premium PDF / UTF-8 BOM CSV) + aniq natija xabari
+    const r = REPORTS.find(x => x[0] === btn.dataset.r); if (!r || btn.classList.contains("busy")) return;
     haptic("medium"); btn.classList.add("busy"); toast(L.dlStart);
     const q = periodQuery(); q.set("kind", r[1]); q.set("fmt", r[2]);
+    const hdr = { "Content-Type": "application/json", "X-Telegram-Init-Data": tg ? tg.initData : "" };
     try {
-      if (tg && typeof tg.downloadFile === "function" && tgv("8.0")) {        // 📥 Telegram 8.0+: tizim yuklash oynasi
-        q.set("auth", tg.initData);
-        const url = new URL("api/report?" + q, location.href).href, name = `${r[1]}_${todayIso()}.${r[2]}`;
-        const ok = await new Promise((res) => { try { tg.downloadFile({ url, file_name: name }, a => res(a)); } catch (e) { res(null); } });
-        if (ok === false) throw new Error("declined");                     // foydalanuvchi bekor qildi
-        if (ok == null) throw new Error("dl");                             // klient qo'llamadi -> chatga
-      } else {                                                               // 📨 eski / desktop klientlar: botdan chatga
-        q.set("deliver", "chat");
-        const res = await fetch("api/report?" + q, { headers: { "X-Telegram-Init-Data": tg ? tg.initData : "" } });
-        const j = await res.json().catch(() => ({ ok: false }));
-        if (!j.ok) throw new Error(j.error || res.status);
-        toast(L.sentChat); notifyH("success");
+      let res = await fetch("api/export", { method: "POST", headers: hdr, body: JSON.stringify(Object.fromEntries(q)) });
+      if (res.status === 404 || res.status === 405) {                       // eski server: GET ?deliver=chat
+        q.set("deliver", "chat"); res = await fetch("api/report?" + q, { headers: hdr });
       }
+      const j = await res.json().catch(() => ({ ok: false }));
+      if (!j.ok) throw new Error(j.message || j.error || res.status);
+      toast(j.message || L.sentChat); notifyH("success");
     } catch (e) {
-      if (String(e.message) === "declined") { btn.classList.remove("busy"); return; }
-      try {                                                                  // zaxira: chatga
-        q.delete("auth"); q.set("deliver", "chat");
-        const res = await fetch("api/report?" + q, { headers: { "X-Telegram-Init-Data": tg ? tg.initData : "" } });
-        const j = await res.json().catch(() => ({ ok: false }));
-        if (!j.ok) throw new Error(j.error); toast(L.sentChat); notifyH("success");
-      } catch (e2) { toast(L.dlFail); notifyH("error"); }
+      const m = String((e && e.message) || "");
+      toast(m && !/^\d+$/.test(m) && m.length > 12 ? m : L.dlFail); notifyH("error");
     } finally { btn.classList.remove("busy"); }
   }
 

@@ -1,7 +1,7 @@
 """📅 Qarz siklini oylar bo'yicha taqsimlash (sof funksiyalar — Sheets / SQLite ga bog'liq emas).
 
 Joriy (yopilmagan) sikl yozuvlari bo'yicha:
-* «Оплата за MM.YYYY» izohli to'lov — avval O'SHA oy xaridlariga (FIFO), ortig'i umumiy hovuzga;
+* «Noyabr 2026 uchun to'lov» (eski: «Оплата за MM.YYYY») izohli to'lov — avval O'SHA oy xaridlariga (FIFO), ortig'i umumiy hovuzga;
 * qolgan to'lovlar — eng eski xariddan boshlab (FIFO).
 Natija: har xarid qancha qoplangani, har oyning qolgan qarzi. Ranglar, oy bo'yicha yopish va oylik PDF shu
 taqsimotdan foydalanadi."""
@@ -10,23 +10,63 @@ from __future__ import annotations
 import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
-PAY_FOR = "Оплата за {mm:02d}.{yyyy}"
-_PAY_FOR_RE = re.compile(r"Оплата\s+за\s+(\d{1,2})\.(\d{4})", re.IGNORECASE)
 EPS = 0.009
 
 Month = Tuple[int, int]                              # (yil, oy)
 
+# 🌐 Oy nomlari (bosh kelishik): «Noyabr 2026 uchun to'lov» / «Ноябрь 2026 учун тўлов» / «Оплата за ноябрь 2026»
+PAY_MONTHS = {
+    "uz": ("Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr",
+           "Dekabr"),
+    "cyrl": ("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь",
+             "Декабрь"),
+    "ru": ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
+           "декабрь"),
+}
+_PAY_FORMS = {"uz": "{month} {year} uchun to'lov", "cyrl": "{month} {year} учун тўлов", "ru": "Оплата за {month} {year}"}
+# Taniladigan barcha shakllar: eski «Оплата за 11.2026» (varaqdagi tarix) + uchala tildagi yangi shakllar
+_PAY_RES = (
+    (re.compile(r"Оплата\s+за\s+(\d{1,2})\.(\d{4})", re.IGNORECASE), "num"),
+    (re.compile(r"Оплата\s+за\s+([а-яё]+)\s+(\d{4})", re.IGNORECASE), "word"),
+    (re.compile(r"([A-Za-zʻʼ'’`]+)\s+(\d{4})\s+uchun\s+to['ʻʼ‘’`]?lov", re.IGNORECASE), "word"),
+    (re.compile(r"([А-Яа-яЁёЎўҚқҒғҲҳ]+)\s+(\d{4})\s+учун\s+тўлов", re.IGNORECASE), "word"),
+)
 
-def pay_note(year: int, month: int) -> str:
-    return PAY_FOR.format(mm=month, yyyy=year)
+
+def pay_note(year: int, month: int, lang: str = "uz") -> str:
+    """To'lov izohi faol tilda (standart — o'zbek lotin). Rus tilidagi qattiq «Оплата за MM.YYYY» endi yozilmaydi."""
+    lang = lang if lang in _PAY_FORMS else "uz"
+    return _PAY_FORMS[lang].format(month=PAY_MONTHS[lang][month - 1], year=year)
+
+
+def _find_pay(description: str):
+    s = str(description or "")
+    for rx, mode in _PAY_RES:
+        m = rx.search(s)
+        if not m:
+            continue
+        yy = int(m.group(2))
+        if mode == "num":
+            mm = int(m.group(1))
+        else:
+            from app.services.month_words import month_in
+            mm = month_in(m.group(1)) or 0
+        if 1 <= mm <= 12:
+            return m, (yy, mm)
+    return None, None
 
 
 def pay_month(description: str) -> Optional[Month]:
-    m = _PAY_FOR_RE.search(str(description or ""))
-    if not m:
-        return None
-    mm, yy = int(m.group(1)), int(m.group(2))
-    return (yy, mm) if 1 <= mm <= 12 else None
+    return _find_pay(description)[1]
+
+
+def localize_pay_desc(description: str, lang: str) -> str:
+    """API / Dashboard / PDF: «Оплата за 11.2026» (yoki boshqa tildagi shakl) -> faol tildagi oy nomi bilan."""
+    s = str(description or "")
+    m, ym = _find_pay(s)
+    if m is None:
+        return s
+    return s[:m.start()] + pay_note(ym[0], ym[1], lang) + s[m.end():]
 
 
 def month_of(iso: str) -> Month:

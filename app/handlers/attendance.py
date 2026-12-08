@@ -363,7 +363,8 @@ async def send_to_boss(callback: CallbackQuery, t: dict[str, str], user: User, s
             return
 
         delivered = await send_to_bosses(
-            bot, repo, lambda bt, lang: attendance_day_text(bt, draft.day, names, marks, user.full_name))
+            bot, repo, lambda bt, lang: attendance_day_text(bt, draft.day, names, marks, user.full_name),
+            dedup_key=f"attendance:{draft.day.isoformat()}", via="button")
         if delivered == 0:
             await callback.answer(t["att_no_boss"], show_alert=True)
             return

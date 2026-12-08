@@ -21,6 +21,15 @@ def money(x: Any) -> str:
     return format_uzs(x)
 
 
+def qty(x: Any) -> str:
+    """Miqdor (pul emas): 10 -> '10', 2.5 -> '2.5', 1200 -> '1,200'."""
+    try:
+        v = float(x or 0)
+    except (TypeError, ValueError):
+        return str(x or "0")
+    return f"{int(v):,}" if v.is_integer() else f"{v:,.3f}".rstrip("0").rstrip(".")
+
+
 def ru_date(iso: Any) -> str:
     s = str(iso or "")
     if re.match(r"^\d{4}-\d{2}-\d{2}", s):
@@ -61,11 +70,11 @@ def build(t: Dict[str, str], lang: str, kind: str, p: Dict[str, Any], who: str,
     if kind == "inflow":
         total = (p.get("price") or 0) * (p.get("qty") or 0)
         return t["nt_inflow"].format(date=ru_date(p.get("iso")), product=_pn(lang, p.get("name")),
-                                     qty=money(p.get("qty")), unit=_pu(lang, p.get("unit")),
+                                     qty=qty(p.get("qty")), unit=_pu(lang, p.get("unit")),
                                      total=money(total) if total else "—", supplier=esc(p.get("supplier") or "—"), who=w)
     if kind == "outflow":
         return t["nt_outflow"].format(date=ru_date(p.get("iso")), product=_pn(lang, p.get("name")),
-                                      qty=money(p.get("qty")), unit=_pu(lang, p.get("unit")),
+                                      qty=qty(p.get("qty")), unit=_pu(lang, p.get("unit")),
                                       recipient=esc(p.get("recipient") or "—"), who=w)
     if kind == "other":
         if _is_food(p.get("category")):
@@ -84,11 +93,11 @@ def build(t: Dict[str, str], lang: str, kind: str, p: Dict[str, Any], who: str,
                                          old=money(e.get("amount")), new=money(new), who=w)
     if kind in ("del_in", "del_out"):
         return t["nt_del_in" if kind == "del_in" else "nt_del_out"].format(
-            date=ru_date(e.get("iso")), product=_pn(lang, p.get("name") or e.get("name")), qty=money(e.get("qty")), who=w)
+            date=ru_date(e.get("iso")), product=_pn(lang, p.get("name") or e.get("name")), qty=qty(e.get("qty")), who=w)
     if kind in ("edit_in", "edit_out"):
         parts = []
         if "qty" in f:
-            parts.append(f"{money(e.get('qty'))} → {money(f['qty'])}")
+            parts.append(f"{qty(e.get('qty'))} → {qty(f['qty'])}")
         if "price" in f:
             parts.append(t["nt_price_word"].format(price=money(f["price"]) if f["price"] else "—"))
         if "iso" in f:
@@ -100,7 +109,7 @@ def build(t: Dict[str, str], lang: str, kind: str, p: Dict[str, Any], who: str,
             change=" · ".join(parts) or "—", who=w)
     if kind == "adjust":
         d = float(p.get("delta") or 0)
-        return t["nt_adjust"].format(product=_pn(lang, p.get("name")), delta=("+" if d > 0 else "−") + money(abs(d)),
+        return t["nt_adjust"].format(product=_pn(lang, p.get("name")), delta=("+" if d > 0 else "−") + qty(abs(d)),
                                      unit=_pu(lang, p.get("unit")), who=w)
     if kind == "price":
         return t["nt_price"].format(product=_pn(lang, p.get("name")), price=money(p.get("price")),
