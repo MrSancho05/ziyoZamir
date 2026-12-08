@@ -7,18 +7,17 @@
 <title>Ziyo Zamir · Command Center</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/echarts-gl@2.0.9/dist/echarts-gl.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js" defer></script>
 <style>
-  /* ===== Ziyo Zamir brand tokens (o'zgarmagan) ===== */
+  /* ===== Ziyo Zamir executive palette: midnight-obsidian · glass-slate · emerald-mint · warm gold ===== */
   :root {
-    --bg: #04070D; --bg2: #070C16; --panel: rgba(13, 21, 34, .62); --panel2: rgba(18, 28, 44, .78);
-    --line: rgba(255, 255, 255, .075); --line2: rgba(255, 255, 255, .14);
-    --text: #E9EFF7; --muted: #8C9BB0; --dim: #5E6E84;
-    --em: #10B981; --em2: #34D399; --gold: #F59E0B; --gold2: #FCD34D; --red: #EF4444; --amber: #F59E0B;
+    --bg: #0B111E; --bg2: #0E1626; --panel: rgba(18, 27, 46, .80); --panel2: #121B2E; --panel3: #17223A;
+    --line: rgba(148, 163, 184, .14); --line2: rgba(148, 163, 184, .24);
+    --text: #F1F5FB; --muted: #9AA8BC; --dim: #66758C;
+    --em: #10B981; --em2: #34D399; --gold: #F59E0B; --gold2: #FBBF24; --red: #F43F5E; --amber: #F59E0B;
     --blue: #38BDF8; --rose: #F472B6; --violet: #A78BFA;
-    --glass-blur: saturate(160%) blur(18px);
-    --shadow: 0 18px 50px -18px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(255, 255, 255, .05);
+    --glass-blur: saturate(150%) blur(18px);
+    --shadow: 0 20px 48px -22px rgba(2, 6, 16, .85), inset 0 1px 0 rgba(148, 163, 184, .07);
     --r: 22px; --ease: cubic-bezier(.16, 1, .3, 1);
     --st: max(env(safe-area-inset-top), var(--tg-safe-area-inset-top, 0px));
     --sct: var(--tg-content-safe-area-inset-top, 0px);
@@ -26,11 +25,11 @@
     --side: 0px; --topbar: 56px; --bnav: 66px; --gap: 12px;
   }
   :root[data-theme="light"] {
-    --bg: #EEF2F7; --bg2: #E6EBF2; --panel: rgba(255, 255, 255, .74); --panel2: rgba(255, 255, 255, .9);
-    --line: rgba(15, 23, 42, .08); --line2: rgba(15, 23, 42, .16);
-    --text: #0B1220; --muted: #55657A; --dim: #8796A8;
-    --em: #059669; --em2: #10B981; --gold: #D97706; --gold2: #F59E0B;
-    --shadow: 0 16px 40px -20px rgba(15, 23, 42, .35), inset 0 1px 0 rgba(255, 255, 255, .7);
+    --bg: #F3F6FA; --bg2: #EAEFF5; --panel: rgba(255, 255, 255, .86); --panel2: #FFFFFF; --panel3: #F7F9FC;
+    --line: rgba(15, 23, 42, .09); --line2: rgba(15, 23, 42, .16);
+    --text: #0F172A; --muted: #4B5B70; --dim: #8592A6;
+    --em: #059669; --em2: #10B981; --gold: #D97706; --gold2: #F59E0B; --red: #E11D48;
+    --shadow: 0 14px 34px -20px rgba(15, 23, 42, .28), inset 0 1px 0 rgba(255, 255, 255, .8);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -43,8 +42,8 @@
   body.lock { overflow: hidden; }
   #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
   .aura { position: fixed; inset: -20% -10% auto; height: 70vh; pointer-events: none; z-index: 0;
-    background: radial-gradient(60% 50% at 20% 20%, rgba(16, 185, 129, .18), transparent 70%),
-                radial-gradient(50% 45% at 85% 10%, rgba(245, 158, 11, .14), transparent 70%); filter: blur(10px); }
+    background: radial-gradient(60% 50% at 20% 20%, rgba(16, 185, 129, .13), transparent 70%),
+                radial-gradient(50% 45% at 85% 10%, rgba(245, 158, 11, .09), transparent 70%); filter: blur(10px); }
   :root[data-theme="light"] .aura { opacity: .55; }
   button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
   input, select, textarea { font: inherit; color: inherit; }
@@ -108,6 +107,26 @@
   .prof .av { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; background: var(--line2); }
   .prof b { display: block; font-size: 13.5px; } .prof span { color: var(--muted); font-size: 12px; }
   .side .foot { margin-top: auto; }
+  /* ⚙️ Til / Hisobot yili / Fon — 3 ixcham tugma + popover menyular */
+  .ctl3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; position: relative; }
+  .ddb { width: 100%; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 8px 4px;
+    border-radius: 14px; border: 1px solid var(--line); background: var(--panel); font-size: 10.5px; font-weight: 700; color: var(--muted); text-align: center; line-height: 1.2;
+    transition: border-color .25s, background .25s, color .25s, transform .2s; }
+  .ddb:hover { border-color: var(--line2); color: var(--text); } .ddb:active { transform: scale(.97); }
+  .ddb > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; letter-spacing: .01em; }
+  @media (min-width: 1024px) { .ctl3 { gap: 5px; } .ddb { padding: 7px 2px; } .ddb > span { font-size: 9px; letter-spacing: 0; } .ddb em { font-size: 10.5px !important; letter-spacing: -.01em; } }
+  .ddb em { font-style: normal; color: var(--text); font-size: 11.5px; font-weight: 750; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dd.open .ddb { border-color: rgba(16,185,129,.6); background: rgba(16,185,129,.12); color: var(--text); }
+  .ddm { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 60; padding: 6px; border-radius: 15px; background: var(--panel2);
+    border: 1px solid var(--line2); box-shadow: 0 22px 44px -16px rgba(2, 6, 16, .6); opacity: 0; transform: translateY(-6px) scale(.98);
+    transform-origin: top center; pointer-events: none; transition: opacity .2s, transform .28s var(--ease); max-height: 300px; overflow-y: auto; }
+  .dd.open .ddm { opacity: 1; transform: none; pointer-events: auto; }
+  .ddl { display: flex; flex-direction: column; gap: 3px; }
+  .ddl button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 10px 11px; border-radius: 11px; font-weight: 650; font-size: 13px; color: var(--text); }
+  .ddl button:hover { background: var(--line); }
+  .ddl button.on { background: rgba(16,185,129,.14); box-shadow: inset 0 0 0 1px rgba(16,185,129,.42); }
+  .ddl button.on::after { content: "✓"; margin-left: auto; color: var(--em2); font-weight: 800; }
+  .sidetog { display: none; }
   .side .cta { display: none; }
 
   .shade { position: fixed; inset: 0; background: rgba(2, 4, 8, .55); opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 40; backdrop-filter: blur(3px); }
@@ -149,6 +168,20 @@
     .shade.drawer { display: none; }
   }
   @media (min-width: 1024px) { :root { --side: 264px; --gap: 16px; } #main { padding-left: 30px; padding-right: 30px; } }
+  /* 🖥 PC/Laptop: yig'iladigan sidebar (☰ / ◀) — to'liq kenglikdagi ish maydoni */
+  @media (min-width: 768px) {
+    .sidetog { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; border: 1px solid var(--line2);
+      background: var(--panel3); color: var(--muted); font-size: 13px; transition: transform .3s var(--ease), color .2s; }
+    .sidetog:hover { color: var(--text); }
+    .side, #shell { transition: width .38s var(--ease), margin-left .38s var(--ease), padding .38s var(--ease); }
+    body.side-c { --side: 78px !important; }
+    body.side-c .side { padding-left: 12px; padding-right: 12px; align-items: center; overflow: visible; }
+    body.side-c .side .hdr { flex-direction: column; gap: 10px; }
+    body.side-c .side .brand, body.side-c .ctl3, body.side-c #refresh, body.side-c .side .foot, body.side-c .snav button span, body.side-c #sideNewTxt { display: none; }
+    body.side-c .snav button { justify-content: center; width: 52px; padding: 11px 0; }
+    body.side-c .side .cta { width: 52px; padding: 12px 0; }
+    body.side-c .sidetog { transform: rotate(180deg); }
+  }
   .phead { display: none; align-items: center; gap: 12px; margin-bottom: 14px; }
   .phead h2 { margin: 0; font-size: 22px; font-weight: 780; letter-spacing: -.3px; flex: 1; }
   .phead .stat { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
@@ -156,14 +189,18 @@
 
   /* ===== controls (period) ===== */
   .ctrl { padding: 6px; display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--gap); }
-  .tabs { position: relative; display: flex; gap: 2px; }
-  .tabs button { flex: 1; position: relative; z-index: 1; padding: 9px 4px; border-radius: 13px; font-weight: 650; font-size: 12.5px; color: var(--muted); transition: color .3s; }
+  .tabs, .seasons, #tseg { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; min-width: 0;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  .tabs::-webkit-scrollbar, .seasons::-webkit-scrollbar, #tseg::-webkit-scrollbar { display: none; }
+  .tabs { position: relative; }
+  .tabs button { flex: 1 0 auto; position: relative; z-index: 1; padding: 9px 12px; border-radius: 13px; font-weight: 650; font-size: 12.5px; color: var(--muted); transition: color .3s; white-space: nowrap; }
   .tabs button.on { color: #fff; }
   .pill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 13px; z-index: 0;
     background: linear-gradient(135deg, rgba(16,185,129,.95), rgba(5,150,105,.95)); box-shadow: 0 6px 20px -6px rgba(16,185,129,.8);
     transition: transform .5s var(--ease), width .5s var(--ease); }
-  .seasons { display: none; gap: 6px; } .seasons.open { display: flex; }
-  .seasons button { flex: 1; padding: 7px 6px; border-radius: 11px; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); transition: all .3s var(--ease); }
+  .seasons { display: none; } .seasons.open { display: flex; }
+  #tseg button { flex: 1 0 auto; }
+  .seasons button { flex: 1 0 auto; white-space: nowrap; padding: 7px 10px; border-radius: 11px; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); transition: all .3s var(--ease); }
   .seasons button.on { color: var(--text); border-color: rgba(245,158,11,.55); background: rgba(245,158,11,.12); }
   .nav { display: flex; align-items: center; gap: 8px; }
   .nav button.arrow { width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line); font-size: 16px; flex: none; }
@@ -171,7 +208,7 @@
   .period { flex: 1; text-align: center; min-width: 0; }
   .period b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .period span { color: var(--muted); font-size: 11.5px; }
-  @media (min-width: 1024px) { .ctrl { flex-direction: row; align-items: center; } .ctrl .tabs { flex: 1.3; } .ctrl .nav { flex: 1; } .ctrl .seasons.open { flex: 1; } .ctrl #tseg { flex: .8; } }
+  @media (min-width: 1024px) { .ctrl { flex-direction: row; align-items: center; } .ctrl .tabs { flex: 1.3 1 0; } .ctrl .nav { flex: 1 1 0; min-width: 190px; } .ctrl .seasons.open { flex: 1 1 0; } .ctrl #tseg { flex: .8 1 0; } }
 
   /* ===== stagger ===== */
   .st { opacity: 0; transform: translateY(22px) scale(.96); will-change: transform, opacity;
@@ -239,6 +276,16 @@
   @keyframes sk { to { background-position: -200% 0; } }
 
   .chart { width: 100%; height: 290px; } .chart.sm { height: 250px; }
+  /* 📊 2D ⇄ 3D: CSS perspektiva + izometrik chuqurlik ustunlari + hover tilt (WebGL shart emas) */
+  .flowstage { position: relative; perspective: 1100px; perspective-origin: 50% 25%; border-radius: 16px; }
+  .flowstage #c-flow { transform-origin: 50% 78%; transition: transform .75s var(--ease); will-change: transform; }
+  .flowstage.is3d #c-flow { transform: rotateX(calc(16deg + var(--rx, 0deg))) rotateY(calc(-9deg + var(--ry, 0deg))); }
+  .flowstage.is3d.tilting #c-flow { transition: transform .14s linear; }
+  .flowstage.is3d::after { content: ""; position: absolute; left: 8%; right: 8%; bottom: -4px; height: 26px; pointer-events: none; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(16,185,129,.30), transparent); filter: blur(6px); }
+  .flowstage.swap #c-flow { animation: swapIn .6s var(--ease); }
+  @keyframes swapIn { from { opacity: .15; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .flowstage #c-flow { transition: none; } .flowstage.swap #c-flow { animation: none; } }
   .mini { display: inline-flex; gap: 4px; }
   .mini button { padding: 4px 9px; border-radius: 9px; font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); }
   .mini button.on { color: var(--text); border-color: rgba(16,185,129,.55); background: rgba(16,185,129,.13); }
@@ -430,13 +477,20 @@
 <!-- ☰ mobil drawer = desktop sidebar -->
 <aside class="side" id="side" aria-label="menu">
   <div class="hdr"><div class="logo">ZZ</div><div class="brand"><h1>Ziyo Zamir · <b id="ttl"></b></h1><p><span class="live" id="dot2"></span><span id="subt"></span></p></div>
-    <button class="x mobile-only" id="sideClose" aria-label="close">✕</button></div>
+    <button class="x mobile-only" id="sideClose" aria-label="close">✕</button>
+    <button class="sidetog" id="sideTog" aria-label="sidebar" aria-expanded="true" title="☰">◀</button></div>
   <nav class="snav" id="snav"></nav>
   <button class="cta" id="sideNew"><span>➕</span><span id="sideNewTxt"></span></button>
   <div class="sgroup mobile-only"><div class="lb" id="lProf"></div><div class="prof"><div class="av" id="pAv">ZZ</div><div><b id="pName">—</b><span id="pRole"></span></div></div></div>
-  <div class="sgroup"><div class="lb" id="lLang"></div><div class="seg v" id="lsw"><button data-l="uz">O'zbek Lotin</button><button data-l="cyrl">Ўзбек Кирилл</button><button data-l="ru">Русский</button></div></div>
-  <div class="sgroup"><label for="year" id="lYear"></label><select class="sel" id="year"></select></div>
-  <div class="sgroup"><div class="lb" id="lTheme"></div><div class="seg" id="themeSeg"><button data-t="dark"></button><button data-t="light"></button><button data-t="system"></button></div></div>
+  <!-- ⚙️ 3 ta ixcham tugma: bosilganda ochiladigan menyular (popover) -->
+  <div class="ctl3" id="ctl3">
+    <div class="dd" id="ddLang"><button class="ddb" type="button" aria-haspopup="menu" aria-expanded="false"><span id="lLang"></span><em id="vLang"></em></button>
+      <div class="ddm" role="menu"><div class="ddl" id="lsw"><button data-l="uz" role="menuitemradio">🇺🇿 O'zbek Lotin</button><button data-l="cyrl" role="menuitemradio">🇺🇿 Ўзбек Кирилл</button><button data-l="ru" role="menuitemradio">🇷🇺 Русский</button></div></div></div>
+    <div class="dd" id="ddYear"><button class="ddb" type="button" aria-haspopup="menu" aria-expanded="false"><span id="lYear"></span><em id="vYear"></em></button>
+      <div class="ddm" role="menu"><div class="ddl" id="yearMenu"></div></div><select class="sel" id="year" hidden aria-hidden="true" tabindex="-1"></select></div>
+    <div class="dd" id="ddTheme"><button class="ddb" type="button" aria-haspopup="menu" aria-expanded="false"><span id="lTheme"></span><em id="vTheme"></em></button>
+      <div class="ddm" role="menu"><div class="ddl" id="themeSeg"><button data-t="dark" role="menuitemradio"></button><button data-t="light" role="menuitemradio"></button><button data-t="system" role="menuitemradio"></button></div></div></div>
+  </div>
   <button class="sgroup" id="refresh" style="flex-direction:row;align-items:center;justify-content:center;font-weight:700;cursor:pointer"></button>
   <div class="foot2 foot" id="foot"></div>
 </aside>
@@ -476,7 +530,7 @@
       <div class="kpis" id="kpis"></div>
       <div class="grid g2">
         <div class="glass card st" style="--idx:7"><h3><span id="h-flow"></span><span class="mini" id="flowMode"><button data-m="2d" class="on">2D</button><button data-m="3d">3D</button></span></h3>
-          <div class="chart" id="c-flow"></div></div>
+          <div class="flowstage" id="flowStage"><div class="chart" id="c-flow"></div></div></div>
         <div class="glass card st" style="--idx:8"><h3><span id="h-ring"></span><span class="hint" id="ringTotal"></span></h3>
           <div class="chart sm" id="c-ring"></div><div class="chart" id="c-gauge" style="height:150px;margin-top:-6px"></div><div class="health-sub" id="healthSub"></div></div>
       </div>
@@ -614,7 +668,7 @@
     ru: { ttl: "Командный центр", sub: "Live · Asia/Tashkent", tabs: ["День", "Неделя", "Месяц", "Сезон", "Год"],
       seasons: ["❄️ Зима", "🌸 Весна", "☀️ Лето", "🍂 Осень"], cur: "uzs", last14: "14 дн", last30: "30 дн", period: "Период",
       views: { home: "Главная", wh: "Склад", debts: "Долги", reports: "Отчёты" }, newEntry: "Новая запись", menu: "Меню",
-      prof: "👤 Профиль и роль", lang: "🌐 Язык", year: "📅 Отчётный год", theme: "🎨 Тема", themes: { dark: "🌙 Тёмная", light: "☀️ Светлая", system: "⚙️ Системная" },
+      prof: "👤 Профиль и роль", lang: "🌐 Язык", year: "📅 Отчётный год", theme: "🎨 Тема", themes: { dark: "🌙 Тёмная", light: "☀️ Светлая", system: "⚙️ Система" },
       refresh: "🔄 Обновить", syncing: "Обновление…", synced: "Обновлено", offline: "Нет связи",
       roles: { boss: "👔 Босс", admin: "🛡 Админ", storekeeper: "📦 Кладовщик" },
       heroLbl: "🏦 Общая стоимость склада", items: "товаров", activeDebt: "активный долг", noDebt: "Долгов нет", deficit: "дефицит", net: "чистый капитал", hide: "Скрыть суммы",
@@ -717,6 +771,7 @@
     if (tg) { const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
       try { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); tg.setBottomBarColor && tg.setBottomBarColor(bg); } catch (e) {} }
     [...$("themeSeg").children].forEach(b => b.classList.toggle("on", b.dataset.t === THEME));
+    if (typeof syncDropdowns === "function" && L) syncDropdowns();
     if (state.data) { renderCharts(state.data); Towers.theme(); }
   }
   if (tg && tg.onEvent) {
@@ -851,6 +906,7 @@
   $("prev").onclick = () => { if (state.offset <= -60) return; haptic(); state.offset -= 1; state.days = 0; syncControls(); load(); };
   $("next").onclick = () => { if (state.offset >= 0) return; haptic(); state.offset += 1; state.days = 0; syncControls(); load(); };
   $("tseg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const d = Number(b.dataset.d); if (state.days === d) return; haptic(); state.days = d; if (d) state.offset = 0; syncControls(); load(); });
+  if ($("flowStage")) bindTilt($("flowStage"));
   $("flowMode").addEventListener("click", e => { const b = e.target.closest("button"); if (!b || b.dataset.m === state.flow) return; haptic("medium"); state.flow = b.dataset.m; save(); syncControls(); if (state.data) renderFlow(state.data); });
   $("year").onchange = () => { const y = Number($("year").value), cur = new Date().getFullYear(); haptic("medium"); state.days = 0;
     if (y >= cur) { state.offset = 0; } else { state.tf = "y"; state.offset = y - cur; } save(); syncControls(); load(); closeDrawer(); };
@@ -860,6 +916,36 @@
   function setHide(v) { state.hide = v; document.body.classList.toggle("hide-money", v); $("eye").textContent = v ? "🙈" : "👁"; $("eye2").textContent = v ? "🙈" : "👁"; save(); }
   $("eye").onclick = () => { haptic(); setHide(!state.hide); }; $("eye2").onclick = $("eye").onclick;
   setHide(state.hide);
+
+  // ---------- ⚙️ 3 ixcham tugma: 🌐 Til · 📅 Hisobot yili · 🎨 Fon (popover menyular) ----------
+  const DD = ["ddLang", "ddYear", "ddTheme"];
+  const LANG_SHORT = { uz: "🇺🇿 O'zbek", cyrl: "🇺🇿 Ўзбек", ru: "🇷🇺 Русский" };
+  function closeDD(except) { DD.forEach(id => { if (id === except) return; const el = $(id); el.classList.remove("open"); el.querySelector(".ddb").setAttribute("aria-expanded", "false"); }); }
+  function syncDropdowns() {
+    $("vLang").textContent = LANG_SHORT[LANG] || LANG;
+    $("vYear").textContent = $("year").value || (state.data && state.data.year) || new Date().getFullYear();
+    $("vTheme").textContent = (L.themes || {})[THEME] || THEME;
+    [...$("yearMenu").children].forEach(b => b.classList.toggle("on", b.dataset.y === String($("year").value)));
+    DD.forEach(id => { const b = $(id).querySelector(".ddb"); b.title = [...b.children].map(e => e.textContent.trim()).join(" · "); });   // kesilsa ham to'liq matn
+  }
+  DD.forEach(id => $(id).querySelector(".ddb").addEventListener("click", e => {
+    e.stopPropagation(); const el = $(id), open = !el.classList.contains("open"); haptic(); closeDD(id);
+    el.classList.toggle("open", open); el.querySelector(".ddb").setAttribute("aria-expanded", String(open));
+  }));
+  document.addEventListener("click", e => { if (!e.target.closest(".dd")) closeDD(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeDD(); });
+  ["lsw", "themeSeg"].forEach(id => $(id).addEventListener("click", () => setTimeout(() => { closeDD(); syncDropdowns(); }, 120)));
+  $("yearMenu").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; closeDD();
+    if ($("year").value !== b.dataset.y) { $("year").value = b.dataset.y; $("year").onchange(); } syncDropdowns(); });
+
+  // ---------- 🖥 PC: yig'iladigan sidebar ----------
+  function setSide(collapsed, persist = true) {
+    document.body.classList.toggle("side-c", collapsed); $("sideTog").setAttribute("aria-expanded", String(!collapsed));
+    if (persist) { try { localStorage.setItem("zz_side", collapsed ? "1" : "0"); } catch (e) {} }
+    closeDD(); setTimeout(() => { Object.values(charts).forEach(c => c.resize()); Towers.resize(); syncControls(); }, 420);
+  }
+  $("sideTog").onclick = () => { haptic("medium"); setSide(!document.body.classList.contains("side-c")); };
+  try { if (localStorage.getItem("zz_side") === "1") setSide(true, false); } catch (e) {}
 
   // ---------- 🌐 statik yorliqlar ----------
   function applyStatic() {
@@ -882,6 +968,9 @@
     $("h-att").textContent = L.att; $("h-exp").textContent = L.exports; $("expHint").textContent = L.expHint; $("h-masters").textContent = L.masters;
     $("mTitle").textContent = L.eTitle;
     [...$("lsw").children].forEach(b => b.classList.toggle("on", b.dataset.l === LANG));
+    syncDropdowns();
+    document.querySelectorAll("#snav [data-v]").forEach(b => { b.title = L.views[b.dataset.v]; });
+    $("sideTog").title = L.menu;
     $("vtitle").textContent = L.views[state.view]; $("ptitle").textContent = `${ICONS[state.view]} ${L.views[state.view]}`;
     requestAnimationFrame(syncControls);
   }
@@ -1019,7 +1108,6 @@
   const tooltip = () => ({ backgroundColor: isLight() ? "rgba(255,255,255,.95)" : "rgba(10,16,26,.92)", borderColor: isLight() ? "#dfe5ee" : "#223047",
     textStyle: { color: isLight() ? "#0B1220" : "#E9EFF7", fontSize: 12 }, valueFormatter: v => uzs(v) });
   function grad(c1, c2) { return new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: c1 }, { offset: 1, color: c2 }]); }
-  function hasGL() { if (!window["echarts-gl"]) return false; try { const cv = document.createElement("canvas"); return !!(cv.getContext("webgl") || cv.getContext("experimental-webgl")); } catch (e) { return false; } }
   function renderFlow(d) {
     const s = d.series || {};
     if (charts["c-flow"]) { charts["c-flow"].dispose(); delete charts["c-flow"]; }
@@ -1027,19 +1115,37 @@
     const showFood = can("expenses");
     const labels = s.labels || [], names = showFood ? [L.inflow, L.outflow, L.food] : [L.inflow, L.outflow], data = [s.inflow || [], s.outflow || [], s.food || []].slice(0, names.length);
     const palette = ["#38BDF8", "#F59E0B", "#10B981"];
-    if (state.flow === "3d" && hasGL()) {
-      const pts = []; data.forEach((arr, yi) => arr.forEach((v, xi) => pts.push([xi, yi, v || 0])));
-      const max = Math.max(1, ...pts.map(p => p[2]));
-      c.setOption({ tooltip: { ...tooltip(), formatter: p => `${labels[p.value[0]]}<br>${names[p.value[1]]}: <b>${uzs(p.value[2])}</b>` },
-        visualMap: { show: false, min: 0, max, inRange: { color: ["#0E7490", "#10B981", "#FCD34D", "#F59E0B"] } },
-        xAxis3D: { type: "category", data: labels, axisLabel: { color: axisColor(), fontSize: 9 } },
-        yAxis3D: { type: "category", data: names, axisLabel: { color: axisColor(), fontSize: 10 } },
-        zAxis3D: { type: "value", axisLabel: { color: axisColor(), fontSize: 9, formatter: v => compact(v) } },
-        grid3D: { boxWidth: 200, boxDepth: 60, boxHeight: 70, axisLine: { lineStyle: { color: gridColor() } }, splitLine: { lineStyle: { color: gridColor() } },
-          viewControl: { alpha: 22, beta: 28, distance: 230, autoRotate: true, autoRotateSpeed: 6, damping: .85 },
-          light: { main: { intensity: 1.2, shadow: true, alpha: 40, beta: 30 }, ambient: { intensity: .35 } }, environment: "none" },
-        series: [{ type: "bar3D", data: pts.map(p => ({ value: p })), shading: "lambert", bevelSize: .35, bevelSmoothness: 4,
-          barSize: [Math.max(2, 120 / Math.max(1, labels.length)), 9], animationDurationUpdate: 900, emphasis: { label: { show: false } } }] });
+    const stage = $("flowStage"), want3d = state.flow === "3d";
+    if (stage) { if (stage.classList.contains("is3d") !== want3d) { stage.classList.add("swap"); setTimeout(() => stage.classList.remove("swap"), 620); }
+      stage.classList.toggle("is3d", want3d); }
+    if (want3d) {
+      // 🧊 izometrik 3D: har seriya alohida chuqurlik qatlamida (oldi · yon · tepa yuzlari), orqadagisi birinchi chiziladi
+      const lift = (col, k) => { const m = /^#?([0-9a-f]{6})$/i.exec(col); if (!m) return col;   // k>0 — oqartirish, k<0 — qoraytirish
+        const n = parseInt(m[1], 16), ch = v => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k));
+        return "rgb(" + ch(n >> 16 & 255) + "," + ch(n >> 8 & 255) + "," + ch(n & 255) + ")"; };
+      const n = names.length;
+      const iso = (color, depth) => (params, api) => {
+        const xi = api.value(0), v = Math.max(0, api.value(1) || 0);
+        const base = api.coord([xi, 0]), top = api.coord([xi, v]), band = api.size([1, 0])[0];
+        const w = Math.max(3, Math.min(24, band * .30)), dx = Math.max(3, Math.min(13, band * .17)), dy = -dx * .62;
+        const ox = (depth - (n - 1) / 2) * w * .5 + depth * dx * .85, oy = depth * dy * .85;
+        const x0 = base[0] - w / 2 + ox, x1 = x0 + w, yb = base[1] + oy, yt = Math.min(top[1], base[1] - 1.5) + oy;
+        return { type: "group", children: [
+          { type: "polygon", shape: { points: [[x0, yb], [x1, yb], [x1 + dx, yb + dy], [x0 + dx, yb + dy]] }, style: { fill: lift(color, -.55), opacity: .35 } },
+          { type: "polygon", shape: { points: [[x1, yt], [x1 + dx, yt + dy], [x1 + dx, yb + dy], [x1, yb]] }, style: { fill: lift(color, -.32) } },
+          { type: "rect", shape: { x: x0, y: yt, width: w, height: Math.max(0, yb - yt) },
+            style: { fill: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: lift(color, .18) }, { offset: 1, color: lift(color, -.18) }]) } },
+          { type: "polygon", shape: { points: [[x0, yt], [x1, yt], [x1 + dx, yt + dy], [x0 + dx, yt + dy]] }, style: { fill: lift(color, .42) } }] };
+      };
+      const order = names.map((_, i) => i).reverse();                      // orqa qatlam (oziq-ovqat) birinchi
+      c.setOption({ animationDuration: 900, animationEasing: "cubicOut",
+        tooltip: { trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: isLight() ? "rgba(15,23,42,.05)" : "rgba(148,163,184,.08)" } }, ...tooltip() },
+        legend: { top: 0, data: names, textStyle: { color: axisColor(), fontSize: 11 }, itemWidth: 12, itemHeight: 8 },
+        grid: { left: 6, right: 26, top: 42, bottom: 4, containLabel: true },
+        xAxis: { type: "category", data: labels, axisLine: { lineStyle: { color: gridColor() } }, axisTick: { show: false }, axisLabel: { color: axisColor(), fontSize: 10 } },
+        yAxis: { type: "value", splitLine: { lineStyle: { color: gridColor(), type: "dashed" } }, axisLabel: { color: axisColor(), fontSize: 10, formatter: v => compact(v) } },
+        series: order.map(i => ({ name: names[i], type: "custom", renderItem: iso(palette[i], i), encode: { x: 0, y: 1, tooltip: 1 },
+          itemStyle: { color: palette[i] }, data: (data[i] || []).map((v, xi) => [xi, v || 0]), z: 10 - i })) });
     } else {
       c.setOption({ animationDuration: 1100, animationEasing: "cubicOut",
         tooltip: { trigger: "axis", ...tooltip() }, legend: { top: 0, textStyle: { color: axisColor(), fontSize: 11 }, itemWidth: 12, itemHeight: 8 },
@@ -1568,6 +1674,8 @@
     $("next").disabled = !d.can_next; $("prev").disabled = !d.can_prev;
     const ys = d.years || [d.year];
     $("year").innerHTML = ys.map(y => `<option value="${y}"${y === d.year ? " selected" : ""}>${y}</option>`).join("");
+    $("yearMenu").innerHTML = ys.map(y => `<button data-y="${y}" role="menuitemradio" class="${y === d.year ? "on" : ""}">📅 ${y}</button>`).join("");
+    syncDropdowns();
     const me = d.me || {}, role = me.role || "";
     $("pName").textContent = me.name || "—"; $("pRole").textContent = (L.roles[role] || role);
     $("pAv").textContent = (me.name || "ZZ").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();

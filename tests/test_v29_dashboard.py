@@ -308,7 +308,7 @@ class T5Html(unittest.TestCase):
     html = (Path(REPO) / "app" / "webapp" / "dashboard.html").read_text(encoding="utf-8")
 
     def test_brand_tokens_preserved(self):
-        for token in ("--bg: #04070D", "--em: #10B981", "--gold: #F59E0B", ":root[data-theme=\"light\"]", "conic-gradient(from 210deg"):
+        for token in ("--bg: #0B111E", "--panel2: #121B2E", "--line: rgba(148, 163, 184, .14)", "--em: #10B981", "--gold: #F59E0B", ":root[data-theme=\"light\"]", "conic-gradient(from 210deg"):
             self.assertIn(token, self.html)
 
     def test_sections_and_navigation(self):
