@@ -9,6 +9,7 @@ from app.services.textfix import esc as escape
 from typing import Dict, Optional
 
 from aiogram import F, Router
+from aiogram.filters import Command
 from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -43,6 +44,43 @@ async def open_second(message: Message, t: Dict[str, str], user: User, state: FS
     await state.clear()
     key = "menu_manage_title" if user.role == Role.ADMIN else "menu_more_title"
     await message.answer(t[key], reply_markup=second_menu_kb(t, user.role, user.real_role))
+    if user.role == Role.ADMIN and has_permission(user.role, Permission.MANAGE_USERS):
+        text, kb = test_mode_card(t)                 # 🔕 Test rejimi — bitta bosishda yoqish / o'chirish
+        await message.answer(text, reply_markup=kb)
+
+
+# ---------------- 🔕 Test rejimi (Admin): Bossga real vaqt xabarlari ----------------
+def test_mode_card(t: Dict[str, str]):
+    from app.services import test_mode
+    on = test_mode.is_on()
+    text = t["test_mode_status_on"] if on else t["test_mode_status_off"]
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text=t["test_mode_btn_on"] if on else t["test_mode_btn_off"], callback_data=MnCb(a="tm").pack())]])
+    return text, kb
+
+
+@router.message(Command("test_mode"))
+async def test_mode_cmd(message: Message, t: Dict[str, str], user: User) -> None:
+    if not has_permission(user.role, Permission.MANAGE_USERS):
+        await message.answer(t["no_permission"])
+        return
+    text, kb = test_mode_card(t)
+    await message.answer(text, reply_markup=kb)
+
+
+@router.callback_query(MnCb.filter(F.a == "tm"))
+async def test_mode_toggle(callback: CallbackQuery, t: Dict[str, str], user: User) -> None:
+    from app.services import test_mode
+    if not has_permission(user.role, Permission.MANAGE_USERS):
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    on = await test_mode.set_on(not test_mode.is_on())
+    await callback.answer(t["test_mode_now_on"] if on else t["test_mode_now_off"])
+    text, kb = test_mode_card(t)
+    try:
+        await callback.message.edit_text(text, reply_markup=kb)
+    except Exception:
+        await callback.message.answer(text, reply_markup=kb)
 
 
 @router.message(F.text.in_(all_texts("btn_main_back")))

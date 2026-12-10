@@ -1,13 +1,21 @@
 """📄 Uzun ro'yxatlar (AI javoblari): sahifalash va PDF / CSV eksport.
 
 Model hech qachon 10 tadan ortiq qatorni matnga to'kmaydi — to'liq ro'yxat shu yerda saqlanadi va foydalanuvchiga
-[⏪] [⬅️] [📄 1 / N] [➡️] [⏩] + [📄 PDF] [📊 CSV] tugmalari bilan ko'rsatiladi. Xotirada (30 daqiqa)."""
+[⏪] [⬅️] [📄 1 / N] [➡️] [⏩] + [📄 PDF] [📊 CSV] tugmalari bilan ko'rsatiladi.
+
+Faqat o'qish uchun: sahifalash va eksport tasdiqlash qoralamalariga (bir martalik, 10 daqiqa) BOG'LIQ EMAS.
+Har bir ro'yxatning kaliti (k) tugmada; ro'yxat xotirada muddatsiz turadi (eng ko'pi MAX_LISTS ta), uni qanday
+olish «retsepti» (vosita + argumentlar) SQLite da — bot qayta ishga tushsa ham ro'yxat jim qayta tuziladi."""
 from __future__ import annotations
 
 import csv
 import io
+import json
+import logging
 import math
+import secrets
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from app.utils.formatting import format_uzs
 from app.services.textfix import esc as escape
@@ -16,7 +24,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 PAGE = 10
-TTL = 1800.0
+MAX_LISTS = 2000                      # xotirada (eng eskisi chiqib ketadi — SQLite retseptidan qayta tuziladi)
+KEEP_DAYS = 60                        # SQLite retseptlari
+logger = logging.getLogger(__name__)
 
 
 _MONEY_WORDS = ("сум", "uzs", "summa", "narx", "qarz", "qiymat", "цена", "долг", "баланс", "стоим", "жами", "jami", "итог")
@@ -38,24 +48,92 @@ class ListResult:
     created: float = field(default_factory=time.monotonic)
     period: str = ""                      # PDF sarlavha bandidagi davr («01.11.2026 — 30.11.2026»)
     pdf: Optional[Callable[..., bytes]] = None   # maxsus PDF (masalan 📅 davomat): pdf(tz, t) -> bytes
+    key: str = ""                         # tugmadagi kalit (AiPg.k)
+    owner: Optional[int] = None
+    recipe: Optional[Dict[str, Any]] = None   # {"tool": ..., "args": {...}} — qayta tuzish uchun
 
     @property
     def pages(self) -> int:
         return max(1, math.ceil(len(self.lines) / PAGE))
 
 
-_CACHE: Dict[int, ListResult] = {}
+_CACHE: "OrderedDict[str, ListResult]" = OrderedDict()
+_LATEST: Dict[int, str] = {}
+_db = None
 
 
-def store(user_id: int, lst: ListResult) -> None:
-    _CACHE[user_id] = lst
+async def install(db) -> None:
+    """SQLite: ro'yxat retseptlari (bot qayta ishga tushsa ham sahifalash / PDF / CSV ishlayveradi)."""
+    global _db
+    _db = db
+    await db.execute("CREATE TABLE IF NOT EXISTS ai_list_state (key TEXT PRIMARY KEY, user_id INTEGER NOT NULL, "
+                     "tool TEXT NOT NULL, args TEXT NOT NULL, lang TEXT, created INTEGER NOT NULL)")
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_ai_list_user ON ai_list_state (user_id, created)")
+    await db.execute("DELETE FROM ai_list_state WHERE created < ?", (int(time.time()) - KEEP_DAYS * 86400,))
 
 
-def get(user_id: int) -> Optional[ListResult]:
-    lst = _CACHE.get(user_id)
-    if lst is None or time.monotonic() - lst.created > TTL:
-        _CACHE.pop(user_id, None)
+def store(user_id: int, lst: ListResult) -> str:
+    """Xotiraga (muddatsiz). Qaytaradi: ro'yxat kaliti."""
+    if not lst.key:
+        lst.key = secrets.token_hex(4)
+    lst.owner = user_id
+    _CACHE[lst.key] = lst
+    _CACHE.move_to_end(lst.key)
+    _LATEST[user_id] = lst.key
+    while len(_CACHE) > MAX_LISTS:
+        _CACHE.popitem(last=False)
+    return lst.key
+
+
+async def remember(user_id: int, lst: ListResult, lang: str = "uz") -> str:
+    """store + SQLite retsepti (bo'lsa)."""
+    key = store(user_id, lst)
+    if _db is not None and lst.recipe:
+        try:
+            await _db.execute("INSERT OR REPLACE INTO ai_list_state (key, user_id, tool, args, lang, created) "
+                              "VALUES (?, ?, ?, ?, ?, ?)",
+                              (key, user_id, lst.recipe["tool"], json.dumps(lst.recipe.get("args") or {},
+                                                                            ensure_ascii=False, default=str),
+                               lang, int(time.time())))
+        except Exception:
+            logger.warning("Ro'yxat retseptini saqlab bo'lmadi", exc_info=True)
+    return key
+
+
+def get(user_id: int, key: str = "") -> Optional[ListResult]:
+    """Xotiradagi ro'yxat: kalit bo'yicha (bo'sh — foydalanuvchining oxirgisi). Muddati tugamaydi."""
+    key = key or _LATEST.get(user_id, "")
+    lst = _CACHE.get(key) if key else None
+    if lst is None or (lst.owner is not None and lst.owner != user_id):
         return None
+    return lst
+
+
+async def recall(user, key: str, agent=None, lang: str = "uz") -> Optional[ListResult]:
+    """Ro'yxat: xotiradan, bo'lmasa (bot qayta ishga tushgan / eskirgan) — SQLite retseptidan hozirgi ma'lumot
+    bilan jim qayta tuziladi (o'sha vosita, o'sha argumentlar). Hech narsa bo'lmasa — None."""
+    lst = get(user.id, key)
+    if lst is not None:
+        return lst
+    if _db is None or agent is None:
+        return None
+    try:
+        if key:
+            row = await _db.fetchone("SELECT * FROM ai_list_state WHERE key = ? AND user_id = ?", (key, user.id))
+        else:
+            row = await _db.fetchone("SELECT * FROM ai_list_state WHERE user_id = ? ORDER BY created DESC LIMIT 1",
+                                     (user.id,))
+    except Exception:
+        logger.warning("Ro'yxat retseptini o'qib bo'lmadi", exc_info=True)
+        return None
+    if row is None:
+        return None
+    lst = await agent.rebuild_list(user, row["tool"], json.loads(row["args"] or "{}"), row["lang"] or lang)
+    if lst is None:
+        return None
+    lst.key = row["key"]
+    lst.recipe = {"tool": row["tool"], "args": json.loads(row["args"] or "{}")}
+    store(user.id, lst)
     return lst
 
 
@@ -72,16 +150,17 @@ def pager_kb(t: Dict[str, str], lst: ListResult, page: int) -> InlineKeyboardMar
     n = lst.pages
     page = min(max(page, 0), n - 1)
     # faqat emoji — mobil ekranda so'zlar emojini siqib yashirmaydi
+    k = lst.key
     nav: List[InlineKeyboardButton] = [
-        InlineKeyboardButton(text="⏪", callback_data=AiPg(a="pg", p=0).pack()),
-        InlineKeyboardButton(text="⬅️", callback_data=AiPg(a="pg", p=max(page - 1, 0)).pack()),
-        InlineKeyboardButton(text=f"📄 {page + 1}/{n}", callback_data=AiPg(a="noop", p=page).pack()),
-        InlineKeyboardButton(text="➡️", callback_data=AiPg(a="pg", p=min(page + 1, n - 1)).pack()),
-        InlineKeyboardButton(text="⏩", callback_data=AiPg(a="pg", p=n - 1).pack()),
+        InlineKeyboardButton(text="⏪", callback_data=AiPg(a="pg", p=0, k=k).pack()),
+        InlineKeyboardButton(text="⬅️", callback_data=AiPg(a="pg", p=max(page - 1, 0), k=k).pack()),
+        InlineKeyboardButton(text=f"📄 {page + 1}/{n}", callback_data=AiPg(a="noop", p=page, k=k).pack()),
+        InlineKeyboardButton(text="➡️", callback_data=AiPg(a="pg", p=min(page + 1, n - 1), k=k).pack()),
+        InlineKeyboardButton(text="⏩", callback_data=AiPg(a="pg", p=n - 1, k=k).pack()),
     ]
     rows = [nav] if n > 1 else []
-    rows.append([InlineKeyboardButton(text="📄 PDF", callback_data=AiPg(a="pdf", p=page).pack()),
-                 InlineKeyboardButton(text="📊 CSV", callback_data=AiPg(a="csv", p=page).pack())])
+    rows.append([InlineKeyboardButton(text="📄 PDF", callback_data=AiPg(a="pdf", p=page, k=k).pack()),
+                 InlineKeyboardButton(text="📊 CSV", callback_data=AiPg(a="csv", p=page, k=k).pack())])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

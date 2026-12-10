@@ -219,21 +219,13 @@ async def _download(message: Message) -> Optional[bytes]:
     return buf.getvalue()
 
 
-async def hear(message: Message, t: dict[str, str], ai_agent) -> tuple[Optional[bytes], str]:
-    """🎙 Yuklab olish + transkript. Transkript darhol «🎙 Eshitdim: «…»» bo'lib chiqadi (hamma AI rollari).
-    -> (audio baytlari, transkript). Fayl katta bo'lsa — (None, "") va «ai_media_big»."""
+async def fetch_audio(message: Message, t: dict[str, str]) -> Optional[bytes]:
+    """🎙 Ovoz / audio baytlari (Gemini ga to'g'ridan-to'g'ri). Hech qanday «Eshitdim» xabari yo'q.
+    Fayl juda katta bo'lsa — None va «ai_media_big»."""
     data = await _download(message)
     if data is None:
         await message.answer(t["ai_media_big"])
-        return None, ""
-    text = ""
-    try:
-        text = await ai_agent.transcribe(data, media_mime(message), t.get("lang_code", "uz"))
-    except Exception:
-        logger.exception("Ovozni matnga o'girib bo'lmadi")
-    if text:
-        await message.answer(t["ai_heard"].format(text=escape(text)))
-    return data, text
+    return data
 
 
 async def _switch_language(message: Message, user: User, code: str, repo) -> None:
@@ -248,14 +240,11 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
                   repo=None) -> None:
     """🤖 AI yordamchi: matn / ovoz / rasm. Javob kelguncha 🧠 jonli «tahlil» pufagi ko'rsatiladi."""
     audio = image = None
-    transcript = ""
     try:
-        if is_audio(message):
-            audio, transcript = await hear(message, t, ai_agent)
+        if is_audio(message):                      # 🎙 baytlar to'g'ridan-to'g'ri Gemini ga (bitta chaqiruv)
+            audio = await fetch_audio(message, t)
             if audio is None:
                 return
-            if transcript:
-                audio = None                       # agent aynan ko'rsatilgan matn bo'yicha ishlaydi (xotirada ham)
         elif message.photo:
             image = await _download(message)
             if image is None:
@@ -263,9 +252,9 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
                 return
         async with Thinking(message, t) as thinking:
             reply = await ai_agent.ask(user.id, user.role, t.get("lang_code", "uz"),
-                                       text=transcript or message.text or message.caption or "", audio=audio,
+                                       text=message.text or message.caption or "", audio=audio,
                                        image=image, name=user.full_name, on_wait=thinking.waiting,
-                                       audio_mime=media_mime(message), voice=bool(transcript))
+                                       audio_mime=media_mime(message), voice=audio is not None)
     except AgentDenied:
         await message.answer(t["unknown_command"], reply_markup=main_menu_kb(t, user.role, user.real_role))
         return
@@ -298,13 +287,13 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         if markup is None and reply.analytic and not reply.list_paged:
             # 📊 Jonli Dashboard + 📄 Batafsil (to'liq ro'yxat bo'lsa)
             if reply.list is not None:
-                ai_lists.store(user.id, reply.list)
-                markup = more_kb(t, dashboard=ai_dashboard_allowed(user.role))
+                key = await ai_lists.remember(user.id, reply.list, t.get("lang_code", "uz"))
+                markup = more_kb(t, dashboard=ai_dashboard_allowed(user.role), key=key)
             elif ai_dashboard_allowed(user.role):
                 markup = dashboard_kb(t)
         await message.answer(reply.text, reply_markup=markup)
     if reply.list is not None and reply.list_paged:
-        ai_lists.store(user.id, reply.list)        # uzun ro'yxat: sahifalab + PDF / CSV
+        await ai_lists.remember(user.id, reply.list, t.get("lang_code", "uz"))   # sahifalab + PDF / CSV
         await message.answer(ai_lists.page_text(reply.list, 0), reply_markup=ai_lists.pager_kb(t, reply.list, 0))
     for data, name in reply.files:                 # 📄 PDF / 📊 CSV — darhol fayl
         await message.answer_document(BufferedInputFile(data, filename=name),

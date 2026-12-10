@@ -84,6 +84,9 @@ class StockAlerts:
     async def _recipients(self) -> List:
         """Sklad nazoratchilari + (🔕 bo'lmasa) Admin nusxasi; bir odam ikki marta olmaydi."""
         out: Dict[int, object] = {}
+        from app.services.notify import test_muted
+        if test_muted():                         # 🔕 Test rejimi: passiv qabul qiluvchilarga real vaqt xabari yo'q
+            return []
         roles = [Role.STOREKEEPER] + ([] if boss_muted() else [Role.ADMIN])
         for role in roles:
             try:

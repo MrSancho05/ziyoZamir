@@ -31,7 +31,7 @@ from app.services.warehouse import (ADJ_IN_NOTE, ADJ_OUT_NOTE, RECIPIENT, Duplic
                                     LanguageLockError, LastProductError, NotFoundError, OutflowItem)
 from app.storage.users import UserRepository
 
-from app.services.notify import boss_muted, mute_boss
+from app.services.notify import boss_muted, explicitly_muted, mute_boss, report_scope
 
 logger = logging.getLogger(__name__)
 router = Router(name="ai_confirm")
@@ -87,8 +87,11 @@ def draft_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
 def card_text(t: Dict[str, str], draft: Draft) -> str:
     """Karta + joriy holat: «🔔 Bossga yuboriladi» / «🌙 Bossga yuborilmadi — kechki hisobotga» /
     «🔕 Bossga yuborilmaydi» (tugma bilan almashadi)."""
+    from app.services import test_mode
     on = draft.payload.get("notify_boss", True) is not False
-    if on:
+    if on and test_mode.is_on():
+        state = t["test_mode_card"]                 # 🔕 Test rejimi: Bossga xabar yuborilmaydi
+    elif on:
         state = t["ai_nb_state_on"]
     elif draft.payload.get("deferred"):
         state = t["ai_nb_state_deferred"]
@@ -256,7 +259,7 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
             idx = sorted(changes)
             await notify_workers(bot, repo, att_store, day, [names[i] for i in idx], [new[i] for i in idx])
         return out
-    if p.get("send") and boss_muted():
+    if p.get("send") and explicitly_muted():
         return out
     if p.get("send") and bot is not None and repo is not None:
         async with att_store.send_lock:                     # kuniga faqat BIR marta (qo'lda yoki avtomatik)
@@ -265,8 +268,9 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
             unmarked = new.count(None)
             if unmarked and not is_saturday(day):
                 return out + "\n" + t["ai_att_not_all"].format(count=unmarked)
-            delivered = await send_to_bosses(bot, repo, lambda bt, lang: attendance_day_text(
-                bt, day, names, new, user.full_name), dedup_key=f"attendance:{day.isoformat()}", via="ai")
+            with report_scope():                    # 📋 kunlik yo'qlama hisoboti — 🔕 Test rejimida ham
+                delivered = await send_to_bosses(bot, repo, lambda bt, lang: attendance_day_text(
+                    bt, day, names, new, user.full_name), dedup_key=f"attendance:{day.isoformat()}", via="ai")
             if delivered:
                 await att_store.mark_sent(day, int(datetime.now(settings.timezone).timestamp()), auto=False, by=user.id)
                 await notify_workers(bot, repo, att_store, day, names, new)
@@ -478,8 +482,10 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             if pending is not None:
                 await pending.mark_sent("shop", key, now_ts)
             raise DraftFailed(t["shop_already_sent"])
-        delivered = await send_to_bosses(bot, repo, lambda bt, lang: format_shop_daily(bt, day, amount, month_total),
-                                         dedup_key=f"shop:{key}", via="button")
+        with report_scope():                         # 📤 ataylab yuborilgan kunlik hisobot — 🔕 Test rejimida ham
+            delivered = await send_to_bosses(bot, repo, lambda bt, lang: format_shop_daily(bt, day, amount,
+                                                                                           month_total),
+                                             dedup_key=f"shop:{key}", via="button")
         if delivered == 0:
             raise DraftFailed(t["att_no_boss"])
         if pending is not None:
@@ -711,7 +717,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             # hisobot qayta yuborilmaydi — faqat ✏️ tuzatish xabari Boss va Adminga
             count = await _shop_audit_notice(bot, repo, user, day, old, new, p.get("reason", ""))
             return t["ai_done_shop_audit"].format(count=count)
-        if kind == "shop" and pending is not None and not boss_muted():
+        # ⏰ kunlik avto-hisobot rejalashtiruvchidan boradi — 🔕 Test rejimida ham (faqat qo'lda 🔕 to'xtatadi)
+        if kind == "shop" and pending is not None and not explicitly_muted():
             # 🌙 AI orqali (Bossga yuborilmadi) — 30 daqiqalik avto-yuborish yo'q: kechki hisobotda jamlanadi
             await pending.ready("shop", day.isoformat(), user.id, int(datetime.now(settings.timezone).timestamp()))
         if kind == "clear_shop":
@@ -744,8 +751,10 @@ async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=N
     """Bitta (allaqachon `take` qilingan) qoralamani bajaradi: 🔔 Boss xabari, 📒 kunlik daftar, 🧾 audit, keshlar.
     Karta tugmasi ham, 📦 «✅ Hammasini tasdiqlash» ham shu yerdan o'tadi. -> (muvaffaqiyat, natija matni)."""
     ok = False
+    from app.services.notify import test_muted
     quiet = draft.payload.get("notify_boss", True) is False
     deferred = quiet and bool(draft.payload.get("deferred"))
+    testing = test_muted() and not quiet            # 🔕 Test rejimi: real vaqt xabari yuborilmaydi
     try:
         from app.services import audit_trail, boss_ledger
         with mute_boss(quiet), audit_trail.quiet(), boss_ledger.tx_scope(tx_key(draft)):
@@ -762,10 +771,12 @@ async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=N
             sent = await _boss_notice(bot, repo, user, draft)    # 🔔 darhol, tasdiqlash bilan birga
             if sent:
                 result += "\n" + t["ai_boss_notified"].format(count=sent)
+        if testing:
+            result += "\n" + t["test_mode_card"]
         try:                                       # 📒 kechki yagona hisobot uchun kunlik daftar
             await record_ledger(user, draft, settings,
-                                boss_ledger.STATUS_PENDING if deferred else boss_ledger.STATUS_SENT
-                                if not quiet else "Bossga yuborilmasin")
+                                boss_ledger.STATUS_PENDING if deferred else boss_ledger.STATUS_TEST if testing
+                                else boss_ledger.STATUS_SENT if not quiet else "Bossga yuborilmasin")
         except Exception:
             logger.exception("Boss daftariga yozib bo'lmadi")
     except DraftFailed as e:

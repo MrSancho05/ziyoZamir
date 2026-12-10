@@ -3,7 +3,8 @@
 Routerlar ichida ENG BIRINCHI turadi: foydalanuvchi biror jarayon ichida (summa kiritish, savat, tahrirlash
 menyusi va h.k.) bo'lsa ham ovozli xabar yo'qolmaydi — ochiq FSM holati tozalanadi («↩️ Ochiq amal bekor
 qilindi») va xabar to'g'ridan-to'g'ri agentga yuboriladi. O'zi yozgan va forward qilingan ovozlar hamda 15 MB
-gacha audio fayllar (mp3, m4a, ogg ...) bir xil quvurdan o'tadi: 🎙 transkript -> «🎙 Eshitdim: …» -> agent.
+gacha audio fayllar (mp3, m4a, ogg ...) bir xil quvurdan o'tadi: 🎙 audio baytlari TO'G'RIDAN-TO'G'RI Gemini ga
+(bitta chaqiruv, alohida transkripsiya va «Eshitdim» xabari yo'q) -> vosita / karta.
 AI o'chiq yoki rol AI ga ruxsatsiz (Ishchi) bo'lsa — xabar keyingi handlerlarga o'tadi (SkipHandler)."""
 from __future__ import annotations
 

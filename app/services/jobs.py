@@ -109,6 +109,8 @@ class OpsScheduler:
 
     async def run(self) -> None:
         logger.info("Nazorat rejalashtiruvchisi ishga tushdi (%s)", self._tz.key)
+        from app.services.notify import scheduled_task
+        scheduled_task()                     # ⏰ kunlik hisobotlar 🔕 Test rejimida ham yuboriladi
         while True:
             await self._tick()
             await asyncio.sleep(60)

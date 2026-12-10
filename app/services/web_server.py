@@ -912,11 +912,13 @@ class EntryService:
             finally:
                 cache_bus.invalidate_all()               # ombor, «Прочие расходы», Dashboard — darhol yangi
             notified = 0
+            from app.services.notify import test_muted
+            testing = test_muted() and not quiet        # 🔕 Test rejimi: real vaqt xabari yuborilmaydi
             if not quiet:
                 notified = await ai_confirm._boss_notice(self.bot, self.repo, user, d)
             try:                                         # 📒 kechki yagona hisobot uchun kunlik daftar
-                await ai_confirm.record_ledger(user, d, self.settings, boss_ledger.STATUS_SENT if not quiet
-                                               else "Bossga yuborilmasin")
+                await ai_confirm.record_ledger(user, d, self.settings, boss_ledger.STATUS_TEST if testing
+                                               else boss_ledger.STATUS_SENT if not quiet else "Bossga yuborilmasin")
             except Exception:
                 logger.exception("Boss daftariga yozib bo'lmadi (webapp)")
             if self.audit is not None:
@@ -926,7 +928,10 @@ class EntryService:
                                          source="webapp")
                 except Exception:
                     logger.exception("Audit jurnaliga yozib bo'lmadi (webapp)")
-            return {"ok": True, "kind": d.kind, "message": _plain_html(detail), "notified": notified}
+            if testing:
+                detail += "\n" + t["test_mode_card"]
+            return {"ok": True, "kind": d.kind, "message": _plain_html(detail), "notified": notified,
+                    "test_mode": testing}
         finally:
             reset_actor(token)
 

@@ -27,8 +27,41 @@ logger = logging.getLogger(__name__)
 _BOSS_MUTED: ContextVar[bool] = ContextVar("boss_muted", default=False)
 
 
+# ⏰ Rejalashtirilgan kunlik hisobotlar (va ataylab «📤 Bossga yuborish»): 🔕 Test rejimida ham yuboriladi.
+_SCHEDULED: ContextVar[bool] = ContextVar("zz_scheduled", default=False)
+
+
 def boss_muted() -> bool:
+    """Bossga (va Admin nusxasi / passiv qabul qiluvchilarga) real vaqt xabari yuborilmasin:
+    🔕 shu amal uchun tanlangan YOKI 🔕 Test rejimi yoqilgan (rejalashtirilgan hisobotdan tashqari)."""
+    return _BOSS_MUTED.get() or test_muted()
+
+
+def explicitly_muted() -> bool:
+    """Faqat foydalanuvchi shu amal uchun tanlagan 🔕 (Test rejimidan qat'i nazar)."""
     return _BOSS_MUTED.get()
+
+
+def test_muted() -> bool:
+    """🔕 Test rejimi yoqilgan va bu rejalashtirilgan hisobot emas -> real vaqt xabarlari yuborilmaydi."""
+    from app.services import test_mode
+    return test_mode.is_on() and not _SCHEDULED.get()
+
+
+def scheduled_task() -> None:
+    """Joriy asyncio vazifasini (rejalashtiruvchi tsikli) «rejalashtirilgan hisobot» deb belgilaydi."""
+    _SCHEDULED.set(True)
+
+
+@contextmanager
+def report_scope() -> Iterator[None]:
+    """Ataylab yuboriladigan hisobot (📤 Bossga yuborish tugmasi, oylik PDF, yangi yil hisoboti) — Test rejimida
+    ham yuboriladi."""
+    token = _SCHEDULED.set(True)
+    try:
+        yield
+    finally:
+        _SCHEDULED.reset(token)
 
 
 @contextmanager

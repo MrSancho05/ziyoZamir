@@ -365,23 +365,16 @@ async def _ask_ai(message: Message, t: Dict[str, str], user: User, state: FSMCon
 @router.message(F.voice | F.audio)
 async def voice(message: Message, t: Dict[str, str], state: FSMContext, warehouse, ai_agent=None,
                 user: Optional[User] = None, repo=None) -> None:
-    """🎙 Usta: ovoz / audio -> «🎙 Eshitdim: …» -> AI (yoki AI ishlamasa — «2 ta petlya oldim» tahlilchisi)."""
-    text, data = "", None
-    if ai_agent is not None and getattr(ai_agent, "enabled", True):
-        from app.handlers.fallback import hear
-        try:
-            data, text = await hear(message, t, ai_agent)
-        except Exception:
-            logger.exception("Usta: ovozni matnga o'girib bo'lmadi")
-        if data is None and not text:
-            return
-    if _ai_on(ai_agent, user) and (text or data) and await _ask_ai(
-            message, t, user, state, ai_agent, repo, text=text, audio=None if text else data, voice=bool(text)):
-        return
-    if not text:
+    """🎙 Usta: ovoz / audio baytlari TO'G'RIDAN-TO'G'RI AI ga (alohida transkripsiya va «Eshitdim» yo'q)."""
+    if not _ai_on(ai_agent, user):
         await message.answer(t["m_voice_fail"])
         return
-    await _free_text(message, t, state, warehouse, text)
+    from app.handlers.fallback import fetch_audio
+    data = await fetch_audio(message, t)
+    if data is None:
+        return
+    if not await _ask_ai(message, t, user, state, ai_agent, repo, text="", audio=data, voice=True):
+        await message.answer(t["m_voice_fail"])
 
 
 @router.message(F.text, ~F.text.startswith("/"))

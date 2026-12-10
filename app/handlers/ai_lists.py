@@ -1,7 +1,8 @@
 """📄 AI ro'yxatlari: [⏪] [⬅️] [📄 1 / N] [➡️] [⏩] sahifalash va [📄 PDF] [📊 CSV] eksport; 📄 Batafsil.
 
-Ro'yxat `app/services/ai_lists.py` keshida (foydalanuvchi bo'yicha, 30 daqiqa). Yangi xabar yaratilmaydi — o'sha
-xabar tahrirlanadi."""
+FAQAT O'QISH: tasdiqlash qoralamalari (bir martalik, 10 daqiqa) bilan aloqasi yo'q — sahifalar va PDF / CSV istalgan
+vaqtda, istalgancha. Ro'yxat `app/services/ai_lists.py` da kalit bo'yicha (muddatsiz); bot qayta ishga tushgan bo'lsa
+— SQLite retseptidan jim qayta tuziladi. Yangi xabar yaratilmaydi — o'sha xabar tahrirlanadi."""
 from __future__ import annotations
 
 import logging
@@ -19,11 +20,11 @@ logger = logging.getLogger(__name__)
 router = Router(name="ai_lists")
 
 
-def more_kb(t: Dict[str, str], dashboard: bool) -> Optional[InlineKeyboardMarkup]:
+def more_kb(t: Dict[str, str], dashboard: bool, key: str = "") -> Optional[InlineKeyboardMarkup]:
     """Tahliliy javob ostidagi tugmalar: [📊 Jonli Dashboard] [📄 Batafsil]."""
     from app.keyboards.webapp import dashboard_rows
     rows = dashboard_rows(t) if dashboard else []
-    row = [InlineKeyboardButton(text=t["ai_btn_more"], callback_data=AiPg(a="more", p=0).pack())]
+    row = [InlineKeyboardButton(text=t["ai_btn_more"], callback_data=AiPg(a="more", p=0, k=key).pack())]
     if rows:
         rows[0] = rows[0] + row
     else:
@@ -42,10 +43,16 @@ def dashboard_kb(t: Dict[str, str]) -> Optional[InlineKeyboardMarkup]:
 
 @router.callback_query(AiPg.filter())
 async def on_page(callback: CallbackQuery, callback_data: AiPg, t: Dict[str, str], user: User,
-                  settings=None) -> None:
-    lst = ai_lists.get(user.id)
+                  settings=None, ai_agent=None) -> None:
+    lst = ai_lists.get(user.id, callback_data.k)
+    if lst is None:                                   # bot qayta ishga tushgan: hozirgi ma'lumot bilan qayta tuziladi
+        try:
+            lst = await ai_lists.recall(user, callback_data.k, ai_agent, t.get("lang_code", "uz"))
+        except Exception:
+            logger.exception("Ro'yxatni qayta tuzib bo'lmadi")
+            lst = None
     if lst is None:
-        await callback.answer(t["ai_draft_expired"], show_alert=True)
+        await callback.answer(t["ai_list_gone"], show_alert=True)
         return
     if callback_data.a == "noop":
         await callback.answer()

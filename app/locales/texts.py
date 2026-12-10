@@ -2445,7 +2445,6 @@ _V23_TEXTS = {
         "m_mine_empty": "📋 Hozircha olgan mahsulotlaringiz yo'q.",
         "m_help": "🧰 Mahsulot olish uchun yozing: <i>2 ta petlya oldim</i>\nYoki pastdagi tugmalardan foydalaning.",
         "m_voice_fail": "⚠️ Ovozni tushunib bo'lmadi. Yozib yuboring: <i>2 ta petlya oldim</i>",
-        "m_heard": "🎙 <i>{text}</i>",
         "nt_food_add": "🥗 <b>Oziq-ovqat xarajati</b> ({date})\n💵 Summa: <b>{amount:uzs}</b> (Qarzga yozildi)\n👤 Kiritdi: {who}",
         "nt_food_del": "❌ <b>Oziq-ovqat yozuvi bekor qilindi</b> ({date})\n💵 O'chirilgan summa: <b>{amount:uzs}</b>\n👤 Bekor qildi: {who}",
         "nt_food_edit": "✏️ <b>Oziq-ovqat yozuvi o'zgartirildi</b> ({date})\n💵 {old:uzs} → <b>{new:uzs}</b>\n👤 O'zgartirdi: {who}",
@@ -2540,7 +2539,6 @@ _V23_TEXTS = {
         "m_mine_empty": "📋 Пока вы ничего не брали.",
         "m_help": "🧰 Чтобы взять товар, напишите: <i>взял 2 петли</i>\nИли используйте кнопки ниже.",
         "m_voice_fail": "⚠️ Не удалось распознать голос. Напишите: <i>взял 2 петли</i>",
-        "m_heard": "🎙 <i>{text}</i>",
         "nt_food_add": "🥗 <b>Расход на питание</b> ({date})\n💵 Сумма: <b>{amount:uzs}</b> (записано в долг)\n👤 Внёс: {who}",
         "nt_food_del": "❌ <b>Запись о питании отменена</b> ({date})\n💵 Удалённая сумма: <b>{amount:uzs}</b>\n👤 Отменил: {who}",
         "nt_food_edit": "✏️ <b>Запись о питании изменена</b> ({date})\n💵 {old:uzs} → <b>{new:uzs}</b>\n👤 Изменил: {who}",
@@ -2786,7 +2784,6 @@ for _lang, _texts in _V30_TEXTS.items():
 # 🎙 v31: ovozli agent — transkript, 📦 hammasini tasdiqlash, 👆 tanlov, 📦/🏷/👥 yangi vositalar
 _V31_TEXTS = {
     "uz": {
-        "ai_heard": "🎙 Eshitdim: «{text}»",
         "ai_voice_failed": "⚠️ Ovozni tushunib bo'lmadi. Qayta, aniqroq ayting yoki yozing: <i>Petlya 50 kirim</i>",
         "ai_flow_reset": "↩️ Ochiq amal bekor qilindi — ovozli buyruq bajarilmoqda.",
         "ai_auto_supplier": "<i>(🔁 oxirgi do'kon)</i>",
@@ -2818,7 +2815,6 @@ _V31_TEXTS = {
         "ai_d_shop_send": "📤 <b>Oziq-ovqat hisobotini Bossga yuborish — tasdiqlang</b>\n📅 {date}\n💵 {amount}",
     },
     "ru": {
-        "ai_heard": "🎙 Услышал: «{text}»",
         "ai_voice_failed": "⚠️ Не удалось распознать голос. Повторите чётче или напишите: <i>Петля 50 приход</i>",
         "ai_flow_reset": "↩️ Открытое действие отменено — выполняю голосовую команду.",
         "ai_auto_supplier": "<i>(🔁 последний магазин)</i>",
@@ -2890,6 +2886,38 @@ _V33_TEXTS = {
     },
 }
 for _lang, _texts in _V33_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
+# ---------------- 🔕 Test rejimi + 📄 ro'yxatlar (v34) ----------------
+_V34_TEXTS = {
+    "uz": {
+        "test_mode_btn_on": "🔕 Test rejimi: YOQILGAN",
+        "test_mode_btn_off": "🔔 Test rejimi: O'CHIRILGAN",
+        "test_mode_status_on": ("🔕 <b>Test rejimi YOQILGAN</b>\nKirim, chiqim, oziq-ovqat, xarajat, qarz, tahrir va "
+                                "o'chirishlar haqida Bossga real vaqtda xabar YUBORILMAYDI. Kunlik hisobotlar "
+                                "(jadval bo'yicha) odatdagidek boradi.\nO'chirish uchun tugmani bosing."),
+        "test_mode_status_off": ("🔔 <b>Test rejimi O'CHIRILGAN</b>\nHar bir tasdiqlangan amal haqida Boss darhol "
+                                 "xabar oladi.\nSinov uchun yoqish — tugmani bosing."),
+        "test_mode_now_on": "🔕 Test rejimi yoqildi — Bossga real vaqt xabarlari yuborilmaydi",
+        "test_mode_now_off": "🔔 Test rejimi o'chirildi — Bossga xabarlar qayta yuboriladi",
+        "test_mode_card": "🔕 Test rejimi: Bossga xabar yuborilmadi",
+        "ai_list_gone": "📋 Bu ro'yxatni qayta tiklab bo'lmadi. Savolni qayta bering — yangi ro'yxat chiqadi.",
+    },
+    "ru": {
+        "test_mode_btn_on": "🔕 Тестовый режим: ВКЛЮЧЁН",
+        "test_mode_btn_off": "🔔 Тестовый режим: ВЫКЛЮЧЕН",
+        "test_mode_status_on": ("🔕 <b>Тестовый режим ВКЛЮЧЁН</b>\nО приходе, расходе, питании, затратах, долгах, "
+                                "правках и удалениях руководителю в реальном времени НЕ сообщается. Ежедневные "
+                                "отчёты (по расписанию) приходят как обычно.\nЧтобы выключить — нажмите кнопку."),
+        "test_mode_status_off": ("🔔 <b>Тестовый режим ВЫКЛЮЧЕН</b>\nРуководитель сразу получает сообщение о "
+                                 "каждом подтверждённом действии.\nДля тестирования — нажмите кнопку."),
+        "test_mode_now_on": "🔕 Тестовый режим включён — руководителю не сообщается",
+        "test_mode_now_off": "🔔 Тестовый режим выключен — сообщения руководителю возобновлены",
+        "test_mode_card": "🔕 Тестовый режим: руководителю не отправлено",
+        "ai_list_gone": "📋 Этот список не удалось восстановить. Повторите вопрос — появится новый список.",
+    },
+}
+for _lang, _texts in _V34_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus

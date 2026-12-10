@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 STATUS_PENDING = "Bossga yuborilmadi"
 STATUS_SENT = "Bossga yuborildi"
+STATUS_TEST = "🔕 Test rejimi (Bossga yuborilmadi)"     # sinov: real vaqt xabari o'chirilgan
 
 # 🎙 AI (ovoz / matn) orqali kiritilganda Bossga darhol emas — kechki hisobotga yig'iladigan operatsion turlar
 DEFERRED_KINDS = frozenset({

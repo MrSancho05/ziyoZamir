@@ -39,6 +39,8 @@ class ReportScheduler:
     async def run(self) -> None:
         logger.info("Rejalashtiruvchi ishga tushdi (yo'qlama eslatmasi %s, muddat %s, %s)",
                     self._reminder_at.strftime("%H:%M"), self._deadline_at.strftime("%H:%M"), self._tz.key)
+        from app.services.notify import scheduled_task
+        scheduled_task()                     # ⏰ kunlik hisobotlar 🔕 Test rejimida ham yuboriladi
         while True:
             try:
                 await self._reminder(datetime.now(self._tz))

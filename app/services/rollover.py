@@ -455,10 +455,12 @@ async def rollover_new_year(wh, year: int, bot=None, repo=None, flows=None, shop
         try:
             s = await year_summary(wh, old, flows=flows, shop=shop, debts=debts, today=date(old, 12, 31))
             from app.services.boss_reports import send_to_bosses
-            p.report_sent = await send_to_bosses(
-                bot, repo, lambda t, lang: t["yr_caption"].format(year=old),
-                document=lambda t, lang: (annual_pdf(t, s, getattr(wh, "_tz", None)),
-                                          t["yr_file"].format(year=old), ""))
+            from app.services.notify import report_scope
+            with report_scope():                    # 📄 yillik hisobot — 🔕 Test rejimida ham
+                p.report_sent = await send_to_bosses(
+                    bot, repo, lambda t, lang: t["yr_caption"].format(year=old),
+                    document=lambda t, lang: (annual_pdf(t, s, getattr(wh, "_tz", None)),
+                                              t["yr_file"].format(year=old), ""))
             await wh._sheets.run(_mark, wh, step)
         except Exception:
             logger.exception("Yillik hisobotni yuborib bo'lmadi")

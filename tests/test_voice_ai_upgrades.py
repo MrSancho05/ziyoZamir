@@ -1,6 +1,6 @@
 """v32 🎙 Ovozli agent yangilanishlari — 6 ta guruh + rol bo'yicha «tugma -> ovoz» qamrovi.
 
-1) 🎙 «Eshitdim: …» aks-sadosi (Boss, Admin, Sklad, Usta) va xotirada «[voice]» o'rniga transkript.
+1) 🎙 Ovoz TO'G'RIDAN-TO'G'RI Gemini ga (bitta chaqiruv, «Eshitdim» yo'q); xotirada ixcham niyat (vosita + argumentlar).
 2) 🔓 Ovoz ochiq FSM jarayonini bekor qilib agentga boradi; 🎵 audio fayllar; ⏱ 1 s / 35 s; xato — darhol qayta.
 3) ⚡ 1–4 so'zli buyruqlar: deterministik [HINT], oxirgi do'kon, 👆 oluvchi tanlash, og'zaki summalar «000?».
 4) 📦 «✅ Hammasini tasdiqlash (N ta)» — ketma-ket, KIND_PERMISSION bilan, ikki marta yozilmaydi.
@@ -252,12 +252,12 @@ def user(role, uid=7, lang="uz"):
 
 # ============================== skriptli Gemini ==============================
 class FakeGemini:
-    """Ovoz + «Transcribe» ko'rsatmasi -> transkript; matn -> `script` dagi vosita (yoki oddiy javob).
-    Har bir so'rovning to'liq kontenti `seen` da (xotira va [HINT] ni tekshirish uchun)."""
+    """Ovoz: audio baytlari bilan kelgan so'rovda Gemini «eshitadigan» gap — `speech`; matn -> `script` dagi vosita.
+    Alohida «Transcribe» chaqiruvi bo'lsa — test yiqiladi. Har bir so'rov `seen` da (xotira va [HINT] uchun)."""
 
-    def __init__(self, transcript="Petlya 50 kirim", script=None, fail_first=False):
-        self.transcript, self.script, self.fail_first = transcript, script or {}, fail_first
-        self.seen, self.mimes, self.calls = [], [], 0
+    def __init__(self, speech="Petlya 50 kirim", script=None, fail_first=False):
+        self.speech, self.script, self.fail_first = speech, script or {}, fail_first
+        self.seen, self.mimes, self.calls, self.audio_calls = [], [], 0, 0
         self.aio = SimpleNamespace(models=SimpleNamespace(generate_content=self._gen))
 
     async def _gen(self, model, contents, config=None):
@@ -267,9 +267,11 @@ class FakeGemini:
         last = contents[-1]
         blobs = [p for p in last.parts if getattr(p, "inline_data", None)]
         texts = " ".join(p.text for p in last.parts if getattr(p, "text", None))
-        if blobs and "Transcribe" in texts:
+        if blobs:
+            assert "Transcribe" not in texts, "alohida transkripsiya chaqiruvi bo'lmasligi kerak"
             self.mimes.append(blobs[0].inline_data.mime_type)
-            return SimpleNamespace(text=self.transcript)
+            self.audio_calls += 1
+            texts = self.speech                     # Gemini audioni o'zi tushunadi
         self.seen.append(contents)
         if any(getattr(p, "function_response", None) for p in last.parts or []):
             return SimpleNamespace(function_calls=None, text="Tayyor.", candidates=[])
@@ -293,39 +295,52 @@ INFLOW = ("draft_inflow", {"product": "Петля Blum", "quantity": 50})
 
 
 # ============================== 1) 🎙 aks-sado + xotira ==============================
-class T1EchoAndMemory(unittest.TestCase):
-    def test_echo_for_every_ai_role(self):
+def no_echo(msg):
+    """Chatda hech qanday «🎙 Eshitdim / Услышал» yoki transkript aks-sadosi yo'q."""
+    return not any(("Eshitdim" in (a.text or "") or "Услышал" in (a.text or "") or "Эшитдим" in (a.text or ""))
+                   for a in msg.answers)
+
+
+class T1DirectAudio(unittest.TestCase):
+    def test_no_echo_single_call_for_every_ai_role(self):
         for role in (Role.BOSS, Role.ADMIN, Role.STOREKEEPER):
             gem = FakeGemini(script={"kirim": INFLOW})
             agent = make_agent(gem)
             msg = Msg(voice=True)
             run(fallback._ask_ai(msg, T, user(role), State(), agent))
-            self.assertEqual(msg.answers[0].text, T["ai_heard"].format(text="Petlya 50 kirim"), role)
-            self.assertTrue(any("Kirim" in (a.text or "") for a in msg.answers), role)     # karta ham chiqdi
-        gem = FakeGemini(transcript="Petlya qancha qoldi", script={"qoldi": ("search_products", {"query": "Петля"})})
+            self.assertTrue(no_echo(msg), role)
+            self.assertEqual(gem.audio_calls, 1, role)                       # audio — bitta chaqiruvda
+            self.assertTrue(any("Kirim" in (a.text or "") for a in msg.answers), role)     # karta darhol
+        gem = FakeGemini(speech="Petlya qancha qoldi", script={"qoldi": ("search_products", {"query": "Петля"})})
         msg = Msg(voice=True)
         run(master.voice(msg, T, State(), FakeWarehouse(), ai_agent=make_agent(gem), user=user(Role.MASTER)))
-        self.assertEqual(msg.answers[0].text, T["ai_heard"].format(text="Petlya qancha qoldi"))
+        self.assertTrue(no_echo(msg))
+        self.assertEqual(gem.audio_calls, 1)
 
-    def test_echo_localized(self):
-        self.assertTrue(get_texts("cyrl")["ai_heard"].startswith("🎙 Эшитдим"))
-        self.assertTrue(get_texts("ru")["ai_heard"].startswith("🎙 Услышал"))
+    def test_heard_texts_removed(self):
+        for lang in ("uz", "ru", "cyrl"):
+            self.assertNotIn("ai_heard", get_texts(lang))
+            self.assertNotIn("m_heard", get_texts(lang))
+        self.assertFalse(hasattr(AA.AIAgent, "transcribe"))
+        self.assertFalse(hasattr(fallback, "hear"))
 
-    def test_history_keeps_transcript_and_follow_up_sees_it(self):
-        gem = FakeGemini(transcript="Samadga 10 petlya", script={})
+    def test_history_keeps_intent_and_follow_up_sees_it(self):
+        gem = FakeGemini(speech="Samadga 10 petlya", script={
+            "samadga": ("draft_outflow", {"product": "Петля Blum", "quantity": 10, "recipient": "Самад Уста"})})
         agent = make_agent(gem)
         u = user(Role.ADMIN)
         run(fallback._ask_ai(Msg(voice=True), T, u, State(), agent))
         hist = agent._history_for(u.id)
         said = " ".join(p.text for c in hist for p in c.parts if getattr(p, "text", None))
-        self.assertIn("Samadga 10 petlya", said)
-        self.assertNotIn("[voice]", said)
+        self.assertIn("[🎙 voice] draft_outflow(", said)                   # ixcham niyat, transkript emas
+        self.assertIn("Самад Уста", said)
         agent._last.clear()
         run(fallback._ask_ai(Msg("Ha, o'shani"), T, u, State(), agent))
         follow_up = gem.seen[-1]
         joined = " ".join(p.text for c in follow_up for p in c.parts if getattr(p, "text", None))
-        self.assertIn("Samadga 10 petlya", joined)                  # oldingi transkript kontekstda
+        self.assertIn("draft_outflow(", joined)                             # oldingi ovozli buyruq kontekstda
         self.assertIn("Ha, o'shani", joined)
+        self.assertNotIn("Samadga 10 petlya", joined)
 
 
 # ============================== 2) 🔓 FSM, audio, vaqtlar ==============================
@@ -341,11 +356,11 @@ class T2FlowEscapeAndAudio(unittest.TestCase):
         run(voice.voice_to_agent(msg, T, user(Role.STOREKEEPER), st, agent))
         self.assertIsNone(st.state)
         self.assertEqual(msg.answers[0].text, T["ai_flow_reset"])
-        self.assertEqual(msg.answers[1].text, T["ai_heard"].format(text="Petlya 50 kirim"))
+        self.assertTrue(no_echo(msg))
         self.assertEqual(len(agent.drafts._items), 1)
 
     def test_master_voice_through_router(self):
-        gem = FakeGemini(transcript="2 ta petlya oldim",
+        gem = FakeGemini(speech="2 ta petlya oldim",
                          script={"oldim": ("draft_outflow", {"product": "Петля Blum", "quantity": 2})})
         agent = make_agent(gem)
         msg = Msg(voice=True)
@@ -360,7 +375,7 @@ class T2FlowEscapeAndAudio(unittest.TestCase):
         msg = Msg(audio=True)
         run(voice.voice_to_agent(msg, T, user(Role.ADMIN), State(), make_agent(gem)))
         self.assertEqual(gem.mimes, ["audio/mpeg"])
-        self.assertEqual(msg.answers[0].text, T["ai_heard"].format(text="Petlya 50 kirim"))
+        self.assertTrue(no_echo(msg))
 
     def test_big_audio_rejected(self):
         msg = Msg(audio=True)
@@ -421,10 +436,16 @@ class T3ShortCommands(unittest.TestCase):
     def test_hint_injected_only_for_allowed_role(self):
         gem = FakeGemini()
         agent = make_agent(gem)
-        run(agent.ask(11, Role.ADMIN, "uz", text="Petlya 50 kirim", voice=True))
+        run(agent.ask(11, Role.ADMIN, "uz", text="Petlya 50 kirim"))
         prompt = " ".join(p.text for p in gem.seen[-1][-1].parts if getattr(p, "text", None))
         self.assertIn("[HINT] draft_inflow(product='petlya', quantity=50.0)", prompt)
-        self.assertIn("[🎙 voice transcript]", prompt)
+        agent._last.clear()
+        run(agent.ask(11, Role.ADMIN, "uz", audio=b"OggS", voice=True))      # 🎙 audio — Gemini o'zi tushunadi
+        parts = gem.seen[-1][-1].parts
+        self.assertTrue(any(getattr(p, "inline_data", None) for p in parts))
+        prompt = " ".join(p.text for p in parts if getattr(p, "text", None))
+        self.assertIn("[🎙 VOICE MESSAGE]", prompt)
+        self.assertNotIn("Transcribe", prompt)
         run(agent.ask(12, Role.MASTER, "uz", text="Petlya 50 kirim"))
         prompt = " ".join(p.text for p in gem.seen[-1][-1].parts if getattr(p, "text", None))
         self.assertNotIn("[HINT]", prompt)                                  # Usta kirim qila olmaydi
@@ -561,7 +582,7 @@ class T4BatchConfirm(unittest.TestCase):
         self.assertEqual(len(msg.answers), 1)
 
     def test_multi_item_voice_note_gets_batch_bar(self):
-        gem = FakeGemini(transcript="Akfadan petlya 50 ta, kromka 10 rulon va vint 100 ta kirim", script={
+        gem = FakeGemini(speech="Akfadan petlya 50 ta, kromka 10 rulon va vint 100 ta kirim", script={
             "kirim": [("draft_inflow", {"product": "Петля Blum", "quantity": 50, "supplier": "Akfa Plust"}),
                       ("draft_inflow", {"product": "Кромка ПВХ 22мм", "quantity": 10, "supplier": "Akfa Plust"}),
                       ("draft_inflow", {"product": "Винт 4x16", "quantity": 100, "supplier": "Akfa Plust"})]})
@@ -600,13 +621,17 @@ class T5BossGateAndQuiet(unittest.TestCase):
             self.assertTrue(AA.wants_quiet(s), s)
         self.assertFalse(AA.wants_quiet("Petlya 50 kirim"))
 
-    def test_voice_quiet_enforced_in_code(self):
-        gem = FakeGemini(transcript="Petlya 50 kirim, bossga jo'natma", script={"kirim": INFLOW})
+    def test_voice_quiet(self):
+        # 🎙 audio Gemini ga to'g'ridan-to'g'ri: «bossga jo'natma» ni Gemini notify_boss=false bilan uzatadi
+        # (VOICE_PROMPT talabi); kod uni majburan qo'llaydi — kartada ham, kechki daftarda ham jim
+        self.assertIn("notify_boss=false", AA.VOICE_PROMPT)
+        gem = FakeGemini(speech="Petlya 50 kirim, bossga jo'natma",
+                         script={"kirim": ("draft_inflow", {**INFLOW[1], "notify_boss": "false"})})
         agent = make_agent(gem)
         u = user(Role.ADMIN, uid=51)
         run(fallback._ask_ai(Msg(voice=True, uid=51), T, u, State(), agent))
         d = next(iter(agent.drafts._items.values()))
-        self.assertIs(d.payload["notify_boss"], False)          # model notify_boss bermasa ham
+        self.assertIs(d.payload["notify_boss"], False)
         self.assertIs(d.payload["deferred"], False)
 
 

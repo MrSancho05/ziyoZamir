@@ -161,10 +161,12 @@ async def send_month_report(bot, repo, debts, year: int, month: int, tz=None, on
 
     rep = await collect(debts, year, month, only)
     name = filename(year, month)
-    delivered = await send_to_bosses(
-        bot, repo, lambda t, lang: caption(t, lang, rep),
-        document=lambda t, lang: (build_pdf(t, lang, rep, tz), name,
-                                  t["sr_title"].format(month=month_name(lang, month), year=year)))
+    from app.services.notify import report_scope
+    with report_scope():                            # 📑 hisobot — 🔕 Test rejimida ham yuboriladi
+        delivered = await send_to_bosses(
+            bot, repo, lambda t, lang: caption(t, lang, rep),
+            document=lambda t, lang: (build_pdf(t, lang, rep, tz), name,
+                                      t["sr_title"].format(month=month_name(lang, month), year=year)))
     logger.info("📑 Oylik qarzlar hisoboti %s yuborildi (%d do'kon), bosslar: %d", name, len(rep.stores), delivered)
     return delivered
 

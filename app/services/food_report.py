@@ -232,9 +232,11 @@ async def send_month_report(bot, repo, debts, other, year: int, month: int, tz=N
 
     fm = await collect_month(debts, other, year, month)
     name = filename(year, month)
-    delivered = await send_to_bosses(
-        bot, repo, lambda t, lang: caption(t, lang, fm),
-        document=lambda t, lang: (build_pdf(t, lang, fm, tz), name, t["fr_title"].format(
-            month=month_name(lang, month), year=year)))
+    from app.services.notify import report_scope
+    with report_scope():                            # 📑 hisobot — 🔕 Test rejimida ham yuboriladi
+        delivered = await send_to_bosses(
+            bot, repo, lambda t, lang: caption(t, lang, fm),
+            document=lambda t, lang: (build_pdf(t, lang, fm, tz), name, t["fr_title"].format(
+                month=month_name(lang, month), year=year)))
     logger.info("🥗 Oylik oziq-ovqat hisoboti %s yuborildi, bosslar: %d", name, delivered)
     return delivered

@@ -93,7 +93,7 @@ class AiBatchCb(CallbackData, prefix="ab"):
     b: str
 
 
-class AiPickCb(CallbackData, prefix="ap"):
+class AiPickCb(CallbackData, prefix="ak"):   # ❗ "ap" — AiPg (ro'yxat sahifalari) bilan to'qnashardi
     """👆 1 bosishli tanlov (masalan, oluvchi usta): k = tanlov kaliti, i = variant indeksi."""
     k: str
     i: int
@@ -107,9 +107,11 @@ class HiCb(CallbackData, prefix="hi"):
 
 
 class AiPg(CallbackData, prefix="ap"):
-    """📄 AI ro'yxati: a = pg | more | pdf | csv | noop, p = sahifa (0 dan)."""
+    """📄 AI ro'yxati: a = pg | more | pdf | csv | noop, p = sahifa (0 dan), k = ro'yxat kaliti (bo'sh — oxirgisi).
+    Faqat o'qish: bir martalik tasdiqlash (qoralama) bilan hech qanday aloqasi yo'q, muddati tugamaydi."""
     a: str
     p: int = 0
+    k: str = ""
 
 
 class MoneyCb(CallbackData, prefix="mi"):

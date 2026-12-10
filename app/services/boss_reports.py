@@ -54,6 +54,9 @@ async def send_to_bosses(bot: Bot, repo: UserRepository, build: Callable[[dict[s
     🔁 `dedup_key` (yoki tasdiqlangan amal ichida — `boss_ledger.tx_scope` + matn xeshi): shu kalit bilan xabar
     allaqachon yuborilgan bo'lsa (tugma, AI yoki rejalashtiruvchi orqali) — hech kimga yuborilmaydi, 0 qaytadi."""
     from app.services import boss_ledger
+    from app.services.notify import boss_muted
+    if boss_muted():                       # 🔕 shu amal uchun yoki 🔕 Test rejimi (rejalashtirilgan hisobotdan tashqari)
+        return 0
     bosses, mirrors = await boss_circle(repo)
     if not bosses:
         return 0

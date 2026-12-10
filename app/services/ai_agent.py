@@ -473,6 +473,21 @@ def _writer(*perms: Permission) -> Callable[[Optional[Role]], bool]:
     return lambda role: ai_allowed(role) and any(has_permission(role, p) for p in perms)
 
 
+# 🎙 Ovozli xabar: audio baytlari bilan birga BITTA ko'rsatma (alohida transkripsiya chaqiruvi yo'q)
+VOICE_PROMPT = ("[🎙 VOICE MESSAGE] Listen to the attached audio directly (Uzbek latin / cyrillic or Russian) and act "
+                "on it IMMEDIATELY with the right tool, exactly as if the user had typed it. Short 1-4 word commands "
+                "are normal («Petlya 50 kirim», «Qarzlar», «Tanqislar»). Spoken amounts -> digits («uch yuz ming» = "
+                "300000, «yarim million» = 500000, «3 mln 200» = 3200000). If the user says not to notify / send to "
+                "the boss («bossga yuborma»), pass notify_boss=false. Do NOT repeat, quote or transcribe the message "
+                "back to the user — just do it, or ask one short question if it is truly unclear.")
+
+
+def _brief_call(name: str, args: Dict[str, Any]) -> str:
+    """Xotira uchun ixcham yozuv: draft_inflow(product=Петля Blum, quantity=50)."""
+    parts = [f"{k}={' '.join(str(v).split())[:40]}" for k, v in (args or {}).items() if v not in (None, "", [], {})]
+    return f"{name}({', '.join(parts)})"[:160]
+
+
 @dataclass
 class AgentReply:
     text: str
@@ -485,7 +500,6 @@ class AgentReply:
     analytic: bool = False
     money_asks: List[Dict[str, Any]] = field(default_factory=lambda: [])
     picks: List[Dict[str, Any]] = field(default_factory=lambda: [])     # 👆 oluvchi tanlash tugmalari
-    transcript: str = ""                                                # 🎙 eshitilgan matn
 
 
 class AIAgent:
@@ -1851,8 +1865,10 @@ class AIAgent:
                  "other_expenses", "attendance_summary", "payroll_summary", "get_supplier_debts", "unpriced_inflows",
                  "new_products_log"}
 
-    def _paginate(self, tool: str, result: Any, ctx: Ctx) -> Any:
-        """10 tadan ortiq qator: to'liq ro'yxat foydalanuvchiga sahifalab, modelga — faqat birinchi 10 ta."""
+    def _paginate(self, tool: str, result: Any, ctx: Ctx, args: Optional[Dict[str, Any]] = None) -> Any:
+        """10 tadan ortiq qator: to'liq ro'yxat foydalanuvchiga sahifalab, modelga — faqat birinchi 10 ta.
+        Ro'yxatga «retsept» (vosita + argumentlar) biriktiriladi: bot qayta ishga tushsa ham qayta tuziladi."""
+        recipe = {"tool": tool, "args": dict(args or {})}
         if not isinstance(result, dict):
             return result
         if tool in self._ANALYTIC:
@@ -1868,11 +1884,13 @@ class AIAgent:
             if items is not None and len(items) > 5:
                 lst = self._list_for(tool, result, ctx.lang)       # 📄 Batafsil / PDF / CSV uchun
                 if lst is not None:
+                    lst.recipe = recipe
                     ctx.list = lst
             return result
         lst = self._list_for(tool, result, ctx.lang)
         if lst is None:
             return result
+        lst.recipe = recipe
         ctx.list, ctx.list_paged = lst, True
         trimmed = dict(result)
         if key:
@@ -2693,6 +2711,20 @@ class AIAgent:
                                 "tool again and do not ask about it in text; just say you are waiting."}
         return None
 
+    async def rebuild_list(self, user, tool: str, args: Dict[str, Any], lang: str):
+        """📄 Ro'yxatni retseptdan qayta tuzish (faqat o'qish vositalari, foydalanuvchining o'z ruxsati bilan)."""
+        spec = self._tools.get(tool)
+        if spec is None or spec.write:
+            return None
+        ctx = Ctx(user.id, getattr(user, "role", None), lang, getattr(user, "full_name", "") or "",
+                  master_name=getattr(user, "master_name", "") or "")
+        result = await self.run_tool(tool, args, ctx)
+        if ctx.list is not None:
+            return ctx.list
+        if isinstance(result, dict) and "error" not in result:
+            return self._list_for(tool, result, lang)
+        return None
+
     async def run_tool(self, name: str, args: Dict[str, Any], ctx: Ctx, trusted: bool = False) -> Any:
         """trusted=True — faqat 🗂 menyu (router o'zi MANAGE_WAREHOUSE ni tekshiradi): Gemini chaqirilmaydi,
         faqat qoralama yasaladi; bajarish baribir ai_confirm dagi ruxsat tekshiruvidan o'tadi."""
@@ -2714,7 +2746,7 @@ class AIAgent:
             ck = (name, json.dumps(allowed, sort_keys=True, default=str), ctx.role.value if ctx.role else "", ctx.lang)
             hit = self._snap.get(ck)
             if hit is not None and time.monotonic() - hit[0] < SNAP_TTL:
-                return self._paginate(name, hit[1], ctx)
+                return self._paginate(name, hit[1], ctx, allowed)
         try:
             result = await tool.run(ctx, **allowed)
             if ck is not None and isinstance(result, dict) and "error" not in result:
@@ -2728,7 +2760,7 @@ class AIAgent:
         except Exception as e:
             logger.exception("AI vositasi xatosi: %s", name)
             return {"error": type(e).__name__}
-        result = self._paginate(name, result, ctx)
+        result = self._paginate(name, result, ctx, allowed)
         text = json.dumps(result, ensure_ascii=False, default=str)
         return result if len(text) < 12000 else {"truncated": text[:12000]}
 
@@ -2962,35 +2994,13 @@ class AIAgent:
             raise AgentCooldown()
         self._last[user_id] = now
 
-    async def transcribe(self, audio: bytes, mime: str = "audio/ogg", lang: str = "uz") -> str:
-        """🎙 Ovoz / audio fayl -> matn (BARCHA AI rollari): «🎙 Eshitdim: …» aks-sadosi va suhbat xotirasi uchun.
-        O'zbekcha nutq foydalanuvchi yozuvida (lotin / кирилл), ruscha — ruscha; sonlar raqam bilan."""
-        if self._client is None or not audio:
-            return ""
-        from google.genai import types
-        script = "Uzbek CYRILLIC script" if lang == "cyrl" else "Uzbek LATIN script (o'zbek lotin)"
-        parts = [types.Part.from_bytes(data=audio, mime_type=mime or "audio/ogg"),
-                 types.Part(text=f"Transcribe this voice message word for word. Uzbek speech -> write it in {script}; "
-                                 "Russian speech -> Russian. Write ALL numbers and amounts as digits (\"ellik\" -> 50, "
-                                 "\"uch yuz ming\" -> 300 ming, \"yarim million\" -> 500 ming, \"3 миллиона 200\" -> "
-                                 "3 mln 200 ming). Keep product, store and person names exactly as spoken. Output "
-                                 "ONLY the transcript, no quotes, no comments. If there is no speech, output nothing.")]
-        async with self._sem:
-            for model in [m for m in (self.model, self.fallback_model) if m]:
-                try:
-                    resp = await asyncio.wait_for(self._client.aio.models.generate_content(
-                        model=model, contents=[types.Content(role="user", parts=parts)]), self.timeout_media)
-                    return " ".join(str(getattr(resp, "text", "") or "").split()).strip("«»\"' ")[:500]
-                except Exception:
-                    logger.warning("Ovozni matnga o'girib bo'lmadi (%s)", model, exc_info=True)
-        return ""
-
     async def ask(self, user_id: int, role: Optional[Role], lang: str, text: str = "",
                   audio: Optional[bytes] = None, image: Optional[bytes] = None,
                   image_mime: str = "image/jpeg", name: str = "", on_wait=None, master_name: str = "",
                   audio_mime: str = "audio/ogg", voice: bool = False) -> AgentReply:
         """Javob (Telegram HTML) + tasdiqlash kerak bo'lgan qoralamalar + (bo'lsa) yangi til.
-        voice=True — `text` ovozdan olingan transkript (xotiraga va 🔕 tekshiruviga aynan shu matn yoziladi).
+        🎙 Ovoz / audio — baytlari TO'G'RIDAN-TO'G'RI Gemini ga (bitta chaqiruv, alohida transkripsiya yo'q, chatga
+        «Eshitdim» chiqmaydi); `text` — faqat izoh (caption). voice=True — xabar ovozli.
         Kutish oralig'i (COOLDOWN) faqat muvaffaqiyatli so'rovga qo'llanadi: xato bo'lsa darhol qayta urinish mumkin."""
         if not self.enabled:
             raise RuntimeError("AI agent is disabled")
@@ -3015,11 +3025,11 @@ class AIAgent:
             parts.append(types.Part.from_bytes(data=audio, mime_type=audio_mime or "audio/ogg"))
         if image:
             parts.append(types.Part.from_bytes(data=image, mime_type=image_mime))
-        prompt = (text or "").strip() or ("Listen to the voice message and act on it." if audio else
-                                          "What is in this photo (work-related)?" if image else "")
-        hint = self._hint(text, role) if text else ""
-        if voice and prompt:
-            prompt = "[🎙 voice transcript] " + prompt
+        if audio:                                       # 🎙 Gemini audioni o'zi tushunadi — bitta chaqiruvda amal
+            prompt = VOICE_PROMPT + (f"\nCaption: {text.strip()}" if (text or "").strip() else "")
+        else:
+            prompt = (text or "").strip() or ("What is in this photo (work-related)?" if image else "")
+        hint = self._hint(text, role) if text and not audio else ""
         if hint:
             prompt += "\n" + hint                    # ⚡ qisqa (1–4 so'zli) buyruq: aniq vosita taklifi
         parts.append(types.Part(text=prompt[:2000]))
@@ -3027,6 +3037,7 @@ class AIAgent:
         contents: List[Any] = list(history) + [types.Content(role="user", parts=parts)]
         answer = ""
         run: Dict[str, Any] = {"on_wait": on_wait, "media": bool(audio or image)}
+        called: List[str] = []                          # 🧠 xotira uchun ixcham niyat: vosita(argumentlar)
         async with self._sem:
             since = time.monotonic()
             turn = _TURN_START.set(since)
@@ -3043,6 +3054,7 @@ class AIAgent:
                     drafted = 0
                     for call in calls:
                         logger.info("AI vositasi: %s (user=%s)", call.name, user_id)
+                        called.append(_brief_call(call.name, dict(call.args or {})))
                         result = await self.run_tool(call.name, dict(call.args or {}), ctx)
                         replies.append(types.Part.from_function_response(name=call.name, response={"result": result}))
                         if isinstance(result, dict) and result.get("status") in ("awaiting_user_confirmation",
@@ -3058,7 +3070,12 @@ class AIAgent:
             answer = get_texts(out_lang)["ai_draft_hint"] if ctx.drafts else (
                 get_texts(out_lang)["ai_pick_hint"] if ctx.picks else
                 get_texts(out_lang)["ai_lang_done"] if ctx.new_lang else "…")
-        note = (text or "").strip() or ("[voice]" if audio else "[photo]")
+        if audio:                                   # 🎙 transkript chatga ham, xotiraga ham yozilmaydi — faqat niyat
+            note = "[🎙 voice] " + ("; ".join(called) if called else "(no tool call)")
+            if (text or "").strip():
+                note += f" · caption: {text.strip()}"
+        else:
+            note = (text or "").strip() or "[photo]"
         history.append(types.Content(role="user", parts=[types.Part(text=note[:500])]))
         remembered = answer
         if ctx.drafts:                              # keyingi savol uchun kartada nima borligi eslab qolinadi
@@ -3069,4 +3086,4 @@ class AIAgent:
                 d.payload["notify_boss"] = False
                 d.payload["deferred"] = False
         return AgentReply(to_telegram_html(answer), ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
-                          ctx.dashboard, ctx.analytic, ctx.money_asks, ctx.picks, (text or "").strip() if voice else "")
+                          ctx.dashboard, ctx.analytic, ctx.money_asks, ctx.picks)

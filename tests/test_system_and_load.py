@@ -480,6 +480,8 @@ def make_scheduler(wh) -> OpsScheduler:
 
 class T2DedupEvening(unittest.TestCase):
     def setUp(self):
+        from app.services import test_mode
+        run(test_mode.set_on(False))         # 🔔 jonli rejim: Boss xabarlari (🔕 Test rejimi — alohida testda)
         self.db = make_db()
         self.wh = FakeWarehouse(self.db)
         AA.COOLDOWN = 0
