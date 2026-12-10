@@ -277,6 +277,40 @@ async def my_pay(message: Message, t: Dict[str, str], lang: str, user: User, att
     await message.answer(text)
 
 
+# ---------------- 🔄 Qarzlarni sinxronlash (Admin): SQLite <-> Google Sheets ----------------
+async def debt_sync_card(t: Dict[str, str], debts):
+    """(karta matni, o'zgarish bormi). Avval sinov (dry run) — nima o'chishi / qo'shilishi ko'rsatiladi."""
+    from app.services.supplier_debts import DebtSyncError
+    try:
+        res = await debts.reconcile_debts_with_sheets(dry_run=True)
+    except DebtSyncError:
+        return t["debt_sync_failed"], False
+    except Exception:
+        logger.exception("Qarz solishtirish (sinov)")
+        return t["error"], False
+    changes = bool(res.get("orphans") or res.get("added"))
+    text = (t["debt_sync_card"].format(orphans=res["orphans"], added=res["added"], matched=res.get("matched", 0))
+            if changes else t["debt_sync_clean"].format(matched=res.get("matched", 0)))
+    for title, n in res.get("guarded") or []:
+        text += "\n" + t["debt_sync_guarded"].format(tab=escape(title), n=n)
+    return text, changes
+
+
+@router.message(F.text.in_(all_texts("btn_debt_sync")))
+async def debt_sync_menu(message: Message, t: Dict[str, str], user: User, debts=None) -> None:
+    if not has_permission(user.role, Permission.MANAGE_USERS) or debts is None:
+        await message.answer(t["no_permission"])
+        return
+    text, changes = await debt_sync_card(t, debts)
+    if not changes:
+        await message.answer(text)
+        return
+    from app.handlers.ai_confirm import card_text, draft_kb
+    from app.services.drafts import DRAFTS
+    d = DRAFTS.add(user.id, "debt_sync", {}, text, source="menu")
+    await message.answer(card_text(t, d), reply_markup=draft_kb(t, d))
+
+
 # ---------------- 📅 Yangi yilga o'tish (Admin) ----------------
 @router.message(F.text.in_(all_texts("btn_rollover")))
 async def rollover_menu(message: Message, t: Dict[str, str], user: User, warehouse=None, settings=None) -> None:

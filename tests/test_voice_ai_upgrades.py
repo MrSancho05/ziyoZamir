@@ -784,6 +784,7 @@ BUTTON_TOOLS = {
     "btn_attendance": ["draft_attendance"],
     "btn_users": ["draft_manage_user"],
     "btn_rollover": ["draft_year_rollover"],
+    "btn_debt_sync": ["draft_debt_sync"],
     "btn_m_take": ["draft_outflow"],
     "btn_m_stock": ["search_products"],
     "btn_m_mine": ["my_outflows"],

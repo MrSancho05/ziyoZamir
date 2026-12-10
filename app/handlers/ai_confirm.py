@@ -49,11 +49,20 @@ KIND_PERMISSION = {
     "debt_close_months": Permission.MANAGE_DEBTS, "store_month_pdf": Permission.MANAGE_DEBTS,
     "food_tx": E,
     "store_add": D, "store_rename": D, "store_del": D, "debt_edit": D, "debt_del": D,
-    "rollover": Permission.MANAGE_USERS,
+    "rollover": Permission.MANAGE_USERS, "debt_sync": Permission.MANAGE_USERS,
     "product_edit": W, "category_rename": W, "category_del": W, "shop_send": E,
     "user_approve": U, "user_reject": U, "user_set_role": U, "user_link_worker": U, "user_link_master": U,
     "user_phone": U, "user_remove": U,
 }
+
+
+def sync_report(t: Dict[str, str], res: Dict[str, Any]) -> str:
+    """🔄 Qarz solishtirish natijasi (Admin tugmasi va AI qoralamasi uchun bitta matn)."""
+    text = t["debt_sync_done"].format(orphans=res.get("orphans", 0), added=res.get("added", 0),
+                                      matched=res.get("matched", 0))
+    for title, n in res.get("guarded") or []:
+        text += "\n" + t["debt_sync_guarded"].format(tab=escape(title), n=n)
+    return text
 
 
 class DraftFailed(Exception):
@@ -378,6 +387,11 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         if attendance is None:
             raise DraftFailed(t["ai_fail_generic"])
         return await _execute_attendance(draft, t, user, attendance, att_store, settings, bot, repo)
+    if kind == "debt_sync":                         # 🔄 Admin: SQLite <-> Google Sheets qarz solishtirish
+        if debts is None:
+            raise DraftFailed(t["ai_fail_generic"])
+        res = await debts.reconcile_debts_with_sheets()
+        return sync_report(t, res)
     if kind == "rollover":
         from app.services.rollover import rollover_new_year
         res = await rollover_new_year(warehouse, int(p["year"]), bot=bot, repo=repo, flows=flows, shop=shop)
@@ -566,9 +580,13 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
                 if kind == "del_in" and gone is not None and debts is not None:
                     # 🔗 qarzga kirim: «Долги магазинам» / «Баланс магазинов» dagi xarid ham qaytariladi
                     from app.services.cascade import reverse_inflow_debt
-                    if await reverse_inflow_debt(debts, gone.day, gone.party, gone.name, gone.qty, gone.unit,
-                                                 gone.price):
-                        detail += "\n" + t["cx_debt_reversed"].format(store=escape(gone.party))
+                    from app.services.supplier_debts import DebtSyncError
+                    try:
+                        if await reverse_inflow_debt(debts, gone.day, gone.party, gone.name, gone.qty, gone.unit,
+                                                     gone.price):
+                            detail += "\n" + t["cx_debt_reversed"].format(store=escape(gone.party))
+                    except DebtSyncError:                # kirim o'chdi, qarz esa yo'q — jim qolmaydi
+                        detail += "\n" + t["debt_sync_inflow_failed"].format(store=escape(gone.party))
             else:
                 fields = dict(p["fields"])
                 if kind == "edit_out" and "qty" in fields:
@@ -752,9 +770,14 @@ async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=N
             logger.exception("Boss daftariga yozib bo'lmadi")
     except DraftFailed as e:
         result = e.text
-    except Exception:
-        logger.exception("Qoralamani bajarib bo'lmadi: %s", draft.kind)
-        result = t["ai_fail_generic"]
+    except Exception as exc:
+        from app.services.supplier_debts import DebtSyncError
+        if isinstance(exc, DebtSyncError):          # 🔴 Google Sheets yozilmadi — «✅» EMAS, aniq xabar
+            logger.error("Qarz Sheets sinxroni: %s (%s)", exc, draft.kind)
+            result = t["debt_sync_failed"]
+        else:
+            logger.exception("Qoralamani bajarib bo'lmadi: %s", draft.kind)
+            result = t["ai_fail_generic"]
     finally:
         cache_bus.invalidate_all()                 # ombor, «Прочие расходы», Dashboard — darhol yangi raqamlar
     if ok and audit is not None:

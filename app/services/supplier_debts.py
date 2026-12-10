@@ -8,14 +8,16 @@ Varaqlar (yo'q bo'lsa avtomatik yaratiladi, har do'kon uchun alohida varaq EMAS)
 SQLite `supplier_debts` — botning tezkor va izchil manbasi (balanslar shu yerdan). Har yozuvdan keyin cache_bus."""
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from gspread.exceptions import WorksheetNotFound
-from gspread.utils import ValueInputOption, rowcol_to_a1
+from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 
 from app.services import cache_bus
 from app.services.search import normalize
@@ -58,6 +60,36 @@ CREATE TABLE IF NOT EXISTS supplier_stores (
 );
 """
 SIMILAR = 0.84                       # do'kon nomlari o'xshashligi (dublikat ogohlantirish)
+RETRY_DELAYS = (0.5, 1.0, 2.0)       # ⏳ 429 / 503: qisqa eksponensial kutish (amal darajasida, idempotent)
+TRANSIENT = (408, 429, 500, 502, 503, 504)
+EPOCH = date(1899, 12, 30)           # Google Sheets sana seriya raqami (UNFORMATTED_VALUE) boshlanishi
+
+
+class DebtSyncError(RuntimeError):
+    """🔴 Google Sheets bilan sinxronlab bo'lmadi — SQLite o'zgartirilmagan (yoki orqaga qaytarilgan).
+    Foydalanuvchiga «✅» o'rniga aniq xato ko'rsatiladi (ai_confirm.run_confirmed)."""
+
+    def __init__(self, op: str, cause: Optional[BaseException] = None) -> None:
+        super().__init__(f"debt sheets sync failed: {op}: {cause!r}")
+        self.op = op
+        self.cause = cause
+
+
+def _status(exc: BaseException) -> Optional[int]:
+    for attr in ("code", "status_code", "status"):
+        v = getattr(exc, attr, None)
+        if isinstance(v, int):
+            return v
+    resp = getattr(exc, "response", None)
+    v = getattr(resp, "status_code", None)
+    return v if isinstance(v, int) else None
+
+
+def _transient(exc: BaseException) -> bool:
+    """429 (kvota) / 503 (vaqtincha) / tarmoq uzilishi — qayta urinish mumkin."""
+    if _status(exc) in TRANSIENT:
+        return True
+    return isinstance(exc, (ConnectionError, TimeoutError))
 
 
 @dataclass
@@ -226,19 +258,30 @@ class SupplierDebtService:
         if not any(_key(s) == _key(FOOD_STORE) for s in await self.stores()):
             await self.register_store(FOOD_STORE)
 
-    def _append_sync(self, day: date, store: str, description: str, purchase: float, paid: float, who: str) -> int:
-        ledger = self._ws(self.ledger_tab, LEDGER_HEADERS)
-        values = ledger.get_all_values()
-        last = max([1] + [i + 1 for i, r in enumerate(values) if i > 0 and any(str(x).strip() for x in r)])
-        r = last + 1
-        if ledger.row_count < r:
-            ledger.add_rows(200)
-        row = [day.isoformat(), store, description, purchase or 0, paid or 0,
-               f"=SUMIFS($D$2:D{r},$B$2:B{r},B{r})-SUMIFS($E$2:E{r},$B$2:B{r},B{r})",
-               f'=IF(F{r}>0,"Долг","Закрыт")', who, CYCLE_PARTIAL if paid and not purchase else CYCLE_ACTIVE]
-        ledger.update([row], f"A{r}:I{r}", value_input_option=ValueInputOption.user_entered)
-        if paid and not purchase:
-            self._paint_sync(ledger, [r], YELLOW)
+    def _append_sync(self, day: date, store: str, description: str, purchase: float, paid: float, who: str,
+                     state: Optional[Dict[str, Any]] = None, tab: Optional[str] = None) -> int:
+        """Jurnal oxiriga qator (USER_ENTERED, ISO sana). `state` — qayta urinishda qator ikki marta tushmasin;
+        `tab` — boshqa yil varag'i (tiklash / solishtirish), u holda «Баланс магазинов» ga tegilmaydi."""
+        title = tab or self.ledger_tab
+        ledger = self._ws(title, LEDGER_HEADERS)
+        if state is not None and state.get("row"):
+            r = int(state["row"])                           # ⏳ oldingi urinishda yozilgan — takrorlanmaydi
+        else:
+            values = ledger.get_all_values()
+            last = max([1] + [i + 1 for i, r in enumerate(values) if i > 0 and any(str(x).strip() for x in r)])
+            r = last + 1
+            if ledger.row_count < r:
+                ledger.add_rows(200)
+            row = [day.isoformat(), store, description, purchase or 0, paid or 0,
+                   f"=SUMIFS($D$2:D{r},$B$2:B{r},B{r})-SUMIFS($E$2:E{r},$B$2:B{r},B{r})",
+                   f'=IF(F{r}>0,"Долг","Закрыт")', who, CYCLE_PARTIAL if paid and not purchase else CYCLE_ACTIVE]
+            ledger.update([row], f"A{r}:I{r}", value_input_option=ValueInputOption.user_entered)
+            if state is not None:
+                state["row"] = r
+            if paid and not purchase:
+                self._paint_sync(ledger, [r], YELLOW)
+        if title != self.ledger_tab:
+            return r
         # «Баланс магазинов»: do'kon qatori bo'lmasa — formulalar bilan qo'shiladi
         summary = self._ws(self.summary_tab, SUMMARY_HEADERS)
         svalues = summary.get_all_values()
@@ -259,37 +302,143 @@ class SupplierDebtService:
     # ---------------- jurnal qatorini topish / o'zgartirish (Google Sheets) ----------------
     @staticmethod
     def _num(v: Any) -> float:
-        s = str(v or "").replace("\xa0", "").replace(" ", "").replace(",", ".")
+        """Katak qiymati -> son. UNFORMATTED (500000) ham, ko'rinish («500,000 uzs», «500 000 сум», «1.234,5»)
+        ham to'g'ri o'qiladi — avval `#,##0" uzs"` formatli qatorlar 0 deb o'qilib, topilmay qolardi."""
+        if isinstance(v, bool):
+            return float(v)
+        if isinstance(v, (int, float)):
+            return float(v)
+        s = re.sub(r"uzs|so'?m|сум|сўм|[\s\u00a0]", "", str(v or ""), flags=re.I)
+        if not s:
+            return 0.0
+        if re.fullmatch(r"-?\d{1,3}(,\d{3})+(\.\d+)?", s):
+            s = s.replace(",", "")
+        elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+(,\d+)?", s):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", ".")
         try:
-            return float(s) if s else 0.0
+            return float(s)
         except ValueError:
             return 0.0
 
+    @staticmethod
+    def _cell_day(v: Any) -> str:
+        """A katak -> ISO «YYYY-MM-DD»: seriya raqami (46000), «DD.MM.YYYY», «YYYY-MM-DD», «DD/MM/YYYY»."""
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            try:
+                return (EPOCH + timedelta(days=int(v))).isoformat()
+            except (OverflowError, ValueError):
+                return ""
+        s = str(v or "").strip()
+        m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T].*)?", s)
+        if m:
+            return f"{int(m[1]):04d}-{int(m[2]):02d}-{int(m[3]):02d}"
+        m = re.fullmatch(r"(\d{1,2})[./](\d{1,2})[./](\d{4})", s)
+        if m:
+            return f"{int(m[3]):04d}-{int(m[2]):02d}-{int(m[1]):02d}"
+        if re.fullmatch(r"\d{4,6}(\.\d+)?", s):
+            return SupplierDebtService._cell_day(float(s))
+        return s
+
+    @staticmethod
+    def _values(ws) -> List[List[Any]]:
+        """Jurnal qiymatlari formatlanmagan holda (pul — son, sana — seriya): mos qatorni aniq topish uchun."""
+        try:
+            return ws.get_all_values(value_render_option=ValueRenderOption.unformatted)
+        except TypeError:                                   # soddalashtirilgan / eski worksheet obyekti
+            return ws.get_all_values()
+
     def _matches(self, row: List[Any], e: "DebtEntry") -> bool:
+        """Do'kon + tur (xarid / to'lov) + summa so'mgacha aniq."""
         return (len(row) > 4 and _key(row[1]) == _key(e.store) and abs(self._num(row[3]) - e.purchase) < 0.01
                 and abs(self._num(row[4]) - e.paid) < 0.01)
 
-    def _locate(self, values: List[List[Any]], e: "DebtEntry") -> Optional[int]:
-        """Varaqdagi qator (1 dan). Avval saqlangan qator tekshiriladi, mos kelmasa — mazmun bo'yicha qidiriladi
-        (qo'lda qator qo'shilgan / o'chirilgan bo'lsa ham to'g'ri yozuv topiladi)."""
-        r = e.sheet_row
-        if r and 1 < r <= len(values) and self._matches(values[r - 1], e):
-            return r
-        hits = [i + 1 for i, row in enumerate(values) if i > 0 and self._matches(row, e)]
+    def _level(self, row: List[Any], e: "DebtEntry") -> int:
+        """Moslik darajasi: 3 — sana + izoh, 2 — sana yoki izoh, 1 — faqat (do'kon, tur, summa)."""
+        same_day = self._cell_day(row[0]) == e.day
+        same_desc = _key(row[2] if len(row) > 2 else "") == _key(e.description)
+        return 3 if same_day and same_desc else (2 if same_day or same_desc else 1)
+
+    def _locate(self, values: List[List[Any]], e: "DebtEntry", taken: Any = (), min_level: int = 1) -> Optional[int]:
+        """Varaqdagi qator (1 dan), deterministik: (do'kon, tur, summa) mos kelganlar ichidan avval to'liq mos
+        (sana + izoh), so'ng saqlangan qator (sheet_row), so'ng eng yuqoridagi.
+        `taken` — boshqa yozuvlarga allaqachon biriktirilgan qatorlar."""
+        hits = [(self._level(row, e), i + 1) for i, row in enumerate(values)
+                if i > 0 and i + 1 not in taken and self._matches(row, e)]
+        hits = [(lv, h) for lv, h in hits if lv >= min_level]
         if not hits:
             return None
-        same_day = [h for h in hits if str(values[h - 1][0]).strip() in (e.day, _ru_day(e.day))]
-        return (same_day or hits)[0]
+        return max(hits, key=lambda x: (x[0], x[1] == e.sheet_row, -x[1]))[1]
 
-    def _edit_sync(self, e: "DebtEntry", day: str, desc: str, purchase: float, paid: float) -> Optional[int]:
+    def _assign(self, values: List[List[Any]], entries: List["DebtEntry"], taken: Any = ()) -> Dict[int, int]:
+        """{SQLite id: varaq qatori} — har qator faqat BITTA yozuvga. Avval hamma uchun to'liq mos qatorlar, keyin
+        sana / izoh, oxirida faqat summa: bir yozuvning qatori yo'qolgan bo'lsa, u boshqa (bir xil summali)
+        yozuvning qatorini «tortib olmaydi» (noto'g'ri qator o'chib ketmaydi)."""
+        used = set(taken)
+        out: Dict[int, int] = {}
+        order = sorted(entries, key=lambda x: (x.sheet_row is None, x.id))
+        for level in (3, 2, 1):
+            for e in order:
+                if e.id in out:
+                    continue
+                r = self._locate(values, e, used, level)
+                if r is not None:
+                    out[e.id] = r
+                    used.add(r)
+        return out
+
+    def _find(self, values: List[List[Any]], e: "DebtEntry", peers: List["DebtEntry"]) -> Optional[int]:
+        return self._assign(values, [e] + [p for p in peers if p.id != e.id]).get(e.id)
+
+    def _edit_sync(self, e: "DebtEntry", day: str, desc: str, purchase: float, paid: float,
+                   peers: List["DebtEntry"] = ()) -> Optional[int]:
+        """✏️ Aynan o'sha qator A:E — USER_ENTERED, sana ISO «YYYY-MM-DD» (Sheets sana sifatida taniydi).
+        F (Баланс по магазину) va G (Статус) formulalari o'z-o'zidan qayta hisoblanadi."""
         ledger = self._ws(self.ledger_for(e), LEDGER_HEADERS)
-        r = self._locate(ledger.get_all_values(), e)
+        r = self._find(self._values(ledger), e, list(peers))
         if r is None:
             return None
-        # F (Баланс по магазину) va G (Статус) formulalari o'z-o'zidan qayta hisoblanadi
         ledger.update([[day, e.store, desc, purchase or 0, paid or 0]], f"A{r}:E{r}",
                       value_input_option=ValueInputOption.user_entered)
         return r
+
+    def _delete_entry_sync(self, tab: str, e: "DebtEntry", state: Dict[str, Any],
+                           peers: List["DebtEntry"] = ()) -> Optional[int]:
+        """🗑 Qatorni topib deleteDimension. Qayta urinishda (429/503) birinchi urinish aslida bajarilgan
+        bo'lsa — qo'shni bir xil qator ikkinchi marta o'chirilmaydi (`state` — birinchi o'qish izi)."""
+        ws = self._ws(tab, LEDGER_HEADERS)
+        values = self._values(ws)
+        if "row" in state:
+            r0 = state["row"]
+            if r0 is None:
+                return None
+            gone = len(values) == state["n"] - 1 and (values[r0 - 1] if r0 - 1 < len(values) else None) == state["next"]
+            if gone:
+                return r0
+        r = self._find(values, e, list(peers))
+        state.update(row=r, n=len(values), next=values[r] if r is not None and r < len(values) else None)
+        if r is not None:
+            self._delete_rows_sync(tab, LEDGER_HEADERS, [r])
+        return r
+
+    async def _run(self, op: str, fn, *args: Any, **kwargs: Any) -> Any:
+        """Sheets amali: 429 / 503 / tarmoq — 0.5, 1, 2 s kutib qayta (funksiyalar idempotent). Baribir bo'lmasa —
+        DebtSyncError (SQLite o'zgartirilmaydi, foydalanuvchiga aniq xabar)."""
+        delays = getattr(self, "retry_delays", RETRY_DELAYS)
+        for attempt in range(len(delays) + 1):
+            try:
+                return await self._sheets.run(fn, *args, **kwargs)
+            except DebtSyncError:
+                raise
+            except Exception as exc:
+                if attempt < len(delays) and _transient(exc):
+                    logger.warning("⏳ Sheets %s: %s — %.1f s dan keyin qayta (%d)", op, exc, delays[attempt],
+                                   attempt + 1)
+                    await asyncio.sleep(delays[attempt])
+                    continue
+                logger.error("🔴 Sheets %s bajarilmadi: %r", op, exc)
+                raise DebtSyncError(op, exc) from exc
 
     def _paint_sync(self, ws, rows: List[int], color: Dict[str, float]) -> None:
         """Qator(lar) foni: 🟢 #D9EAD3 — yopilgan, 🟡 #FFF2CC — qisman to'lov (A:I)."""
@@ -320,10 +469,11 @@ class SupplierDebtService:
             by_tab.setdefault(self.ledger_for(item[0]), []).append(item)
         for tab, items in by_tab.items():
             ledger = self._ws(tab, LEDGER_HEADERS)
-            values = ledger.get_all_values()
+            values = self._values(ledger)
             labels, paints = [], {}
+            hit = self._assign(values, [x[0] for x in items])
             for e, label, color in items:
-                r = self._locate(values, e)
+                r = hit.get(e.id)
                 if r is None:
                     continue
                 row = values[r - 1]
@@ -395,10 +545,11 @@ class SupplierDebtService:
             by_tab.setdefault(self.ledger_for(e), []).append(e)
         for tab in set(by_tab) | {self.ledger_tab}:
             ledger = self._ws(tab, LEDGER_HEADERS)
-            values = ledger.get_all_values()
+            values = self._values(ledger)
             rows = []
+            hit = self._assign(values, by_tab.get(tab, []))
             for e in by_tab.get(tab, []):
-                r = self._locate(values, e)
+                r = hit.get(e.id)
                 if r is not None:
                     rows.append(r)
                     if tab == self.ledger_tab:
@@ -424,10 +575,11 @@ class SupplierDebtService:
             by_tab.setdefault(self.ledger_for(e), []).append(e)
         for tab, items in by_tab.items():
             ledger = self._ws(tab, LEDGER_HEADERS)
-            values = ledger.get_all_values()
+            values = self._values(ledger)
             rows: List[Tuple[int, int, bool]] = []
+            hit = self._assign(values, items)
             for e in items:
-                r = self._locate(values, e)
+                r = hit.get(e.id)
                 if r is not None:
                     rows.append((e.id, r, bool(e.paid and not e.purchase)))
             if rows:
@@ -521,6 +673,104 @@ class SupplierDebtService:
         summary = self._ws(self.summary_tab, SUMMARY_HEADERS).get_all_values()
         return ([i + 1 for i, r in enumerate(ledger) if i > 0 and len(r) > 1 and _key(r[1]) == _key(store)],
                 [i + 1 for i, r in enumerate(summary) if i > 0 and r and _key(r[0]) == _key(store)])
+
+    # ---------------- 🔄 SQLite <-> Google Sheets solishtirish ----------------
+    @property
+    def _mx(self) -> asyncio.Lock:
+        """Qarz yozuvlari (yozish / tahrir / o'chirish / solishtirish) navbat bilan — yarim yozilgan qator
+        solishtirishda «arvoh» deb o'chirilmasin."""
+        lock = self.__dict__.get("_mx_lock")
+        if lock is None:
+            lock = self.__dict__["_mx_lock"] = asyncio.Lock()
+        return lock
+
+    def _ledger_titles_sync(self) -> List[str]:
+        """Mavjud «Долги магазинам» varaqlari (joriy + o'tgan yillar). Yo'q varaq yaratilmaydi."""
+        out: List[str] = []
+        for title, _h in self._all_year_tabs():
+            if not title.startswith(LEDGER_TAB) or title in out:
+                continue
+            try:
+                self._sheets.spreadsheet.worksheet(title)
+            except WorksheetNotFound:
+                continue
+            out.append(title)
+        return out
+
+    @staticmethod
+    def _debt_like(row: List[Any]) -> bool:
+        """Bot yozgan qarz qatori ko'rinishi: do'kon, sana, xarid yoki to'lov summasi. Yil boshidagi
+        «Перенос долга из …» (faqat varaqda bo'ladi) va bo'sh / jami qatorlar hisobga olinmaydi."""
+        if len(row) < 5 or not _key(row[1]) or str(row[2] if len(row) > 2 else "").startswith(CARRY_DESC):
+            return False
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", SupplierDebtService._cell_day(row[0])):
+            return False
+        return SupplierDebtService._num(row[3]) > 0.009 or SupplierDebtService._num(row[4]) > 0.009
+
+    def _reconcile_sync(self, by_tab: Dict[str, List["DebtEntry"]], dry_run: bool) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"orphans": 0, "added": 0, "matched": 0, "guarded": [], "rows": [], "stores": set()}
+        titles = self._ledger_titles_sync()
+        for title in by_tab:
+            if title not in titles:
+                titles.append(title)
+        for title in titles:
+            entries = by_tab.get(title, [])
+            ws = self._ws(title, LEDGER_HEADERS)
+            values = self._values(ws)
+            hit = self._assign(values, entries)                   # SQLite id -> varaq qatori (bittadan)
+            taken: Dict[int, int] = {r: i for i, r in hit.items()}
+            missing = [e for e in entries if e.id not in hit]
+            orphans = [i + 1 for i, row in enumerate(values) if i > 0 and i + 1 not in taken and self._debt_like(row)]
+            out["matched"] += len(taken)
+            # 🛡 SQLite bo'sh / yangidan yaratilgan bo'lsa varaq tozalab yuborilmaydi
+            if orphans and (not entries or (len(orphans) > 10 and len(orphans) > len(taken))):
+                logger.warning("🔄 «%s»: %d ta mos kelmagan qator — xavfsizlik uchun o'chirilmadi (SQLite: %d)",
+                               title, len(orphans), len(entries))
+                out["guarded"].append((title, len(orphans)))
+                orphans = []
+            for r in orphans:
+                out["stores"].add(str(values[r - 1][1]))
+            for e in missing:
+                out["stores"].add(e.store)
+            out["orphans"] += len(orphans)
+            out["added"] += len(missing)
+            if dry_run:
+                continue
+            if orphans:
+                logger.info("🔄 «%s»: %d ta «arvoh» qator o'chirilmoqda: %s", title, len(orphans), orphans)
+                self._delete_rows_sync(title, LEDGER_HEADERS, orphans)
+            gone = sorted(orphans)
+            for r, i in taken.items():
+                shift = sum(1 for g in gone if g < r)
+                out["rows"].append((i, r - shift))
+            for e in sorted(missing, key=lambda x: (x.day, x.id)):
+                r = self._append_sync(date.fromisoformat(e.day), e.store, e.description, e.purchase, e.paid,
+                                      e.who, {}, title)
+                out["rows"].append((e.id, r))
+        return out
+
+    async def reconcile_debts_with_sheets(self, dry_run: bool = False) -> Dict[str, Any]:
+        """🔄 Idempotent: (1) SQLite da yo'q (o'chirilgan) qarz qatorlari varaqdan butunlay olib tashlanadi
+        (deleteDimension), (2) SQLite dagi har bir yozuv varaqda bor bo'lishi ta'minlanadi (yo'q bo'lsa qo'shiladi),
+        (3) sheet_row yangilanadi, holat / ranglar qayta hisoblanadi, keshlar tozalanadi.
+        Ishga tushishda (main.py) va Admin «🔄 Qarzlarni sinxronlash» tugmasidan chaqiriladi."""
+        await self.ensure()
+        async with self._mx:
+            entries = [self._entry(r) for r in await self._db.fetchall("SELECT * FROM supplier_debts ORDER BY id")]
+            by_tab: Dict[str, List[DebtEntry]] = {}
+            for e in entries:
+                by_tab.setdefault(self.ledger_for(e), []).append(e)
+            res = await self._run("reconcile", self._reconcile_sync, by_tab, dry_run)
+            for i, r in res["rows"]:
+                await self._db.execute("UPDATE supplier_debts SET sheet_row = ? WHERE id = ?", (r, i))
+        if not dry_run:
+            for store in sorted(res["stores"]):
+                await self.recolor(store)
+            cache_bus.invalidate_all()
+        res["stores"] = sorted(res["stores"])
+        res.pop("rows", None)
+        logger.info("🔄 Qarz solishtirish: %s", res)
+        return res
 
     # ---------------- amallar ----------------
     async def canonical_store(self, name: str) -> str:
@@ -630,12 +880,8 @@ class SupplierDebtService:
                 paid = float(amount)
         desc = e.description if description is None else description
         iso = e.day if day is None else day.isoformat()
-        row = await self._sheets.run(self._edit_sync, e, iso, desc, purchase, paid)
-        if row is None:
-            logger.warning("«%s» da #%s yozuv topilmadi — faqat SQLite yangilandi", self.ledger_tab, e.id)
-        await self._db.execute(
-            "UPDATE supplier_debts SET day = ?, description = ?, purchase = ?, paid = ?, sheet_row = ? WHERE id = ?",
-            (iso, desc, purchase, paid, row or e.sheet_row, e.id))
+        async with self._mx:
+            await self._edit_locked(e, iso, desc, purchase, paid)
         await self._reopen_if_broken(e.store, e.closed_on)     # ✏️ yopilgan siklni buzgan bo'lsa — qayta ochiladi
         await self._settle(e.store, day or date.fromisoformat(e.day))
         cache_bus.invalidate_all()
@@ -643,6 +889,32 @@ class SupplierDebtService:
         await audit_trail.log("debt_edit", e.store, {"id": e.id, "date": iso, "description": desc,
                                                      "old": e.amount, "purchase": purchase, "paid": paid})
         return await self.entry(e.id)
+
+    async def _peers(self, e: "DebtEntry") -> List["DebtEntry"]:
+        """Shu varaqdagi shu do'konning boshqa yozuvlari (qator ularniki bo'lsa — tegilmaydi)."""
+        tab = self.ledger_for(e)
+        return [x for x in (self._entry(r) for r in await self._db.fetchall("SELECT * FROM supplier_debts"))
+                if x.id != e.id and _key(x.store) == _key(e.store) and self.ledger_for(x) == tab]
+
+    async def _edit_locked(self, e: "DebtEntry", iso: str, desc: str, purchase: float, paid: float) -> None:
+        # 1) Google Sheets — aynan o'sha qator (topilmasa — varaqda yo'q edi: shu yozuv qayta qo'shiladi)
+        row = await self._run("edit", self._edit_sync, e, iso, desc, purchase, paid, await self._peers(e))
+        if row is None:
+            logger.warning("«%s» da #%s yozuv topilmadi — varaqqa qayta yozildi", self.ledger_for(e), e.id)
+            row = await self._run("edit", self._append_sync, date.fromisoformat(iso), e.store, desc, purchase, paid,
+                                  e.who, {}, self.ledger_for(e))
+        # 2) SQLite — xato bo'lsa varaq eski qiymatlarga qaytariladi (ikkala manba bir xil qoladi)
+        try:
+            await self._db.execute(
+                "UPDATE supplier_debts SET day = ?, description = ?, purchase = ?, paid = ?, sheet_row = ? "
+                "WHERE id = ?", (iso, desc, purchase, paid, row, e.id))
+        except Exception:
+            moved = DebtEntry(e.id, iso, e.store, desc, purchase, paid, e.who, row, e.closed_on)
+            try:
+                await self._run("edit-rollback", self._edit_sync, moved, e.day, e.description, e.purchase, e.paid)
+            except Exception:
+                logger.exception("✏️ #%s: varaqni orqaga qaytarib bo'lmadi (solishtirish tuzatadi)", e.id)
+            raise
 
     async def _settle(self, store: str, day: date) -> None:
         """Tahrir / o'chirishdan keyin: qarz 0 ga tushgan bo'lsa — sikl yopiladi; ranglar qayta hisoblanadi."""
@@ -671,16 +943,8 @@ class SupplierDebtService:
             raise LookupError(entry_id)
 
         tab = self.ledger_for(e)
-
-        def work() -> Optional[int]:
-            r = self._locate(self._ws(tab, LEDGER_HEADERS).get_all_values(), e)
-            if r is not None:
-                self._delete_rows_sync(tab, LEDGER_HEADERS, [r])
-            return r
-        r = await self._sheets.run(work)
-        await self._db.execute("DELETE FROM supplier_debts WHERE id = ?", (e.id,))
-        if r is not None:
-            await self._after_sheet_delete([r], tab)
+        async with self._mx:
+            await self._delete_locked(e, tab)
         await self._reopen_if_broken(e.store, e.closed_on)     # 🗑 xato yopilish / to'lov — to'liq qaytariladi
         await self.recolor(e.store)                             # 🎨 qisman / to'liq ranglar qaytariladi
         cache_bus.invalidate_all()
@@ -688,6 +952,25 @@ class SupplierDebtService:
         await audit_trail.log("debt_del", e.store, {"id": e.id, "date": e.day, "description": e.description,
                                                     "purchase": e.purchase, "paid": e.paid})
         return e
+
+    async def _delete_locked(self, e: "DebtEntry", tab: str) -> None:
+        # 1) Google Sheets — qator butunlay (deleteDimension). Xato -> DebtSyncError, SQLite tegilmaydi.
+        r = await self._run("delete", self._delete_entry_sync, tab, e, {}, await self._peers(e))
+        if r is None:
+            logger.warning("🗑 #%s «%s» da topilmadi (allaqachon yo'q) — faqat SQLite", e.id, tab)
+        # 2) SQLite — xato bo'lsa varaqdagi qator qayta tiklanadi
+        try:
+            await self._db.execute("DELETE FROM supplier_debts WHERE id = ?", (e.id,))
+        except Exception:
+            if r is not None:
+                try:
+                    await self._run("delete-rollback", self._append_sync, date.fromisoformat(e.day), e.store,
+                                    e.description, e.purchase, e.paid, e.who, {}, tab)
+                except Exception:
+                    logger.exception("🗑 #%s: varaq qatorini tiklab bo'lmadi (solishtirish tuzatadi)", e.id)
+            raise
+        if r is not None:
+            await self._after_sheet_delete([r], tab)
 
     async def rename_store(self, old: str, new: str) -> Dict[str, int]:
         """✏️ Do'kon nomi HAMMA joyda: «Долги магазинам», «Баланс магазинов», Справочник «Поставщики»,
@@ -716,17 +999,24 @@ class SupplierDebtService:
         """🗑 Do'kon butunlay: jurnal qatorlari va «Баланс магазинов» qatori (deleteDimension), Справочник, SQLite."""
         await self.ensure()
 
-        def work() -> Tuple[int, int, List[int]]:
-            led, summ = self._store_rows_sync(store)
-            self._delete_rows_sync(self.ledger_tab, LEDGER_HEADERS, led)
+        def work() -> Tuple[int, int, Dict[str, List[int]]]:
+            by_tab: Dict[str, List[int]] = {}
+            for title in self._ledger_titles_sync():        # 📅 o'tgan yillar jurnali ham — «arvoh» qolmasin
+                ws = self._ws(title, LEDGER_HEADERS)
+                by_tab[title] = [i + 1 for i, r in enumerate(ws.get_all_values())
+                                 if i > 0 and len(r) > 1 and _key(r[1]) == _key(store)]
+                self._delete_rows_sync(title, LEDGER_HEADERS, by_tab[title])
+            _led, summ = self._store_rows_sync(store)
             self._delete_rows_sync(self.summary_tab, SUMMARY_HEADERS, summ)
-            return len(led), len(summ), led
-        n_led, n_sum, led_rows = await self._sheets.run(work)
-        ids = [r["id"] for r in await self._db.fetchall("SELECT id, store FROM supplier_debts")
-               if _key(r["store"]) == _key(store)]
-        for i in ids:
-            await self._db.execute("DELETE FROM supplier_debts WHERE id = ?", (i,))
-        await self._after_sheet_delete(led_rows)
+            return sum(len(x) for x in by_tab.values()), len(summ), by_tab
+        async with self._mx:
+            n_led, n_sum, led_rows = await self._run("delete-store", work)
+            ids = [r["id"] for r in await self._db.fetchall("SELECT id, store FROM supplier_debts")
+                   if _key(r["store"]) == _key(store)]
+            for i in ids:
+                await self._db.execute("DELETE FROM supplier_debts WHERE id = ?", (i,))
+            for title, rows in led_rows.items():
+                await self._after_sheet_delete(rows, title)
         for r in await self._db.fetchall("SELECT name FROM supplier_stores"):
             if _key(r["name"]) == _key(store):
                 await self._db.execute("DELETE FROM supplier_stores WHERE name = ?", (r["name"],))
@@ -756,22 +1046,8 @@ class SupplierDebtService:
                      who: str, tx_id: Optional[str] = None) -> StoreBalance:
         await self.ensure()
         store = await self.canonical_store(store)
-        row = None
-        try:
-            row = await self._sheets.run(self._append_sync, day, store, description, purchase, paid, who)
-        except Exception:
-            logger.exception("Qarz jurnalini Google Sheets ga yozib bo'lmadi (hech narsa saqlanmadi)")
-            raise
-        from app.services import actor as _actor
-        a = _actor.current()
-        await self._db.execute(
-            "INSERT INTO supplier_debts (created_at, day, store, description, purchase, paid, who, sheet_row, "
-            "created_by_user_id, created_by_name, created_by_username, created_by_phone, tx_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (int(time.time()), day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who, row,
-             a.user_id, a.name or who, a.username, a.phone, tx_id))
-        await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
-                               (store, int(time.time())))
+        async with self._mx:
+            await self._record_locked(day, store, description, purchase, paid, who, tx_id)
         bal = await self.balance(store)
         if paid and bal.debt <= 0.009:
             await self.close_cycle(store, day)               # ✅ qarz to'liq yopildi
@@ -782,6 +1058,31 @@ class SupplierDebtService:
         await audit_trail.log("debt_purchase" if purchase else "debt_pay", store,
                               {"date": day, "description": description, "purchase": purchase, "paid": paid})
         return bal
+
+    async def _record_locked(self, day: date, store: str, description: str, purchase: float, paid: float, who: str,
+                             tx_id: Optional[str]) -> None:
+        # 1) Google Sheets (429/503 — qayta, qator ikki marta tushmaydi). Xato -> DebtSyncError, hech narsa saqlanmaydi.
+        row = await self._run("append", self._append_sync, day, store, description, purchase, paid, who, {})
+        from app.services import actor as _actor
+        a = _actor.current()
+        # 2) SQLite — xato bo'lsa yangi varaq qatori o'chiriladi (yarim yozuv / «arvoh» qator qolmaydi)
+        try:
+            await self._db.execute(
+                "INSERT INTO supplier_debts (created_at, day, store, description, purchase, paid, who, sheet_row, "
+                "created_by_user_id, created_by_name, created_by_username, created_by_phone, tx_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (int(time.time()), day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who,
+                 row, a.user_id, a.name or who, a.username, a.phone, tx_id))
+        except Exception:
+            ghost = DebtEntry(0, day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who, row)
+            try:
+                await self._run("append-rollback", self._delete_entry_sync, self.ledger_tab, ghost, {},
+                                await self._peers(ghost))
+            except Exception:
+                logger.exception("Qarz qatorini orqaga qaytarib bo'lmadi (solishtirish tuzatadi)")
+            raise
+        await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
+                               (store, int(time.time())))
 
     async def open_entries(self, store: str) -> List["DebtEntry"]:
         """Joriy sikl: oxirgi yopilishdan KEYINGI (hali yopilmagan) yozuvlar, sana bo'yicha."""

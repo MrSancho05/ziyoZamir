@@ -87,7 +87,10 @@ async def reverse_inflow_debt(debts, day: Optional[date], store: str, name: str,
             await debts.delete_entry(hit.id)
         else:
             await debts.edit_entry(hit.id, amount=left, description=_drop_piece(hit.description, piece))
-    except Exception:
+    except Exception as exc:
+        from app.services.supplier_debts import DebtSyncError
+        if isinstance(exc, DebtSyncError):              # 🔴 jim emas: chaqiruvchi foydalanuvchiga aytadi
+            raise
         logger.exception("Kaskad: kirim qarzini qaytarib bo'lmadi (#%s)", hit.id)
         return None
     finally:

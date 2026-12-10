@@ -2853,6 +2853,45 @@ _V31_TEXTS = {
 for _lang, _texts in _V31_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# ---------------- 🔄 Qarzlar: SQLite <-> Google Sheets sinxroni (v33) ----------------
+_V33_TEXTS = {
+    "uz": {
+        "btn_debt_sync": "🔄 Qarzlarni sinxronlash",
+        "debt_sync_failed": ("⚠️ <b>Google Sheets bilan sinxronlab bo'lmadi</b> — o'zgarish SAQLANMADI (bot va jadval "
+                             "bir xil holatda qoldi). Bir daqiqadan so'ng qayta urinib ko'ring."),
+        "debt_sync_inflow_failed": ("⚠️ Kirim o'chirildi, lekin «{store}» qarzini Google Sheets da kamaytirib "
+                                    "bo'lmadi. 🛠 Boshqaruv → «🔄 Qarzlarni sinxronlash» ni bosing yoki qarz "
+                                    "yozuvini qo'lda tuzating."),
+        "debt_sync_card": ("🔄 <b>Qarzlar: bot (SQLite) ↔ Google Sheets — tasdiqlang</b>\n"
+                           "🗑 Jadvalda ortiqcha («arvoh») qatorlar: <b>{orphans}</b> — butunlay o'chiriladi\n"
+                           "➕ Jadvalda yo'q yozuvlar: <b>{added}</b> — qo'shiladi\n"
+                           "✔️ Mos: <b>{matched}</b>"),
+        "debt_sync_clean": "✅ Qarzlar to'liq mos: bot va Google Sheets bir xil ({matched} ta yozuv). Hech narsa o'zgarmaydi.",
+        "debt_sync_done": ("✅ Qarzlar sinxronlandi: 🗑 {orphans} ta ortiqcha qator o'chirildi, ➕ {added} ta yozuv "
+                           "qo'shildi, ✔️ {matched} ta mos."),
+        "debt_sync_guarded": ("🛡 «{tab}»: {n} ta mos kelmagan qator xavfsizlik uchun o'chirilmadi (botda bu varaq "
+                              "yozuvlari deyarli yo'q). Jadvalni qo'lda tekshiring."),
+    },
+    "ru": {
+        "btn_debt_sync": "🔄 Синхронизировать долги",
+        "debt_sync_failed": ("⚠️ <b>Не удалось синхронизировать с Google Sheets</b> — изменение НЕ СОХРАНЕНО (бот и "
+                             "таблица остались одинаковыми). Повторите через минуту."),
+        "debt_sync_inflow_failed": ("⚠️ Приход удалён, но долг «{store}» в Google Sheets уменьшить не удалось. "
+                                    "🛠 Управление → «🔄 Синхронизировать долги» или исправьте запись вручную."),
+        "debt_sync_card": ("🔄 <b>Долги: бот (SQLite) ↔ Google Sheets — подтвердите</b>\n"
+                           "🗑 Лишние («призрачные») строки в таблице: <b>{orphans}</b> — будут удалены\n"
+                           "➕ Записей нет в таблице: <b>{added}</b> — будут добавлены\n"
+                           "✔️ Совпадают: <b>{matched}</b>"),
+        "debt_sync_clean": "✅ Долги полностью совпадают: бот и Google Sheets одинаковы ({matched} записей).",
+        "debt_sync_done": ("✅ Долги синхронизированы: 🗑 удалено лишних строк — {orphans}, ➕ добавлено — {added}, "
+                           "✔️ совпадает — {matched}."),
+        "debt_sync_guarded": ("🛡 «{tab}»: {n} несовпадающих строк не удалены из соображений безопасности (в боте почти "
+                              "нет записей этого листа). Проверьте таблицу вручную."),
+    },
+}
+for _lang, _texts in _V33_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus
 # matni va kodlar o'zgarmaydi). Shu fayl OXIRIDA — barcha bloklar (TEXTS["uz"].update) qo'llanganidan keyin.
 from app.locales.translit import latin_to_cyrillic as _to_cyrl  # noqa: E402

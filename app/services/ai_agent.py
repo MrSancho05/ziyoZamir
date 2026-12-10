@@ -726,6 +726,10 @@ class AIAgent:
             Tool("draft_year_rollover", "📅 Yangi yilga o'tish (Admin): o'tgan yil varaqlari arxivlanadi, faqat "
                  "qoldig'i > 0 va narxi > 0 tovarlar yangi yilga o'tkaziladi. Odatda 1-yanvar 00:05 da o'zi bajariladi.",
                  {}, [], _writer(Permission.MANAGE_USERS), self._w_rollover, True),
+            Tool("draft_debt_sync", "🔄 Qarzlarni sinxronlash (Admin): bot (SQLite) va Google Sheets «Долги магазинам» "
+                 "solishtiriladi — jadvaldagi ortiqcha («arvoh», botda o'chirilgan) qatorlar o'chiriladi, yo'qlari "
+                 "qo'shiladi. Avval nima o'zgarishi kartada ko'rsatiladi.",
+                 {}, [], _writer(Permission.MANAGE_USERS), self._w_debt_sync, True),
             Tool("search_supplier_debt_entries", "🔎 «Долги магазинам» jurnalidagi xarid / to'lov yozuvlari: do'kon, "
                  "sana, izoh matni yoki tur bo'yicha. Har yozuvda entry_id (#), varaq qatori, summa. Tahrirlash / "
                  "o'chirishdan oldin shu bilan aniq yozuvni toping.",
@@ -2108,6 +2112,15 @@ class AIAgent:
             return {"error": "not available", "message": _plain(card)}
         return self._draft(ctx, "rollover", {"year": self.today().year}, card)
 
+    async def _w_debt_sync(self, ctx: Ctx) -> Any:
+        if self._debts is None:
+            return {"error": "not configured"}
+        from app.handlers.menus import debt_sync_card
+        card, changes = await debt_sync_card(get_texts(ctx.lang), self._debts)
+        if not changes:
+            return {"status": "nothing to do", "message": _plain(card)}
+        return self._draft(ctx, "debt_sync", {}, card)
+
     async def _t_debt_entries(self, ctx: Ctx, store: str = "", date: str = "", text: str = "", kind: str = "") -> Any:
         if self._debts is None:
             return {"error": "not configured"}
@@ -2804,7 +2817,7 @@ class AIAgent:
                       "payment -> edit_supplier_debt_entry; delete one credit/payment row -> delete_supplier_debt_entry; "
                       "store statement PDF (only after last closing) -> get_store_statement; business advice -> "
                       "get_business_advice; compare years / last year -> compare_years; "
-                      "new year rollover -> draft_year_rollover; product unit / category / min norm / box size -> "
+                      "new year rollover -> draft_year_rollover; debts out of sync with Sheets / ghost rows -> draft_debt_sync; product unit / category / min norm / box size -> "
                       "draft_edit_product_details; rename or delete a category -> draft_manage_category; users & "
                       "staff (approve / reject a request, change role, link worker or master name, phone, remove) "
                       "-> draft_manage_user; "

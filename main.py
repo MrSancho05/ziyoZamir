@@ -128,6 +128,10 @@ async def main() -> None:
         await debts.ensure_sheets()
     except Exception:
         logging.exception("Qarz varaqlarini tayyorlab bo'lmadi (keyingi yozishda qayta urinadi)")
+    try:                                               # 🔄 SQLite <-> Sheets: «arvoh» qatorlar, yo'q yozuvlar
+        await debts.reconcile_debts_with_sheets()
+    except Exception:
+        logging.exception("🔄 Qarzlarni Google Sheets bilan solishtirib bo'lmadi (Admin tugmasi bilan qayta)")
     warehouse.debts = debts
     debts.warehouse = warehouse                        # 🏪 Справочник «Поставщики» va Приход bilan sinxron
     if warehouse.other is not None:                    # 🥗 oziq-ovqat xarajati -> «Озиқ-овқат» qarzi
