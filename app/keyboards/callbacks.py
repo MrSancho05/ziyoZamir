@@ -87,6 +87,18 @@ class AiCb(CallbackData, prefix="ai"):
     d: str
 
 
+class AiBatchCb(CallbackData, prefix="ab"):
+    """📦 Bir ovozli xabardagi bir nechta karta: a = ok (✅ Hammasini tasdiqlash) | no (❌ Hammasini bekor), b = id."""
+    a: str
+    b: str
+
+
+class AiPickCb(CallbackData, prefix="ap"):
+    """👆 1 bosishli tanlov (masalan, oluvchi usta): k = tanlov kaliti, i = variant indeksi."""
+    k: str
+    i: int
+
+
 class HiCb(CallbackData, prefix="hi"):
     """🗂 Yozuvlarni tahrirlash (menyu): a = menu | kind | row | ed | del, k = in | out | other | shop / maydon."""
     a: str

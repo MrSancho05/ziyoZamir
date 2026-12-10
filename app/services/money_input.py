@@ -71,6 +71,75 @@ def _decimal(num: str) -> Optional[float]:
         return None
 
 
+# 🎙 Og'zaki summalar: «3 mln 200 ming», «yarim million», «bir yarim mln», «uch yuz ellik ming», «полтора млн»
+_APOS = str.maketrans({"‘": "'", "’": "'", "`": "'", "ʻ": "'", "ʼ": "'"})
+_WORD_NUM = {
+    "bir": 1, "ikki": 2, "uch": 3, "to'rt": 4, "tort": 4, "besh": 5, "olti": 6, "yetti": 7, "sakkiz": 8,
+    "to'qqiz": 9, "toqqiz": 9, "o'n": 10, "on": 10, "yigirma": 20, "o'ttiz": 30, "ottiz": 30, "qirq": 40,
+    "ellik": 50, "oltmish": 60, "yetmish": 70, "sakson": 80, "to'qson": 90, "toqson": 90,
+    "бир": 1, "икки": 2, "уч": 3, "тўрт": 4, "беш": 5, "олти": 6, "етти": 7, "саккиз": 8, "тўққиз": 9,
+    "ўн": 10, "йигирма": 20, "ўттиз": 30, "қирқ": 40, "эллик": 50, "олтмиш": 60, "етмиш": 70, "саксон": 80,
+    "тўқсон": 90,
+}
+_HUNDRED = {"yuz", "юз", "сто"}
+_HALF = {"yarim", "ярим", "пол"}
+_UNIT_WORDS = (r"mlrd|млрд|milliard\w*|миллиард\w*|mln|млн|million\w*|миллион\w*|ming|минг|тыс\w*|k|к")
+_SEG = re.compile(r"(\d+(?:[.,]\d+)?)\s*(" + _UNIT_WORDS + r")\.?(?=\s|$)", re.I)
+
+
+def _unit_mult(word: str) -> int:
+    w = word.lower().rstrip(".")
+    if w.startswith(("mlrd", "млрд", "milliard", "миллиард")):
+        return 1_000_000_000
+    if w.startswith(("mln", "млн", "million", "миллион")):
+        return 1_000_000
+    return 1000
+
+
+def _words_to_digits(s: str) -> str:
+    """«uch yuz ellik ming» -> «350 ming»; «bir yarim mln» -> «1.5 mln»; «yarim million» -> «0.5 million»."""
+    s = s.lower().translate(_APOS)
+    s = re.sub(r"\bполтор\w*", "1.5", s)
+    s = re.sub(r"\bпол\s*(миллион\w*|млн)", r"0.5 \1", s)
+    out, num, used = [], 0, False
+    for tok in s.split():
+        if tok in _WORD_NUM:
+            num += _WORD_NUM[tok]
+            used = True
+        elif tok in _HUNDRED:
+            num = (num or 1) * 100
+            used = True
+        else:
+            if used:
+                out.append(str(num))
+                num, used = 0, False
+            out.append(tok)
+    if used:
+        out.append(str(num))
+    s = " ".join(out)
+    s = re.sub(r"(\d+)\s+(?:yarim|ярим)\b", lambda m: str(int(m.group(1))) + ".5", s)
+    s = re.sub(r"(?<![\d.])\b(?:yarim|ярим)\b", "0.5", s)
+    return s
+
+
+def _compound(s: str) -> Optional[int]:
+    """Bir nechta «son + birlik» bo'lagi: «3 mln 200 ming» = 3 200 000; «2 mln 500» = 2 500 000."""
+    segs = list(_SEG.finditer(s))
+    if not segs:
+        return None
+    total, last_mult = 0.0, 1
+    for m in segs:
+        v = float(m.group(1).replace(",", "."))
+        last_mult = _unit_mult(m.group(2))
+        total += v * last_mult
+    rest = re.sub(r"(uzs|сум|сўм|so'?m|som|сумов)", "", _SEG.sub(" ", s)).strip(" ,.")
+    if rest:
+        if not re.fullmatch(r"\d{1,3}", rest) or last_mult < 1000:
+            return None
+        total += int(rest) * (last_mult // 1000)        # «2 mln 500» -> 500 ming
+    return int(round(total)) if total > 0 else None
+
+
 def parse_uzs(text: Any, signed: bool = False) -> MoneyParse:
     raw = str(text if text is not None else "").strip()
     s = raw.replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-").replace("\xa0", " ")
@@ -80,6 +149,12 @@ def parse_uzs(text: Any, signed: bool = False) -> MoneyParse:
             return MoneyParse(INVALID, None, raw, "negative" if s[0] == "-" else "nan")
         sign = -1 if s[0] == "-" else 1
         s = s[1:].strip()
+    if re.search(r"[^\W\d_]{2,}", s) and not _RE.match(s.lower()):
+        spoken = _words_to_digits(s)
+        whole = _compound(spoken)
+        if whole is not None:
+            return MoneyParse(OK, sign * whole, raw) if whole <= 10**13 else MoneyParse(INVALID, None, raw, "big")
+        s = spoken
     m = _RE.match(s.lower())
     if not m:
         return MoneyParse(INVALID, None, raw, "nan")
@@ -95,7 +170,10 @@ def parse_uzs(text: Any, signed: bool = False) -> MoneyParse:
         elif suf in ("uzs", "сум", "сўм", "som", "so'm", "som'", "сумов", "sum"):
             mult = 1
         else:
-            return MoneyParse(INVALID, None, raw, "nan")
+            whole = _compound(_words_to_digits(s))      # «2 миллиона», «5 mingga»
+            if whole is None or whole > 10**13:
+                return MoneyParse(INVALID, None, raw, "nan")
+            return MoneyParse(OK, sign * whole, raw)
     if mult > 1:
         v = _decimal(m.group("num"))
         if v is None:

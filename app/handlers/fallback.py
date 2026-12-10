@@ -13,7 +13,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from app.core.permissions import Role
 from app.keyboards import warehouse as wkb
 from app.keyboards.reply import main_menu_kb
-from app.handlers.ai_confirm import card_text, draft_kb
+from app.handlers.ai_confirm import send_drafts, send_picks
 from app.services import money_input
 from app.handlers.ai_lists import dashboard_kb, more_kb
 from app.services import ai_lists
@@ -44,8 +44,11 @@ _DASH_VERB = re.compile(r"(och|ko['‘’`ʻ]?rsat|chiqar|ber\b|kerak|оч|кў�
 
 
 def dashboard_intent(text: str) -> bool:
+    """«Dashboardni och», «Grafiklarni ko'rsat», «Открой дашборд» va 1–2 so'zli «Dashboard» / «Jonli panel»."""
     s = str(text or "").strip()
-    return bool(s) and len(s.split()) <= 7 and bool(_DASH_WORD.search(s)) and bool(_DASH_VERB.search(s))
+    if not s or len(s.split()) > 7 or not _DASH_WORD.search(s):
+        return False
+    return len(s.split()) <= 2 or bool(_DASH_VERB.search(s))
 
 
 async def launch_dashboard(message: Message, t: dict[str, str], user: User) -> bool:
@@ -190,13 +193,47 @@ async def _lookup(message: Message, t: dict[str, str], user: User, state: FSMCon
     return "shown"
 
 
+def _media(message: Message):
+    """🎙 ovoz (o'zi yozgan yoki forward qilingan), 🎵 audio fayl yoki 🖼 rasm."""
+    return (message.voice or getattr(message, "audio", None)
+            or (message.photo[-1] if getattr(message, "photo", None) else None))
+
+
+def media_mime(message: Message) -> str:
+    audio = getattr(message, "audio", None)
+    if message.voice is None and audio is not None:
+        return getattr(audio, "mime_type", None) or "audio/mpeg"
+    return getattr(message.voice, "mime_type", None) or "audio/ogg"
+
+
+def is_audio(message: Message) -> bool:
+    return bool(message.voice or getattr(message, "audio", None))
+
+
 async def _download(message: Message) -> Optional[bytes]:
-    media = message.voice or (message.photo[-1] if message.photo else None)
+    media = _media(message)
     if media is None or (getattr(media, "file_size", 0) or 0) > MAX_MEDIA:
         return None
     buf = BytesIO()
     await message.bot.download(media, destination=buf)
     return buf.getvalue()
+
+
+async def hear(message: Message, t: dict[str, str], ai_agent) -> tuple[Optional[bytes], str]:
+    """🎙 Yuklab olish + transkript. Transkript darhol «🎙 Eshitdim: «…»» bo'lib chiqadi (hamma AI rollari).
+    -> (audio baytlari, transkript). Fayl katta bo'lsa — (None, "") va «ai_media_big»."""
+    data = await _download(message)
+    if data is None:
+        await message.answer(t["ai_media_big"])
+        return None, ""
+    text = ""
+    try:
+        text = await ai_agent.transcribe(data, media_mime(message), t.get("lang_code", "uz"))
+    except Exception:
+        logger.exception("Ovozni matnga o'girib bo'lmadi")
+    if text:
+        await message.answer(t["ai_heard"].format(text=escape(text)))
+    return data, text
 
 
 async def _switch_language(message: Message, user: User, code: str, repo) -> None:
@@ -211,20 +248,24 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
                   repo=None) -> None:
     """🤖 AI yordamchi: matn / ovoz / rasm. Javob kelguncha 🧠 jonli «tahlil» pufagi ko'rsatiladi."""
     audio = image = None
+    transcript = ""
     try:
-        if message.voice or message.photo:
-            data = await _download(message)
-            if data is None:
+        if is_audio(message):
+            audio, transcript = await hear(message, t, ai_agent)
+            if audio is None:
+                return
+            if transcript:
+                audio = None                       # agent aynan ko'rsatilgan matn bo'yicha ishlaydi (xotirada ham)
+        elif message.photo:
+            image = await _download(message)
+            if image is None:
                 await message.answer(t["ai_media_big"])
                 return
-            if message.voice:
-                audio = data
-            else:
-                image = data
         async with Thinking(message, t) as thinking:
             reply = await ai_agent.ask(user.id, user.role, t.get("lang_code", "uz"),
-                                       text=message.text or message.caption or "", audio=audio, image=image,
-                                       name=user.full_name, on_wait=thinking.waiting)
+                                       text=transcript or message.text or message.caption or "", audio=audio,
+                                       image=image, name=user.full_name, on_wait=thinking.waiting,
+                                       audio_mime=media_mime(message), voice=bool(transcript))
     except AgentDenied:
         await message.answer(t["unknown_command"], reply_markup=main_menu_kb(t, user.role, user.real_role))
         return
@@ -270,8 +311,10 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
                                       caption=t["ai_file_caption"].format(name=name))
     if reply.dashboard:
         await launch_dashboard(message, t, user)
-    for draft in reply.drafts:                     # ✍️ yozish faqat tasdiqlangandan keyin
-        await message.answer(card_text(t, draft), reply_markup=draft_kb(t, draft))
+    if reply.drafts:                               # ✍️ yozish faqat tasdiqlangandan keyin (2+ — 📦 hammasini)
+        await send_drafts(message, t, reply.drafts)
+    if getattr(reply, "picks", None):              # 👆 «Petlya 10 chiqim» — kimga? (1 bosish)
+        await send_picks(message, t, user.id, reply.picks)
     for ask in reply.money_asks[:1]:               # 💵 «000 qo'shilsinmi?» (qisqa / noaniq summa)
         await money_input.ask(message, t, None, money_input.MoneyParse(money_input.ASK, ask["amount"], ask["raw"]),
                               "ai_tool", extra=ask, uid=user.id)
@@ -302,7 +345,7 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
     # 🤖 FAQAT faol roli Admin bo'lganda (🎭 boshqa rolni sinayotgan admin va boshqa rollar — 0 token)
     ai_on = bool(ai_agent is not None and getattr(ai_agent, "enabled", False) and not in_flow
                  and ai_allowed(user.role))
-    if ai_on and (message.voice or message.photo):
+    if ai_on and (is_audio(message) or message.photo):
         await _ask_ai(message, t, user, state, ai_agent, repo)
         return
     if ai_on and message.text and is_trivial(message.text):
@@ -338,8 +381,9 @@ async def _resume_ai_tool(message, t, state, amount, user=None, ai_agent=None, e
     ctx.money_ok = True
     res = await ai_agent.run_tool(ask["tool"], args, ctx)
     if ctx.drafts:
-        for d in ctx.drafts:
-            await message.answer(card_text(t, d), reply_markup=draft_kb(t, d))
+        await send_drafts(message, t, ctx.drafts)
+    elif ctx.picks:
+        await send_picks(message, t, user.id, ctx.picks)
     else:
         await message.answer(str(res.get("message") or t["ai_fail_generic"]) if isinstance(res, dict) else t["ai_fail_generic"])
 

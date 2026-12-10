@@ -161,7 +161,8 @@ async def main() -> None:
         try:
             ai_agent = AIAgent(settings.gemini_api_key, settings.gemini_model, settings.timezone, warehouse=warehouse,
                                flows=flows, shop=shop, attendance=attendance, pending=pending,
-                               fallback_model=settings.gemini_fallback_model, debts=debts, att_store=att_store)
+                               fallback_model=settings.gemini_fallback_model, debts=debts, att_store=att_store,
+                               repo=repo)
             logging.info("AI yordamchi yoqildi: %s (zaxira: %s)", settings.gemini_model, settings.gemini_fallback_model)
         except Exception:
             logging.exception("AI yordamchini ishga tushirib bo'lmadi (bot usiz ishlaydi)")

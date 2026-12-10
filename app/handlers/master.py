@@ -333,21 +333,19 @@ def _ai_on(ai_agent, user: Optional[User]) -> bool:
                 and ai_allowed(user.role))
 
 
-async def _ask_ai(message: Message, t: Dict[str, str], user: User, state: FSMContext, ai_agent, repo=None) -> bool:
+async def _ask_ai(message: Message, t: Dict[str, str], user: User, state: FSMContext, ai_agent, repo=None,
+                  text: Optional[str] = None, audio: Optional[bytes] = None, voice: bool = False) -> bool:
     """AI javobi (kartalar ✅ bilan tasdiqlanadi). False — AI ishlamadi, oddiy tahlilchiga qaytiladi."""
-    from app.handlers.fallback import Thinking, _download
-    from app.handlers.ai_confirm import card_text as ai_card_text, draft_kb
+    from app.handlers.fallback import Thinking, media_mime
+    from app.handlers.ai_confirm import send_drafts, send_picks
     from app.services.ai_agent import AgentCooldown
-    audio = None
     try:
-        if message.voice:
-            audio = await _download(message)
-            if audio is None:
-                return False
         async with Thinking(message, t) as thinking:
-            reply = await ai_agent.ask(user.id, user.role, t.get("lang_code", "uz"), text=message.text or "",
+            reply = await ai_agent.ask(user.id, user.role, t.get("lang_code", "uz"),
+                                       text=text if text is not None else (message.text or ""),
                                        audio=audio, name=user.full_name, on_wait=thinking.waiting,
-                                       master_name=user.master_name or "")
+                                       master_name=user.master_name or "", audio_mime=media_mime(message),
+                                       voice=voice)
     except AgentCooldown:
         await message.answer(t["ai_wait"])
         return True
@@ -357,29 +355,32 @@ async def _ask_ai(message: Message, t: Dict[str, str], user: User, state: FSMCon
     await state.clear()
     if reply.text and reply.text != "…":
         await message.answer(reply.text)
-    for draft in reply.drafts:                     # ✍️ yozish faqat ✅ Tasdiqlash dan keyin (ai_confirm)
-        await message.answer(ai_card_text(t, draft), reply_markup=draft_kb(t, draft))
+    if reply.drafts:                               # ✍️ yozish faqat ✅ Tasdiqlash dan keyin (2+ — 📦 hammasini)
+        await send_drafts(message, t, reply.drafts)
+    if reply.picks:
+        await send_picks(message, t, user.id, reply.picks)
     return True
 
 
-@router.message(F.voice)
+@router.message(F.voice | F.audio)
 async def voice(message: Message, t: Dict[str, str], state: FSMContext, warehouse, ai_agent=None,
                 user: Optional[User] = None, repo=None) -> None:
-    if _ai_on(ai_agent, user) and await _ask_ai(message, t, user, state, ai_agent, repo):
-        return
-    text = ""
+    """🎙 Usta: ovoz / audio -> «🎙 Eshitdim: …» -> AI (yoki AI ishlamasa — «2 ta petlya oldim» tahlilchisi)."""
+    text, data = "", None
     if ai_agent is not None and getattr(ai_agent, "enabled", True):
+        from app.handlers.fallback import hear
         try:
-            from app.handlers.fallback import _download
-            data = await _download(message)
-            if data:
-                text = await ai_agent.transcribe(data)
+            data, text = await hear(message, t, ai_agent)
         except Exception:
             logger.exception("Usta: ovozni matnga o'girib bo'lmadi")
+        if data is None and not text:
+            return
+    if _ai_on(ai_agent, user) and (text or data) and await _ask_ai(
+            message, t, user, state, ai_agent, repo, text=text, audio=None if text else data, voice=bool(text)):
+        return
     if not text:
         await message.answer(t["m_voice_fail"])
         return
-    await message.answer(t["m_heard"].format(text=escape(text[:200])))
     await _free_text(message, t, state, warehouse, text)
 
 

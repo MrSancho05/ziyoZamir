@@ -46,7 +46,7 @@ from app.services.debt_months import localize_pay_desc
 logger = logging.getLogger(__name__)
 
 MAX_ROUNDS = 6               # bitta xabarda zanjir vosita bosqichlari
-COOLDOWN = 3.0               # soniya: bitta foydalanuvchi so'rovlari orasida
+COOLDOWN = 1.0               # soniya: bitta foydalanuvchi so'rovlari orasida (xato bo'lsa darhol qayta urinish)
 HISTORY_TURNS = 4            # suhbat xotirasi: oxirgi 4 ta xabar (2 savol + 2 javob)
 HISTORY_TTL = 600.0          # 10 daqiqa jim turilsa xotira o'chadi
 MAX_DRAFTS_PER_ASK = 6
@@ -58,7 +58,7 @@ MISSING_SKIP = 600.0         # 404 (model yo'q / yopilgan): asosiy model shuncha
 PRIMARY_SKIP = 60.0          # asosiy model 429 bersa — shuncha soniya to'g'ridan-to'g'ri zaxiraga
 FALLBACK_CODES = (429, 503, 404, 504)
 TIMEOUT_TEXT = 10.0                  # soniya: bitta Gemini chaqiruvi (matn); o'tsa — zaxira model
-TIMEOUT_MEDIA = 20.0                 # ovoz / rasm
+TIMEOUT_MEDIA = 35.0                 # ovoz / rasm
 MAX_ANSWER = 3800
 MAX_RANGE_DAYS = 366
 MAX_PRODUCT_HITS = 5                 # 🔎 mahsulot qidiruvi: eng mos 3–5 ta (uzun ro'yxat to'kilmaydi)
@@ -264,6 +264,7 @@ class Ctx:
     money_asks: List[Dict[str, Any]] = field(default_factory=lambda: [])  # «000 qo'shilsinmi?» kutayotgan summalar
     trusted: bool = False                                           # 🗂 menyu (Gemini siz) — «menu» manbasi
     master_name: str = ""                                           # 🧰 Usta: Справочник «Мастера» dagi ismi
+    picks: List[Dict[str, Any]] = field(default_factory=lambda: [])  # 👆 1 bosishli tanlov (masalan, oluvchi usta)
 
 
 @dataclass
@@ -297,9 +298,160 @@ _QUIET_RE = re.compile(
     re.IGNORECASE)
 
 
+_QUIET_PLAIN = re.compile(
+    r"(xabar\w*\s*(yuborma\w*|yuborilmasin|jo['‘’`ʻ]?natma\w*|berma\w*|qilma\w*)|xabarsiz|"
+    r"хабар\w*\s*(юборма\w*|юборилмасин|жўнатма\w*|берма\w*|қилма\w*)|хабарсиз|"
+    r"без\s+уведомлени\w*|не\s+уведомля\w*)", re.IGNORECASE)
+
+
 def wants_quiet(text: str) -> bool:
-    """«buni bossga yuborma», «bossga yuborilmasin», «не отправляй боссу» — 🔕."""
-    return bool(_QUIET_RE.search(str(text or "")))
+    """«buni bossga yuborma», «bossga jo'natma», «xabar yuborma», «не отправляй боссу» — 🔕 (matn va 🎙 transkript)."""
+    s = str(text or "")
+    return bool(_QUIET_RE.search(s) or _QUIET_PLAIN.search(s))
+
+
+# ---------------- ⚡ qisqa (1–4 so'zli) ovozli buyruqlar: deterministik tahlil ----------------
+_QTY = r"(?P<q>\d+(?:[.,]\d+)?)\s*(?:ta|tа|dona|шт\.?|та|дона|штук\w*)?"
+_GA = r"(?:ga|ka|qa|га|ка|қа|у|ю)"
+_MONEY_WORD = re.compile(r"^(?:mln|млн|million\w*|миллион\w*|ming|минг|тыс\w*|k|к|so'?m|сўм|сум\w*|uzs)$", re.I)
+_SHORT_RULES: List[Tuple[re.Pattern, Callable[[Dict[str, str]], Optional[Tuple[str, Dict[str, Any]]]]]] = []
+
+
+def _rule(pattern: str):
+    def deco(fn):
+        _SHORT_RULES.append((re.compile(pattern, re.I), fn))
+        return fn
+    return deco
+
+
+def _norm_short(text: str) -> str:
+    s = str(text or "").translate(str.maketrans({"‘": "'", "’": "'", "`": "'", "ʻ": "'", "ʼ": "'"}))
+    s = re.sub(r"[!?.…«»\"]+", " ", s)
+    return " ".join(s.split()).strip(" ,").lower()
+
+
+@_rule(r"^(?:tanqis\w*|kam qolgan\w*|танқис\w*|кам қолган\w*|дефицит\w*)(?: (?:tovar|mahsulot|товар|маҳсулот)\w*)?$")
+def _r_low(m):
+    return "low_stock_products", {}
+
+
+@_rule(r"^(?:qarz(?:lar|larimiz|lar qancha)?|қарз(?:лар)?|долги|долг|do'konlar qarzi|дўконлар қарзи)$")
+def _r_debts(m):
+    return "get_supplier_debts", {}
+
+
+@_rule(r"^(?:jonli )?(?:dashboard|dashbord|дашборд|дэшборд|grafik\w*|график\w*|панель)$")
+def _r_dash(m):
+    return "open_live_dashboard", {}
+
+
+@_rule(r"^(?P<d>bugun |kecha |бугун |кеча |сегодня |вчера )?(?:hamma|barcha|ҳамма|барча|все)\s+(?:keldi|bor|ishda|"
+       r"келди|бор|ишда|пришли|на месте)(?:\s*,?\s*(?:faqat\s+|фақат\s+|кроме\s+)?(?P<a>[^,]+?)\s+"
+       r"(?:yo'q|kelmadi|йўқ|келмади|нет|не пришел|не пришла))?$")
+def _r_att(m):
+    args: Dict[str, Any] = {"everyone_present": "yes"}
+    if m.group("a"):
+        args["absent"] = m.group("a").strip().title()
+    if (m.group("d") or "").strip() in ("kecha", "кеча", "вчера"):
+        args["date"] = "kecha"
+    return "draft_attendance", args
+
+
+@_rule(r"^(?:oziq[- ]?ovqat\w*|ovqat\w*|bozorlik\w*|tushlik\w*|non|озиқ[- ]?овқат\w*|овқат\w*|бозорлик\w*|"
+       r"питание|продукты|еда)\s+(?P<a>\d.*)$")
+def _r_shop(m):
+    return "draft_shop_expense", {"amount": m.group("a"), "mode": "add"}
+
+
+@_rule(r"^(?P<c>benzin|yoqilg'i|svet|gaz|suv|internet|ijara|taksi|dostavka|ta'mir|бензин|ёқилғи|свет|газ|"
+       r"интернет|ижара|аренда|такси|доставка|ремонт)\s+(?P<a>\d.*)$")
+def _r_other(m):
+    return "draft_other_expense", {"amount": m.group("a"), "description": m.group("c").capitalize()}
+
+
+@_rule(r"^(?P<s>[^\d]+?)\s+(?:qarzi\s+|қарзи\s+|долг\s+)?(?:yopildi|yopilsin|yop|to'liq yopildi|ёпилди|ёпилсин|"
+       r"закрыт\w*|закрой)$")
+def _r_close(m):
+    store = m.group("s").strip()
+    if re.search(r"(yanvar|fevral|mart|aprel|may|iyun|iyul|avgust|sentabr|oktabr|noyabr|dekabr|январ|феврал|"
+                 r"март|апрел|май|июн|июл|август|сентяб|октяб|нояб|декаб|oy\b|ой\b|dan tashqari|кроме)", store):
+        return None                                 # oy bo'yicha yopish — model draft_close_debt(mode=month/except)
+    return "draft_close_debt", {"store": store.title(), "mode": "all"}
+
+
+@_rule(r"^(?P<s>[^\d]+?)" + _GA + r"?\s+(?P<a>\d.*?)\s*(?:to'landi|to'lov|tolandi|to'ladik|berildi|тўланди|"
+       r"тўлов|оплачено|оплата|оплатили)$")
+def _r_pay(m):
+    return "draft_store_payment", {"store": _strip_case(m.group("s")).title(), "amount": m.group("a").strip()}
+
+
+@_rule(r"^(?P<s>[^\d]+?)(?:dan|дан|у)\s+(?P<a>\d.*?)\s*(?:qarz\w*|nasiya\w*|қарз\w*|насия\w*|в долг)$")
+def _r_credit(m):
+    return "draft_store_purchase", {"store": m.group("s").strip().title(), "amount": m.group("a").strip()}
+
+
+@_rule(r"^(?:kirim|кирим|приход)\s+(?P<p>[^\d]+?)\s+" + _QTY + r"$")
+def _r_in_first(m):
+    return "draft_inflow", {"product": m.group("p").strip(), "quantity": _num(m.group("q"))}
+
+
+@_rule(r"^(?P<p>[^\d]+?)\s+" + _QTY + r"\s+(?:kirim|keldi|кирим|келди|приход)$")
+def _r_in(m):
+    return "draft_inflow", {"product": m.group("p").strip(), "quantity": _num(m.group("q"))}
+
+
+@_rule(r"^(?P<p>[^\d]+?)\s+" + _QTY + r"\s+(?:chiqim|чиқим|расход|выдать|выдай)$")
+def _r_out(m):
+    return "draft_outflow", {"product": m.group("p").strip(), "quantity": _num(m.group("q"))}
+
+
+@_rule(r"^(?P<r>[^\d\s]+)" + _GA + r"\s+" + _QTY + r"\s+(?P<p>[^\d]+)$")
+def _r_out_to(m):
+    p = m.group("p").strip()
+    if _MONEY_WORD.match(p.split()[0]):          # «Akfaga 2 mln» — do'konga to'lov
+        return "draft_store_payment", {"store": m.group("r").title(), "amount": f"{m.group('q')} {p}"}
+    return "draft_outflow", {"recipient": m.group("r").title(), "product": p, "quantity": _num(m.group("q"))}
+
+
+@_rule(r"^(?P<r>[^\d\s]+)" + _GA + r"\s+(?P<p>[^\d]+?)\s+" + _QTY + r"$")
+def _r_out_to2(m):
+    return "draft_outflow", {"recipient": m.group("r").title(), "product": m.group("p").strip(),
+                             "quantity": _num(m.group("q"))}
+
+
+@_rule(r"^(?P<p>[^\d]+?)\s+" + _QTY + r"\s+(?P<r>[^\d\s]+)" + _GA + r"$")
+def _r_out_to3(m):
+    return "draft_outflow", {"recipient": m.group("r").title(), "product": m.group("p").strip(),
+                             "quantity": _num(m.group("q"))}
+
+
+@_rule(r"^(?P<p>[^\d]+?)\s+(?:qoldi\w*|qoldig'i|qoldiq\w*|qancha qoldi|қолди\w*|қолдиғи|қолдиқ\w*|остаток|"
+       r"сколько осталось)$")
+def _r_stock(m):
+    return "search_products", {"query": m.group("p").strip()}
+
+
+def _strip_case(word: str) -> str:
+    return re.sub(r"(?:ga|ka|qa|га|ка|қа)$", "", word.strip(), flags=re.I) or word.strip()
+
+
+def parse_short(text: str) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """⚡ 1–5 so'zli telegraf uslubidagi buyruq -> (vosita, argumentlar). Mos kelmasa — None (model o'zi hal qiladi)."""
+    s = _norm_short(text)
+    if not s or len(s.split()) > 6:
+        return None
+    for rx, fn in _SHORT_RULES:
+        m = rx.match(s)
+        if m:
+            res = fn(m)
+            if res is not None:
+                return res
+    return None
+
+
+def format_hint(tool: str, args: Dict[str, Any]) -> str:
+    body = ", ".join(f"{k}={v!r}" for k, v in args.items() if v not in (None, ""))
+    return f"[HINT] {tool}({body})"
 
 
 def _perm(*perms: Permission) -> Callable[[Optional[Role]], bool]:
@@ -332,12 +484,15 @@ class AgentReply:
     dashboard: bool = False
     analytic: bool = False
     money_asks: List[Dict[str, Any]] = field(default_factory=lambda: [])
+    picks: List[Dict[str, Any]] = field(default_factory=lambda: [])     # 👆 oluvchi tanlash tugmalari
+    transcript: str = ""                                                # 🎙 eshitilgan matn
 
 
 class AIAgent:
     def __init__(self, api_key: str, model: str, tz, warehouse=None, flows=None, shop=None, attendance=None,
                  pending=None, client: Any = None, fallback_model: Optional[str] = None, debts=None,
-                 att_store=None) -> None:
+                 att_store=None, repo=None) -> None:
+        self.repo = repo                                    # 👥 foydalanuvchilar (draft_manage_user)
         self.model = model                                  # asosiy model
         self.fallback_model = fallback_model if fallback_model and fallback_model != model else None
         self._tz = tz
@@ -446,18 +601,20 @@ class AIAgent:
                   "price_per_unit": {"type": N, "description": "1 birlik narxi, so'm (0 — narxi keyin)"},
                   "price_per_box": {"type": N, "description": "1 karobka narxi, so'm (ixtiyoriy)"},
                   "date": {"type": S, "description": "O'tgan sana YYYY-MM-DD («25-noyabr sanasiga»; bo'sh — bugun)"},
-                  "supplier": {"type": S, "description": "Do'kon / yetkazib beruvchi"}},
-                 ["product", "quantity", "supplier"], _writer(Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS),
+                  "supplier": {"type": S, "description": "Do'kon / yetkazib beruvchi (aytilmasa — shu tovarning "
+                                                         "OXIRGI do'koni avtomatik; so'ramang)"}},
+                 ["product", "quantity"], _writer(Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS),
                  self._w_inflow, True),
             Tool("draft_outflow", "📤 Chiqim (Расход) qoralamasi: qoldiq tekshiriladi (har bir mahsulot uchun "
                  "alohida chaqiring).",
                  {"product": product, "quantity": {"type": N, "description": "Miqdor (birlikda)"},
                   "recipient": {"type": S, "description": "Oluvchi usta (Справочник «Мастера» dagi nomga "
-                                "avtomatik moslanadi: «Samadga» -> «Самад Уста»)"},
+                                "avtomatik moslanadi: «Samadga» -> «Самад Уста»). Aytilmasa — bo'sh qoldiring: "
+                                "foydalanuvchiga 1 bosishli ustalar tugmalari chiqadi (so'ramang)"},
                   "purpose": {"type": S, "description": "Buyurtma / sex / izoh (ixtiyoriy)"},
                   "new_recipient": {"type": S, "description": "yes — foydalanuvchi YANGI usta qo'shishni tasdiqladi"},
                   "date": {"type": S, "description": "O'tgan sana YYYY-MM-DD (bo'sh — bugun)"}},
-                 ["product", "quantity", "recipient"], _writer(Permission.MAKE_OUTFLOW), self._w_outflow, True),
+                 ["product", "quantity"], _writer(Permission.MAKE_OUTFLOW), self._w_outflow, True),
             Tool("draft_edit_entry", "✏️ Bugungi yoki o'tgan kundagi yozuvni tahrirlash (avval find_entries). "
                  "inflow: quantity, price_per_unit, party (do'kon), date; outflow: quantity, party (oluvchi), purpose, "
                  "date; other: amount, category, description, date. Do'kon (shop) uchun draft_shop_expense.",
@@ -581,15 +738,15 @@ class AIAgent:
                  "baribir qo'shish kerak bo'lsa force=yes.",
                  {"name": {"type": S, "description": "Do'kon nomi"},
                   "force": {"type": S, "description": "yes — o'xshash nom bo'lsa ham qo'shish"}},
-                 ["name"], _writer(Permission.MANAGE_WAREHOUSE), self._w_store_add, True),
+                 ["name"], _writer(Permission.MANAGE_DEBTS), self._w_store_add, True),
             Tool("rename_supplier_store", "✏️ Do'kon nomini HAMMA joyda o'zgartirish (Долги магазинам, Баланс "
                  "магазинов, Справочник, Приход, SQLite): «Akfa do'koni nomini Akfa Plast deb o'zgartir».",
                  {"store": {"type": S, "description": "Hozirgi nom"}, "new_name": {"type": S, "description": "Yangi nom"}},
-                 ["store", "new_name"], _writer(Permission.MANAGE_WAREHOUSE), self._w_store_rename, True),
+                 ["store", "new_name"], _writer(Permission.MANAGE_DEBTS), self._w_store_rename, True),
             Tool("delete_supplier_store", "🗑 Do'konni tizimdan BUTUNLAY o'chirish (barcha qarz / to'lov yozuvlari "
                  "bilan). Qarzi bo'lsa kartada ogohlantirish chiqadi.",
                  {"store": {"type": S, "description": "Do'kon nomi"}},
-                 ["store"], _writer(Permission.MANAGE_WAREHOUSE), self._w_store_delete, True),
+                 ["store"], _writer(Permission.MANAGE_DEBTS), self._w_store_delete, True),
             Tool("edit_supplier_debt_entry", "✏️ Bugungi yoki o'tgan qarzga xarid / to'lov yozuvini tahrirlash: summa, "
                  "izoh yoki sana. «Kecha Akfaga yozilgan 3 mln 200 ming qarzni 2 mln 800 mingga o'zgartir» -> "
                  "store=Akfa, date=kecha, old_amount=3200000, new_amount=2800000. entry_id bo'lsa — aniq yozuv. "
@@ -601,13 +758,13 @@ class AIAgent:
                   "new_amount": {"type": S, "description": "Yangi summa"},
                   "new_description": {"type": S, "description": "Yangi izoh"},
                   "new_date": {"type": S, "description": "Yangi sana YYYY-MM-DD"}},
-                 [], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_edit, True),
+                 [], _writer(Permission.MANAGE_DEBTS), self._w_debt_edit, True),
             Tool("delete_supplier_debt_entry", "🗑 Bitta qarzga xarid yoki to'lov yozuvini o'chirish (varaqdan qator "
                  "butunlay o'chadi, balans qayta hisoblanadi). Topish — edit_supplier_debt_entry bilan bir xil.",
                  {"entry_id": {"type": N, "description": "Yozuv #"}, "store": {"type": S, "description": "Do'kon nomi"},
                   "date": day, "kind": {"type": S, "description": "purchase | payment (ixtiyoriy)"},
                   "amount": {"type": S, "description": "Summa (topish uchun, ixtiyoriy)"}},
-                 [], _writer(Permission.MANAGE_WAREHOUSE), self._w_debt_delete, True),
+                 [], _writer(Permission.MANAGE_DEBTS), self._w_debt_delete, True),
             Tool("draft_store_purchase", "💳 Do'kondan QARZGA (nasiya) xarid qoralamasi: do'kon qarzi oshadi va Bossga "
                  "xabar boradi. Masalan «Akfa do'konidan 3 mln 200 mingga qarzga furnitura olindi». 🥗 OZIQ-OVQAT "
                  "(bozorlik, bozorcha, продукты) — bu tool EMAS, draft_shop_expense (mode=add).",
@@ -668,6 +825,40 @@ class AIAgent:
                   "action": {"type": S, "description": "add yoki delete"},
                   "value": {"type": S, "description": "Nomi"}}, ["kind", "action", "value"],
                  _writer(Permission.MANAGE_WAREHOUSE), self._w_directory, True),
+            Tool("draft_send_shop_report", "📤 🥗 Kunlik oziq-ovqat xarajatini Bossga yuborish (🥗 menyudagi «📤 "
+                 "Bossga yuborish» tugmasi bilan bir xil; kuniga 1 marta). «Oziq-ovqatni bossga yubor», «Kechagi "
+                 "xarajatni bossga jo'nat».", {"date": day}, [], _writer(Permission.MARK_EXPENSES),
+                 self._w_shop_send, True),
+            Tool("draft_edit_product_details", "📦 Mahsulot ma'lumotlarini o'zgartirish (📦 Mahsulotlar → ✏️ "
+                 "tahrirlash tugmasi bilan bir xil): o'lchov birligi (birlik), kategoriya, Мин. остаток (min norma) "
+                 "yoki 1 karobkadagi dona (pack). «Petlya min normasi 20», «Vint birligi kg», «Kromka karobkada 10». "
+                 "Faqat aytilgan maydonlarni bering. Nomni o'zgartirish — draft_rename_product.",
+                 {"product": product, "unit": {"type": S, "description": "Yangi o'lchov birligi"},
+                  "category": {"type": S, "description": "Yangi kategoriya (mavjudlaridan)"},
+                  "min_stock": {"type": N, "description": "Yangi Мин. остаток (> 0)"},
+                  "pack": {"type": N, "description": "1 karobkadagi dona (>= 1)"}},
+                 ["product"], _writer(Permission.MANAGE_WAREHOUSE), self._w_product_details, True),
+            Tool("draft_manage_category", "🏷 Mavjud kategoriyani qayta nomlash (action=rename, new_name) yoki "
+                 "o'chirish (action=delete; unda mahsulot bo'lsa — o'chirilmaydi). «Kromka kategoriyasini Kromka "
+                 "PVX deb o'zgartir», «Bo'yoq kategoriyasini o'chir».",
+                 {"action": {"type": S, "description": "rename | delete"},
+                  "category": {"type": S, "description": "Hozirgi kategoriya nomi"},
+                  "new_name": {"type": S, "description": "Yangi nom (rename)"}},
+                 ["action", "category"], _writer(Permission.MANAGE_WAREHOUSE), self._w_manage_category, True),
+            Tool("draft_manage_user", "👥 Xodim / foydalanuvchi boshqaruvi (FAQAT Admin; 👥 Xodimlar & Ustalar "
+                 "tugmalari bilan bir xil): action = approve (kutayotganni tasdiqlash + rol), reject (so'rovni rad "
+                 "etish), set_role (rolni o'zgartirish), link_worker (ishchini yo'qlama jadvalidagi ism bilan "
+                 "bog'lash), link_master (Usta ismiga bog'lash), phone (telefonni o'zgartirish), remove (tizimdan "
+                 "chiqarish). Rollar: admin, boss, sklad (storekeeper), usta (master), ishchi (worker). "
+                 "«Alini ustaga o'tkaz», «Yangi so'rovni sklad qilib tasdiqla», «Sardorni Sardor Karimov ga bog'la».",
+                 {"action": {"type": S, "description": "approve | reject | set_role | link_worker | link_master | "
+                                                       "phone | remove"},
+                  "user": {"type": S, "description": "Ism, @username, telefon yoki Telegram ID (bo'sh — yagona "
+                                                     "kutayotgan so'rov)"},
+                  "role": {"type": S, "description": "admin | boss | sklad | usta | ishchi (approve / set_role)"},
+                  "name": {"type": S, "description": "Bog'lanadigan ism (link_worker / link_master)"},
+                  "phone": {"type": S, "description": "Yangi telefon (phone)"}},
+                 ["action"], _writer(Permission.MANAGE_USERS), self._w_manage_user, True),
         ]
 
     def tools_for(self, role: Optional[Role]) -> List[Tool]:
@@ -1005,6 +1196,28 @@ class AIAgent:
         return {"error": "kind must be inflow | outflow | other | shop"}
 
     # ---- yozish: qoralamalar ----
+    def _hint(self, text: str, role: Optional[Role]) -> str:
+        """⚡ Qisqa buyruq tahlili — faqat shu rolga ruxsat etilgan vosita bo'lsa."""
+        parsed = parse_short(text)
+        if parsed is None:
+            return ""
+        tool = self._tools.get(parsed[0])
+        if tool is None or not tool.allow(role):
+            return ""
+        return format_hint(*parsed)
+
+    def _pick(self, ctx: Ctx, tool: str, args: Dict[str, Any], param: str, options: Sequence[str]) -> Dict[str, Any]:
+        """👆 1 bosishli tanlov: tugma bosilganda shu vosita `param=<tanlov>` bilan qayta ishga tushadi."""
+        options = [str(o) for o in options if str(o).strip()][:8]
+        if not options:
+            return {"error": f"{param} required — ask the user once"}
+        if any(pk["tool"] == tool and pk["args"] == args for pk in ctx.picks):
+            return {"status": "awaiting_user_choice"}
+        ctx.picks.append({"tool": tool, "args": {k: v for k, v in args.items() if v not in (None, "")},
+                          "param": param, "options": options})
+        return {"status": "awaiting_user_choice", "options": options,
+                "note": "The user picks with one tap on the buttons. Do NOT ask in text and do not call again."}
+
     def _draft(self, ctx: Ctx, kind: str, payload: Dict[str, Any], card: str) -> Dict[str, Any]:
         if len(ctx.drafts) >= MAX_DRAFTS_PER_ASK:
             return {"error": "too many drafts in one message"}
@@ -1053,8 +1266,14 @@ class AIAgent:
         price = price if price and price > 0 else None
         supplier = _clean(supplier, 60)
         from app.services.warehouse import SUPPLIER
+        auto_supplier = False
+        if not supplier:                                     # 🎙 «Petlya 50 kirim» — shu tovarning oxirgi do'koni
+            last_sup = getattr(self._wh, "last_supplier", None)
+            supplier = (await last_sup(p.name) if last_sup is not None else None) or ""
+            auto_supplier = bool(supplier)
         if not supplier:
-            return {"error": "supplier required", "known_suppliers": await self._wh.top_names(SUPPLIER, 8)}
+            return {"error": "supplier required — this product was never received before; ask which store ONCE",
+                    "known_suppliers": await self._wh.top_names(SUPPLIER, 8)}
         canon, similar = await self._wh.resolve_name(SUPPLIER, supplier)         # «Akfa do'konidan» -> «Akfa Plust»
         if canon:
             supplier = canon
@@ -1069,6 +1288,8 @@ class AIAgent:
                       + (" (🔁)" if last_used else "")) if price else t["wh_price_later_mark"]
         card = t["ai_d_inflow"].format(name=pn(ctx.lang, p.name), qty=_n(qty), unit=pu(ctx.lang, p.unit), boxes=boxes,
                                        price=price_text, supplier=_esc(supplier))
+        if auto_supplier:
+            card += " " + t["ai_auto_supplier"]
         if day is not None and day < self.today():
             card += "\n" + t["ai_d_past_date"].format(date=day.strftime("%d.%m.%Y"))
         res = self._draft(ctx, "inflow", {"name": p.name, "unit": p.unit, "qty": qty, "price": price,
@@ -1098,8 +1319,10 @@ class AIAgent:
             if not ctx.master_name:
                 return {"error": "master_not_linked", "message": _plain(get_texts(ctx.lang)["m_not_linked"])}
             recipient = ctx.master_name
-        if not recipient:
-            return {"error": "recipient required", "known_recipients": await self._wh.top_names(RECIPIENT, 8)}
+        if not recipient:                            # 👆 «Petlya 10 chiqim» — usta tugmalari (2-ovozli xabar shart emas)
+            return self._pick(ctx, "draft_outflow", {"product": p.name, "quantity": qty, "purpose": purpose,
+                                                     "date": date}, "recipient",
+                              await self._wh.top_names(RECIPIENT, 8))
         canon, similar = ((recipient, []) if ctx.role == Role.MASTER
                           else await self._wh.resolve_name(RECIPIENT, recipient))       # «Samadga» -> «Самад Уста»
         new_party = False
@@ -1108,8 +1331,8 @@ class AIAgent:
         elif _yes(new_recipient):
             new_party = True                       # foydalanuvchi YANGI usta ekanini tasdiqladi
         elif similar:
-            return {"error": "ambiguous recipient — ask which master, or confirm it is a NEW person "
-                             "(then new_recipient=yes)", "candidates": similar}
+            return self._pick(ctx, "draft_outflow", {"product": p.name, "quantity": qty, "purpose": purpose,
+                                                     "date": date}, "recipient", list(similar)[:8])
         elif not _yes(new_recipient):
             return {"error": "new master — not in Справочник. Ask the user to confirm adding it "
                              "(then call again with new_recipient=yes)",
@@ -2231,6 +2454,212 @@ class AIAgent:
             return {"error": "already_exists", "category": dup}
         return self._draft(ctx, "category_add", {"name": name}, t["ai_d_category"].format(name=_esc(name, quote=False)))
 
+    # ---------------- 📦 mahsulot ma'lumotlari / 🏷 kategoriya / 👥 foydalanuvchilar ----------------
+    async def _find_category(self, ctx: Ctx, name: str) -> Tuple[Optional[str], List[str]]:
+        cats = await self._wh.all_categories()
+        key = _clean(name, 60).casefold()
+        if not key:
+            return None, cats
+
+        def forms(c: str) -> List[str]:
+            return [c.casefold(), cat_label(c, ctx.lang).split(" ", 1)[-1].casefold(),
+                    cat_label(c, "uz").split(" ", 1)[-1].casefold(), cat_label(c, "ru").split(" ", 1)[-1].casefold()]
+
+        hit = next((c for c in cats if key in forms(c)), None)
+        if hit is None:
+            near = [c for c in cats if any(key in f or f in key for f in forms(c))]
+            if len(near) == 1:
+                hit = near[0]
+        return hit, cats
+
+    async def _w_shop_send(self, ctx: Ctx, date: str = "") -> Any:
+        t = get_texts(ctx.lang)
+        day = _parse_day(date, self.today()) or self.today()
+        if day > self.today():
+            return {"error": "date in the future — not allowed"}
+        if self._shop is None:
+            return {"error": "shop service unavailable"}
+        found = await self._shop.get_day(day)
+        if not found or not found[0] or found[1] is None:
+            return {"error": "no food expense entered for this day", "message": _plain(t["no_data"])}
+        if self._pending is not None and await self._pending.is_sent("shop", day.isoformat()) is True:
+            return {"error": "already sent today", "message": _plain(t["shop_already_sent"])}
+        card = t["ai_d_shop_send"].format(date=day.strftime("%d.%m.%Y"), amount=format_uzs(found[1]))
+        return self._draft(ctx, "shop_send", {"iso": day.isoformat(), "amount": found[1], "notify_boss": True},
+                           card)
+
+    async def _w_product_details(self, ctx: Ctx, product: str = "", unit: str = "", category: str = "",
+                                 min_stock: Any = None, pack: Any = None) -> Any:
+        t = get_texts(ctx.lang)
+        p, err = await self._need_product(product)
+        if err:
+            return err
+        changes: Dict[str, Any] = {}
+        lines: List[str] = []
+        unit = _clean(unit, 20)
+        if unit:
+            canon = await self._wh.canonical_unit(unit) if hasattr(self._wh, "canonical_unit") else None
+            unit = canon or unit
+            if unit.casefold() != str(p.unit).casefold():
+                changes["unit"] = unit
+                lines.append(t["ai_pe_unit"].format(old=_esc(pu(ctx.lang, p.unit)), new=_esc(pu(ctx.lang, unit))))
+        if _clean(category, 60):
+            cat, cats = await self._find_category(ctx, category)
+            if cat is None:
+                return {"error": "unknown category", "categories": [cat_label(c, ctx.lang) for c in cats][:20]}
+            if cat != p.category:
+                changes["category"] = cat
+                lines.append(t["ai_pe_cat"].format(old=_esc(cat_label(p.category, ctx.lang) if p.category else "—"),
+                                                   new=_esc(cat_label(cat, ctx.lang))))
+        if min_stock not in (None, ""):
+            v = _num(min_stock)
+            if v is None or v <= 0:
+                return {"error": "min_stock must be > 0"}
+            if abs(v - float(p.min_stock or 0)) > 1e-9:
+                changes["min"] = v
+                lines.append(t["ai_pe_min"].format(old=_n(p.min_stock), new=_n(v), unit=pu(ctx.lang, unit or p.unit)))
+        if pack not in (None, ""):
+            v = _num(pack)
+            if v is None or v < 1:
+                return {"error": "pack must be >= 1"}
+            if abs(v - float(p.pack or 1)) > 1e-9:
+                changes["pack"] = v
+                lines.append(t["ai_pe_pack"].format(old=_n(p.pack or 1), new=_n(v), unit=pu(ctx.lang, unit or p.unit)))
+        if not changes:
+            return {"error": "nothing to change — say which field (birlik / kategoriya / min norma / karobka) and "
+                             "the new value", "current": self._product_row(p, ctx.lang)}
+        card = t["ai_d_product_edit"].format(name=pn(ctx.lang, p.name), changes="\n".join(lines))
+        return self._draft(ctx, "product_edit", dict(changes, name=p.name), card)
+
+    async def _w_manage_category(self, ctx: Ctx, action: str = "", category: str = "", new_name: str = "") -> Any:
+        t = get_texts(ctx.lang)
+        act = str(action or "").strip().lower()
+        act = "delete" if act.startswith(("del", "o'ch", "och", "уда", "ўч")) else "rename" if act.startswith(
+            ("ren", "nom", "qayta", "пере", "ном")) else act
+        cat, cats = await self._find_category(ctx, category)
+        if cat is None:
+            return {"error": "unknown category", "categories": [cat_label(c, ctx.lang) for c in cats][:20]}
+        shown = _esc(cat_label(cat, ctx.lang))
+        if act == "delete":
+            count = (await self._wh.category_counts()).get(cat.casefold(), 0)
+            if count:
+                return {"error": "category_in_use", "products": count,
+                        "message": _plain(t["wh_cat_has_products"].format(count=count))}
+            return self._draft(ctx, "category_del", {"name": cat}, t["ai_d_cat_del"].format(name=shown))
+        if act == "rename":
+            new = _clean(new_name, 60)
+            if len(new) < 2:
+                return {"error": "new_name required"}
+            dup, _ = await self._find_category(ctx, new)
+            if dup is not None and dup != cat:
+                return {"error": "already_exists", "category": cat_label(dup, ctx.lang)}
+            return self._draft(ctx, "category_rename", {"old": cat, "new": new},
+                               t["ai_d_cat_rename"].format(old=shown, new=_esc(new)))
+        return {"error": "action must be rename or delete"}
+
+    _ROLE_WORDS = (("admin", ("admin", "админ", "administrator")),
+                   ("boss", ("boss", "босс", "rahbar", "раҳбар", "руковод", "direktor", "директор", "shef", "шеф")),
+                   ("storekeeper", ("sklad", "склад", "storekeeper", "omborchi", "омборчи", "кладовщ", "nazoratchi")),
+                   ("master", ("usta", "уста", "master", "мастер")),
+                   ("worker", ("ishchi", "ишчи", "worker", "рабоч", "работник")))
+
+    @classmethod
+    def _role_from(cls, word: str) -> Optional[Role]:
+        w = str(word or "").strip().lower()
+        for value, keys in cls._ROLE_WORDS:
+            if any(w.startswith(k) or k in w for k in keys):
+                return Role(value)
+        return None
+
+    async def _find_user(self, query: str, pending_only: bool = False):
+        repo = self.repo
+        users = await (repo.list_pending() if pending_only else repo.all_users())
+        q = _clean(query, 60).lstrip("@").casefold()
+        if not q:
+            return (users[0], []) if len(users) == 1 else (None, users)
+        digits = re.sub(r"\D", "", q)
+        exact = [u for u in users if str(u.id) == q or (u.username or "").casefold() == q
+                 or (digits and len(digits) >= 7 and re.sub(r"\D", "", u.phone or "").endswith(digits[-9:]))
+                 or (u.full_name or "").casefold() == q]
+        if len(exact) == 1:
+            return exact[0], []
+        def fields(u) -> List[str]:
+            return [str(x or "").casefold() for x in (u.full_name, u.username, u.worker_name, u.master_name)]
+
+        words = [u for u in users if any(w.startswith(q) for f in fields(u) for w in f.split())]   # «Ali» -> Ali …
+        hits = words or [u for u in users if any(q in f for f in fields(u))]
+        if not hits:                                    # 🎙 xato eshitilgan ism: o'xshashi (faqat ism bo'yicha)
+            names = [u.full_name or "" for u in users]
+            near = set(fuzzy_any(q, names, limit=2))
+            hits = [u for u in users if (u.full_name or "") in near]
+        return (hits[0], []) if len(hits) == 1 else (None, hits or exact)
+
+    async def _w_manage_user(self, ctx: Ctx, action: str = "", user: str = "", role: str = "", name: str = "",
+                             phone: str = "") -> Any:
+        t = get_texts(ctx.lang)
+        if self.repo is None:
+            return {"error": "user management is not available"}
+        act = str(action or "").strip().lower()
+        if act not in ("approve", "reject", "set_role", "link_worker", "link_master", "phone", "remove"):
+            return {"error": "unknown action"}
+        target, cands = await self._find_user(user, pending_only=act in ("approve", "reject"))
+        if target is None:
+            return {"error": "user not found or ambiguous — ask which one",
+                    "candidates": [f"{u.full_name} (@{u.username or '—'}, id {u.id})" for u in cands][:8]}
+        if target.id == ctx.user_id and act != "phone":
+            return {"error": "cannot change yourself", "message": _plain(t["cannot_self"])}
+        who = _esc(target.full_name)
+        payload: Dict[str, Any] = {"uid": target.id, "action": act}
+        if act in ("approve", "set_role"):
+            r = self._role_from(role)
+            if r is None:
+                return {"error": "role required: admin | boss | sklad | usta | ishchi"}
+            if act == "set_role" and r == target.role:
+                return {"error": "already has this role"}
+            payload["role"] = r.value
+            detail = t["ai_mu_role"].format(role=t.get("role_" + r.value, r.value))
+        elif act == "link_master":
+            from app.services.warehouse import MASTER
+            masters = list(await self._wh.directory(MASTER))
+            hit = exact_any(name, masters) or (fuzzy_any(name, masters) if name else None)
+            if isinstance(hit, list):
+                hit = hit[0] if len(hit) == 1 else None
+            if not hit:
+                return {"error": "master name not in Справочник «Мастера»", "masters": masters[:15]}
+            payload["name"] = hit
+            detail = t["ai_mu_master"].format(name=_esc(hit))
+        elif act == "link_worker":
+            if target.role != Role.WORKER:
+                return {"error": "only a worker (ishchi) can be linked to the attendance sheet"}
+            names: List[str] = []
+            if self._att is not None:
+                today = self.today()
+                prev = today.replace(day=1) - timedelta(days=1)
+                for y, m in ((today.year, today.month), (prev.year, prev.month)):
+                    names = list(await self._att.worker_names(y, m))
+                    if names:
+                        break
+            hit = exact_any(name, names) or (fuzzy_any(name, names) if name else None)
+            if isinstance(hit, list):
+                hit = hit[0] if len(hit) == 1 else None
+            if not hit:
+                return {"error": "name not in the attendance sheet", "names": names[:20]}
+            payload["name"] = hit
+            detail = t["ai_mu_worker"].format(name=_esc(hit))
+        elif act == "phone":
+            from app.handlers.profile import normalize_phone
+            ph = normalize_phone(str(phone or ""))
+            if ph is None:
+                return {"error": "bad phone", "message": _plain(t["phone_bad"])}
+            payload["phone"] = ph
+            detail = t["ai_mu_phone"].format(phone=_esc(ph))
+        else:
+            detail = t["ai_mu_" + act]
+        card = t["ai_d_user"].format(name=who, uid=target.id,
+                                     role=t.get("role_" + target.role.value, "—") if target.role else "🆕",
+                                     detail=detail)
+        return self._draft(ctx, "user_" + act, payload, card)
+
     def _money_gate(self, name: str, allowed: Dict[str, Any], ctx: Ctx) -> Optional[Dict[str, Any]]:
         """💵 Summalar `money_input` orqali: aniq -> butun songa; qisqa/noaniq -> «000 qo'shilsinmi?»."""
         keys = tuple(_MONEY_PARAMS.get(name, ())) + (("new_amount",) if "new_amount" in allowed else ())
@@ -2320,20 +2749,38 @@ class AIAgent:
                    "gacha») call period_report with the user's own period words. Payment / closing history («qachon "
                    "qancha to'langan») ONLY when explicitly asked (history=yes); otherwise give just the period figures "
                    "and the active unpaid balance. All money as '500,000 uzs'.")
+        common += (" SHORT COMMANDS: most messages are telegraphic 1-4 word voice commands — act on the FIRST try, "
+                   "never ask for words that a tool can default. «Petlya 50 kirim» -> draft_inflow(product, quantity) "
+                   "WITHOUT supplier (the tool fills the product's last store); «Samadga 10 petlya» / «Petlya 10 "
+                   "Samadga» -> draft_outflow(recipient=Samad); «Petlya 10 chiqim» -> draft_outflow WITHOUT recipient "
+                   "(the user taps a master button); «Oziq-ovqat 450» -> draft_shop_expense(amount='450'); «Akfa "
+                   "yopildi» -> draft_close_debt(store, mode=all); «Akfaga 2 mln» / «Akfa 2 mln to'landi» -> "
+                   "draft_store_payment; «Akfadan 3 mln qarz» -> draft_store_purchase; «Hamma keldi» / «Hamma "
+                   "keldi, Sardor yo'q» -> draft_attendance(everyone_present=yes, absent=...); «Petlya qoldiq» -> "
+                   "search_products; «Tanqislar» -> low_stock_products; «Qarzlar» -> get_supplier_debts; «Dashboard» -> "
+                   "open_live_dashboard; «Benzin 200» -> draft_other_expense. Pass amounts exactly as heard (a string, "
+                   "e.g. '450' or '3 mln 200 ming') — the bot itself asks «000 qo'shilsinmi?». A line starting with "
+                   "[HINT] is the bot's own parse of the command: follow it unless the conversation clearly says "
+                   "otherwise. Short follow-ups («Akfani», «ha, o'shani», «yo'q, 20 ta») refer to the previous turn.")
         if role == Role.BOSS:
             rights = ("ROLE = BOSS: full analytics (stock, valuations, deficits, unpriced items, new products, "
                       "store and other expenses, attendance, payroll, store debts, store statements, business "
                       "advice) AND may record operations: 📥 inflow (draft_inflow), 📤 outflow (draft_outflow), "
                       "🥗 food expense (draft_shop_expense, mode=add; food_entries / draft_food_entry_change), "
                       "🏪 store credit purchase (draft_store_purchase), ✅ debt payment / closing "
-                      "(draft_store_payment, draft_close_debt, draft_settle_all_debts). For other expenses (Прочие "
+                      "(draft_store_payment, draft_close_debt, draft_settle_all_debts), 🏪 supplier stores and the "
+                      "debt ledger — create_supplier_store, rename_supplier_store, delete_supplier_store, "
+                      "search_supplier_debt_entries, edit_supplier_debt_entry, delete_supplier_debt_entry. "
+                      "For other expenses (Прочие "
                       "расходы), attendance or catalog changes politely say that the Admin or the Storekeeper does "
                       "it. " + common)
         elif role == Role.STOREKEEPER:
             rights = ("ROLE = STOREKEEPER (Sklad nazoratchisi): exactly the storekeeper's buttons by voice/text — "
                       "📥 inflow (draft_inflow), 📤 outflow (draft_outflow), product catalog (draft_new_product, "
                       "draft_rename_product, draft_delete_product, create_product_category, draft_directory), stock "
-                      "adjustment and prices (draft_stock_adjustment, draft_set_price), edit/delete inflow/outflow/expense "
+                      "adjustment and prices (draft_stock_adjustment, draft_set_price), product details — unit, "
+                      "category, min norm, box size (draft_edit_product_details), categories rename/delete "
+                      "(draft_manage_category), edit/delete inflow/outflow/expense "
                       "rows (find_entries first, then draft_edit_entry / draft_delete_entry), 📝 attendance "
                       "(draft_attendance), 🥗 food expense (draft_shop_expense mode=add, food_entries, "
                       "draft_food_entry_change), 🧾 other expenses (draft_other_expense), 🏪 store credit purchase "
@@ -2357,7 +2804,10 @@ class AIAgent:
                       "payment -> edit_supplier_debt_entry; delete one credit/payment row -> delete_supplier_debt_entry; "
                       "store statement PDF (only after last closing) -> get_store_statement; business advice -> "
                       "get_business_advice; compare years / last year -> compare_years; "
-                      "new year rollover -> draft_year_rollover; "
+                      "new year rollover -> draft_year_rollover; product unit / category / min norm / box size -> "
+                      "draft_edit_product_details; rename or delete a category -> draft_manage_category; users & "
+                      "staff (approve / reject a request, change role, link worker or master name, phone, remove) "
+                      "-> draft_manage_user; "
                       "remove a store completely -> delete_supplier_store («Akfa do'konini tizimdan butunlay o'chir»). "
                       "«kecha» = yesterday's date. If several entries match, show them with # and ask which one. To edit or delete: call find_entries "
                       "first, then use the exact `row`; if several rows match, ask which one. For compound commands "
@@ -2499,44 +2949,66 @@ class AIAgent:
             raise AgentCooldown()
         self._last[user_id] = now
 
-    async def transcribe(self, audio: bytes) -> str:
-        """🎙 Ovozli xabar -> matn (🧰 Usta uchun: AI vositalarisiz, faqat so'zma-so'z yozib beradi)."""
+    async def transcribe(self, audio: bytes, mime: str = "audio/ogg", lang: str = "uz") -> str:
+        """🎙 Ovoz / audio fayl -> matn (BARCHA AI rollari): «🎙 Eshitdim: …» aks-sadosi va suhbat xotirasi uchun.
+        O'zbekcha nutq foydalanuvchi yozuvida (lotin / кирилл), ruscha — ruscha; sonlar raqam bilan."""
         if self._client is None or not audio:
             return ""
         from google.genai import types
-        parts = [types.Part.from_bytes(data=audio, mime_type="audio/ogg"),
-                 types.Part(text="Transcribe this Uzbek or Russian voice message word for word. Output ONLY the "
-                                 "transcript, keep numbers as digits, no comments.")]
+        script = "Uzbek CYRILLIC script" if lang == "cyrl" else "Uzbek LATIN script (o'zbek lotin)"
+        parts = [types.Part.from_bytes(data=audio, mime_type=mime or "audio/ogg"),
+                 types.Part(text=f"Transcribe this voice message word for word. Uzbek speech -> write it in {script}; "
+                                 "Russian speech -> Russian. Write ALL numbers and amounts as digits (\"ellik\" -> 50, "
+                                 "\"uch yuz ming\" -> 300 ming, \"yarim million\" -> 500 ming, \"3 миллиона 200\" -> "
+                                 "3 mln 200 ming). Keep product, store and person names exactly as spoken. Output "
+                                 "ONLY the transcript, no quotes, no comments. If there is no speech, output nothing.")]
         async with self._sem:
             for model in [m for m in (self.model, self.fallback_model) if m]:
                 try:
                     resp = await asyncio.wait_for(self._client.aio.models.generate_content(
-                        model=model, contents=[types.Content(role="user", parts=parts)]), 30)
-                    return " ".join(str(getattr(resp, "text", "") or "").split())[:300]
+                        model=model, contents=[types.Content(role="user", parts=parts)]), self.timeout_media)
+                    return " ".join(str(getattr(resp, "text", "") or "").split()).strip("«»\"' ")[:500]
                 except Exception:
                     logger.warning("Ovozni matnga o'girib bo'lmadi (%s)", model, exc_info=True)
         return ""
 
     async def ask(self, user_id: int, role: Optional[Role], lang: str, text: str = "",
                   audio: Optional[bytes] = None, image: Optional[bytes] = None,
-                  image_mime: str = "image/jpeg", name: str = "", on_wait=None, master_name: str = "") -> AgentReply:
-        """Javob (Telegram HTML) + tasdiqlash kerak bo'lgan qoralamalar + (bo'lsa) yangi til."""
+                  image_mime: str = "image/jpeg", name: str = "", on_wait=None, master_name: str = "",
+                  audio_mime: str = "audio/ogg", voice: bool = False) -> AgentReply:
+        """Javob (Telegram HTML) + tasdiqlash kerak bo'lgan qoralamalar + (bo'lsa) yangi til.
+        voice=True — `text` ovozdan olingan transkript (xotiraga va 🔕 tekshiruviga aynan shu matn yoziladi).
+        Kutish oralig'i (COOLDOWN) faqat muvaffaqiyatli so'rovga qo'llanadi: xato bo'lsa darhol qayta urinish mumkin."""
         if not self.enabled:
             raise RuntimeError("AI agent is disabled")
         if not ai_allowed(role):
             raise AgentDenied()
-        from google.genai import types
         self._check_cooldown(user_id)
+        try:
+            return await self._ask(user_id, role, lang, text, audio, image, image_mime, name, on_wait, master_name,
+                                   audio_mime, voice)
+        except BaseException:
+            self._last.pop(user_id, None)            # ❗ muvaffaqiyatsiz so'rov keyingisini bloklamaydi
+            raise
+
+    async def _ask(self, user_id, role, lang, text, audio, image, image_mime, name, on_wait, master_name,
+                   audio_mime, voice) -> AgentReply:
+        from google.genai import types
         from app.services import sheet_sync
         await sheet_sync.ensure_fresh()                  # 🔄 AI kontekstidan oldin: jadvaldagi qo'lda tahrirlar
         ctx = Ctx(user_id, role, lang, name, master_name=master_name or "")
         parts = []
         if audio:
-            parts.append(types.Part.from_bytes(data=audio, mime_type="audio/ogg"))
+            parts.append(types.Part.from_bytes(data=audio, mime_type=audio_mime or "audio/ogg"))
         if image:
             parts.append(types.Part.from_bytes(data=image, mime_type=image_mime))
         prompt = (text or "").strip() or ("Listen to the voice message and act on it." if audio else
                                           "What is in this photo (work-related)?" if image else "")
+        hint = self._hint(text, role) if text else ""
+        if voice and prompt:
+            prompt = "[🎙 voice transcript] " + prompt
+        if hint:
+            prompt += "\n" + hint                    # ⚡ qisqa (1–4 so'zli) buyruq: aniq vosita taklifi
         parts.append(types.Part(text=prompt[:2000]))
         history = self._history_for(user_id)
         contents: List[Any] = list(history) + [types.Content(role="user", parts=parts)]
@@ -2560,8 +3032,9 @@ class AIAgent:
                         logger.info("AI vositasi: %s (user=%s)", call.name, user_id)
                         result = await self.run_tool(call.name, dict(call.args or {}), ctx)
                         replies.append(types.Part.from_function_response(name=call.name, response={"result": result}))
-                        if isinstance(result, dict) and result.get("status") == "awaiting_user_confirmation":
-                            drafted += 1
+                        if isinstance(result, dict) and result.get("status") in ("awaiting_user_confirmation",
+                                                                                 "awaiting_user_choice"):
+                            drafted += 1                 # karta yoki 👆 tanlov tugmalari — modelga qaytilmaydi
                     if drafted == len(calls) and not ctx.new_lang:
                         break                       # kartalar tayyor — «tasdiqlang» matni uchun modelga qaytilmaydi
                     contents.append(types.Content(role="user", parts=replies))
@@ -2570,6 +3043,7 @@ class AIAgent:
         out_lang = ctx.new_lang or lang
         if not answer:
             answer = get_texts(out_lang)["ai_draft_hint"] if ctx.drafts else (
+                get_texts(out_lang)["ai_pick_hint"] if ctx.picks else
                 get_texts(out_lang)["ai_lang_done"] if ctx.new_lang else "…")
         note = (text or "").strip() or ("[voice]" if audio else "[photo]")
         history.append(types.Content(role="user", parts=[types.Part(text=note[:500])]))
@@ -2582,4 +3056,4 @@ class AIAgent:
                 d.payload["notify_boss"] = False
                 d.payload["deferred"] = False
         return AgentReply(to_telegram_html(answer), ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
-                          ctx.dashboard, ctx.analytic, ctx.money_asks)
+                          ctx.dashboard, ctx.analytic, ctx.money_asks, ctx.picks, (text or "").strip() if voice else "")

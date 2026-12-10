@@ -22,11 +22,13 @@ from app.handlers import (
     roles,
     shop,
     start,
+    voice,
     warehouse,
 )
 
 router = Router(name="root")
 router.include_routers(
+    voice.router,       # 🎙 ovoz / audio — har qanday holatda AI agentga (FSM bekor qilinadi)
     money.router,       # 💵 «000 qo'shilsinmi?» (barcha oqimlar uchun yagona)
     roles.router,       # ❓ Yordam
     profile.router,     # 📱 telefonni tasdiqlash (request_contact) / Admin: telefonni tahrirlash

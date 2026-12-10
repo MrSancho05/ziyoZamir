@@ -8,18 +8,21 @@ varaq bilan moslanadi (o'chirilgan qatordan keyingi `sheet_row` lar ham), kam qo
 jurnali va barcha keshlar (cache_bus: ombor, «Прочие расходы», Jonli Dashboard) tozalanadi."""
 from __future__ import annotations
 
+import asyncio
 import logging
+import secrets
+import time
 from datetime import date, datetime
 from app.services.textfix import esc as escape
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from aiogram import Bot, Router
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.config import Settings
 from app.core.permissions import Permission, has_permission
 from app.handlers.warehouse import _reconcile_unpriced, _resolve_unpriced, _send_low_alert, _track_inflow
-from app.keyboards.callbacks import AiCb
+from app.keyboards.callbacks import AiBatchCb, AiCb, AiPickCb
 from app.locales.texts import get_texts
 from app.models import User
 from app.services import cache_bus
@@ -35,7 +38,8 @@ router = Router(name="ai_confirm")
 
 W, E = Permission.MANAGE_WAREHOUSE, Permission.MARK_EXPENSES
 WR = (Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS)       # 👔 Boss ham: 📥 Kirim, 🏪 Do'kon qarzi
-WD = (Permission.MANAGE_WAREHOUSE, Permission.MANAGE_DEBTS)   # 👔 Boss ham: tugmali Qarz / Do'kon CRUD
+D = Permission.MANAGE_DEBTS        # 👔 Boss + 🛠 Admin: 🏪 Do'kon / 💳 qarz yozuvlari CRUD (tugma va 🎙 ovoz)
+U = Permission.MANAGE_USERS        # 🛠 Admin: 👥 xodimlar
 KIND_PERMISSION = {
     "inflow": WR, "outflow": Permission.MAKE_OUTFLOW, "product": W, "adjust": W, "price": W, "other": W,
     "del_in": W, "del_out": W, "edit_in": W, "edit_out": W, "del_other": W, "edit_other": W,
@@ -44,8 +48,11 @@ KIND_PERMISSION = {
     "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
     "debt_close_months": Permission.MANAGE_DEBTS, "store_month_pdf": Permission.MANAGE_DEBTS,
     "food_tx": E,
-    "store_add": WD, "store_rename": WD, "store_del": WD, "debt_edit": WD, "debt_del": WD,
+    "store_add": D, "store_rename": D, "store_del": D, "debt_edit": D, "debt_del": D,
     "rollover": Permission.MANAGE_USERS,
+    "product_edit": W, "category_rename": W, "category_del": W, "shop_send": E,
+    "user_approve": U, "user_reject": U, "user_set_role": U, "user_link_worker": U, "user_link_master": U,
+    "user_phone": U, "user_remove": U,
 }
 
 
@@ -101,7 +108,8 @@ async def record_ledger(user: User, draft: Draft, settings: Optional[Settings], 
 # 🔔 tasdiqlangandan keyin Bossga qisqa xabar (o'z xabarini yuboradigan turlardan tashqari)
 NOTICE_KINDS = {"inflow", "outflow", "adjust", "price", "other", "del_in", "del_out", "edit_in", "edit_out",
                 "del_other", "edit_other", "rename", "del_product", "product", "dir_del", "store_add",
-                "store_rename", "store_del", "debt_edit", "debt_del", "category_add"}
+                "store_rename", "store_del", "debt_edit", "debt_del", "category_add", "product_edit",
+                "category_rename", "category_del"}
 
 
 async def _boss_notice(bot, repo, user: User, draft: Draft) -> int:
@@ -295,6 +303,70 @@ async def _execute_store_crud(draft: Draft, t: Dict[str, str], debts, shop=None)
     return t["ai_done_debt_del"].format(id=e.id, debt=_n(bal.debt))
 
 
+async def _execute_user(draft: Draft, t: Dict[str, str], user: User, repo: Optional[UserRepository], bot,
+                        warehouse) -> str:
+    """👥 Admin: 👥 Xodimlar & Ustalar tugmalari bilan bir xil natija (foydalanuvchiga xabar + menyu tugmasi)."""
+    from app.core.permissions import Role
+    from app.keyboards.reply import main_menu_kb
+    from app.models import STATUS_PENDING
+    from app.services.access import safe_send
+    from app.services.webapp_menu import sync_menu_button
+    p = draft.payload
+    if repo is None:
+        raise DraftFailed(t["ai_fail_generic"])
+    target = await repo.get(int(p["uid"]))
+    if target is None:
+        raise DraftFailed(t["already_processed"])
+    if target.id == user.id and draft.kind != "user_phone":
+        raise DraftFailed(t["cannot_self"])
+    name = escape(target.full_name)
+    ut = get_texts(target.lang)
+    kind = draft.kind
+    if kind in ("user_approve", "user_reject") and target.status != STATUS_PENDING:
+        raise DraftFailed(t["already_processed"])
+    if kind == "user_approve":
+        role = Role(p["role"])
+        await repo.activate(target.id, role)
+        if bot is not None:
+            await safe_send(bot, target.id, ut["role_assigned_user"].format(role=ut[f"role_{role.value}"]),
+                            reply_markup=main_menu_kb(ut, role))
+            await sync_menu_button(bot, await repo.get(target.id))
+        return t["approved_text"].format(name=name, role=t[f"role_{role.value}"])
+    if kind == "user_reject":
+        await repo.delete(target.id)
+        return t["rejected_text"].format(name=name)
+    if kind == "user_set_role":
+        role = Role(p["role"])
+        await repo.set_role(target.id, role)
+        if warehouse is not None:
+            try:
+                from app.services.warehouse import sync_responsible
+                await sync_responsible(warehouse, repo)
+            except Exception:
+                logger.exception("«Ответственные» ni yangilab bo'lmadi")
+        if bot is not None:
+            await safe_send(bot, target.id, ut["role_changed_user"].format(role=ut[f"role_{role.value}"]),
+                            reply_markup=main_menu_kb(ut, role))
+            await sync_menu_button(bot, await repo.get(target.id))
+        return t["ai_done_user_role"].format(name=name, role=t[f"role_{role.value}"])
+    if kind == "user_link_worker":
+        await repo.set_worker_name(target.id, p["name"])
+        return t["link_done"].format(name=target.full_name, sheet=p["name"])
+    if kind == "user_link_master":
+        await repo.set_master_name(target.id, p["name"])
+        return t["mlink_done"].format(name=target.full_name, master=p["name"])
+    if kind == "user_phone":
+        await repo.set_phone(target.id, p["phone"])
+        return t["phone_admin_saved"].format(name=name, phone=escape(p["phone"]))
+    if kind == "user_remove":
+        await repo.delete(target.id)
+        if bot is not None:
+            from aiogram.types import ReplyKeyboardRemove
+            await safe_send(bot, target.id, ut["access_revoked_user"], reply_markup=ReplyKeyboardRemove())
+        return t["deleted_text"].format(name=name)
+    raise DraftFailed(t["ai_fail_generic"])
+
+
 async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows, shop, pending,
                   settings: Settings, bot: Optional[Bot], repo: Optional[UserRepository], attendance=None,
                   att_store=None, debts=None) -> str:
@@ -376,6 +448,47 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
                 await _debt_alert(bot, repo, "debt_alert_paid", user, bal.store, "", cur.debt, day, bal.debt)
                 n += 1
         return t["ai_done_debt_all"].format(n=n)
+    if kind == "shop_send":                         # 📤 🥗 tugmadagi «Bossga yuborish» bilan bir xil
+        from app.services import boss_ledger
+        from app.services.boss_reports import format_shop_daily, send_to_bosses
+        day = date.fromisoformat(p["iso"])
+        key = day.isoformat()
+        if pending is not None and await pending.is_sent("shop", key) is True:
+            raise DraftFailed(t["shop_already_sent"])
+        found = await shop.get_day(day)
+        if not found or not found[0] or found[1] is None:
+            raise DraftFailed(t["no_data"])
+        amount, month_total = found[1], await shop.month_total_until(day)
+        now_ts = int(datetime.now(settings.timezone).timestamp())
+        if await boss_ledger.was_sent(f"shop:{key}"):
+            if pending is not None:
+                await pending.mark_sent("shop", key, now_ts)
+            raise DraftFailed(t["shop_already_sent"])
+        delivered = await send_to_bosses(bot, repo, lambda bt, lang: format_shop_daily(bt, day, amount, month_total),
+                                         dedup_key=f"shop:{key}", via="button")
+        if delivered == 0:
+            raise DraftFailed(t["att_no_boss"])
+        if pending is not None:
+            await pending.mark_sent("shop", key, now_ts)
+        return t["shop_sent"].format(date=day.strftime("%d.%m.%Y"), count=delivered)
+    if kind == "product_edit":
+        try:
+            await warehouse.update_product(p["name"], unit=p.get("unit"), category=p.get("category"),
+                                           min_stock=p.get("min"), pack=p.get("pack"))
+        except NotFoundError:
+            raise DraftFailed(t["wh_not_in_catalog"])
+        return t["ai_done_product_edit"]
+    if kind == "category_rename":
+        n = await warehouse.rename_category(p["old"], p["new"])
+        return t["ai_done_cat_rename"].format(count=n)
+    if kind == "category_del":
+        count = (await warehouse.category_counts()).get(p["name"].casefold(), 0)
+        if count:
+            raise DraftFailed(t["wh_cat_has_products"].format(count=count))
+        await warehouse.delete_category(p["name"])
+        return t["ai_done_cat_del"]
+    if kind.startswith("user_"):
+        return await _execute_user(draft, t, user, repo, bot, warehouse)
     if kind == "category_add":
         if not await warehouse.add_category(p["name"]):
             raise DraftFailed(t["ai_fail_exists"].format(name=escape(p["name"])))
@@ -606,6 +719,54 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
     raise DraftFailed(t["ai_fail_generic"])
 
 
+async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=None, flows=None, shop=None,
+                        pending=None, settings: Optional[Settings] = None, bot: Optional[Bot] = None,
+                        repo: Optional[UserRepository] = None, audit=None, attendance=None, att_store=None,
+                        debts=None) -> Tuple[bool, str]:
+    """Bitta (allaqachon `take` qilingan) qoralamani bajaradi: 🔔 Boss xabari, 📒 kunlik daftar, 🧾 audit, keshlar.
+    Karta tugmasi ham, 📦 «✅ Hammasini tasdiqlash» ham shu yerdan o'tadi. -> (muvaffaqiyat, natija matni)."""
+    ok = False
+    quiet = draft.payload.get("notify_boss", True) is False
+    deferred = quiet and bool(draft.payload.get("deferred"))
+    try:
+        from app.services import audit_trail, boss_ledger
+        with mute_boss(quiet), audit_trail.quiet(), boss_ledger.tx_scope(tx_key(draft)):
+            # 🔕 Boss xabarlari; 🧾 audit — pastda bitta yozuv; 🔁 amal ichidagi xabarlar takrorlanmaydi
+            detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
+                                   attendance=attendance, att_store=att_store, debts=debts)
+        if deferred:
+            result = t["ai_done"].format(detail=detail) + f"\n{t['ai_deferred_done']}"
+        else:
+            result = t["ai_done"].format(detail=detail) + (f"\n{t['ai_quiet_done']}" if quiet else "")
+        ok = True
+        sent = 0
+        if not quiet and draft.user_id is not None:
+            sent = await _boss_notice(bot, repo, user, draft)    # 🔔 darhol, tasdiqlash bilan birga
+            if sent:
+                result += "\n" + t["ai_boss_notified"].format(count=sent)
+        try:                                       # 📒 kechki yagona hisobot uchun kunlik daftar
+            await record_ledger(user, draft, settings,
+                                boss_ledger.STATUS_PENDING if deferred else boss_ledger.STATUS_SENT
+                                if not quiet else "Bossga yuborilmasin")
+        except Exception:
+            logger.exception("Boss daftariga yozib bo'lmadi")
+    except DraftFailed as e:
+        result = e.text
+    except Exception:
+        logger.exception("Qoralamani bajarib bo'lmadi: %s", draft.kind)
+        result = t["ai_fail_generic"]
+    finally:
+        cache_bus.invalidate_all()                 # ombor, «Прочие расходы», Dashboard — darhol yangi raqamlar
+    if ok and audit is not None:
+        try:
+            await audit.add(user.id, user.full_name, draft.kind, str(draft.payload.get("name")
+                                                                     or draft.payload.get("iso") or ""),
+                            draft.payload, source=draft.source)
+        except Exception:
+            logger.exception("Audit jurnaliga yozib bo'lmadi")
+    return ok, result
+
+
 @router.callback_query(AiCb.filter())
 async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, str], user: User,
                    warehouse=None, flows=None, shop=None, pending=None, settings: Optional[Settings] = None,
@@ -649,43 +810,183 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
         await callback.message.edit_reply_markup(reply_markup=None)
     except Exception:
         pass
-    ok = False
-    quiet = draft.payload.get("notify_boss", True) is False
-    deferred = quiet and bool(draft.payload.get("deferred"))
-    try:
-        from app.services import audit_trail, boss_ledger
-        with mute_boss(quiet), audit_trail.quiet(), boss_ledger.tx_scope(tx_key(draft)):
-            # 🔕 Boss xabarlari; 🧾 audit — pastda bitta yozuv; 🔁 amal ichidagi xabarlar takrorlanmaydi
-            detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
-                                   attendance=attendance, att_store=att_store, debts=debts)
-        if deferred:
-            result = t["ai_done"].format(detail=detail) + f"\n{t['ai_deferred_done']}"
-        else:
-            result = t["ai_done"].format(detail=detail) + (f"\n{t['ai_quiet_done']}" if quiet else "")
-        ok = True
-        sent = 0
-        if not quiet and draft.user_id is not None:
-            sent = await _boss_notice(bot, repo, user, draft)    # 🔔 darhol, tasdiqlash bilan birga
-            if sent:
-                result += "\n" + t["ai_boss_notified"].format(count=sent)
-        try:                                       # 📒 kechki yagona hisobot uchun kunlik daftar
-            await record_ledger(user, draft, settings,
-                                boss_ledger.STATUS_PENDING if deferred else boss_ledger.STATUS_SENT
-                                if not quiet else "Bossga yuborilmasin")
-        except Exception:
-            logger.exception("Boss daftariga yozib bo'lmadi")
-    except DraftFailed as e:
-        result = e.text
-    except Exception:
-        logger.exception("Qoralamani bajarib bo'lmadi: %s", draft.kind)
-        result = t["ai_fail_generic"]
-    finally:
-        cache_bus.invalidate_all()                 # ombor, «Прочие расходы», Dashboard — darhol yangi raqamlar
-    if ok and audit is not None:
-        try:
-            await audit.add(user.id, user.full_name, draft.kind, str(draft.payload.get("name")
-                                                                     or draft.payload.get("iso") or ""),
-                            draft.payload, source=draft.source)
-        except Exception:
-            logger.exception("Audit jurnaliga yozib bo'lmadi")
+    _, result = await run_confirmed(draft, t, user, warehouse=warehouse, flows=flows, shop=shop, pending=pending,
+                                    settings=settings, bot=bot, repo=repo, audit=audit, attendance=attendance,
+                                    att_store=att_store, debts=debts)
     await callback.message.edit_text(f"{card}\n\n{result}")
+
+
+# ======================= 📦 bir xabardagi bir nechta karta: ✅ Hammasini tasdiqlash =======================
+BATCH_TTL = 30 * 60
+BATCHES: Dict[str, Dict[str, Any]] = {}
+_BATCH_LOCKS: Dict[int, asyncio.Lock] = {}
+
+
+def _batch_cleanup() -> None:
+    now = time.monotonic()
+    for k in [k for k, b in BATCHES.items() if now - b["ts"] > BATCH_TTL]:
+        BATCHES.pop(k, None)
+
+
+def batch_kb(t: Dict[str, str], batch_id: str, n: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t["ai_batch_ok"].format(n=n), callback_data=AiBatchCb(a="ok", b=batch_id).pack())],
+        [InlineKeyboardButton(text=t["ai_batch_no"], callback_data=AiBatchCb(a="no", b=batch_id).pack())]])
+
+
+async def send_drafts(message: Message, t: Dict[str, str], drafts: List[Draft]) -> Optional[str]:
+    """Har bir qoralama — alohida karta (o'z ✅ / ❌ tugmalari bilan). 2 va undan ko'p bo'lsa — ostida bitta
+    «✅ Hammasini tasdiqlash (N ta)» / «❌ Hammasini bekor qilish». Batch id qaytadi (bo'lmasa None)."""
+    cards: List[Tuple[str, int, int]] = []
+    for d in drafts:
+        sent = await message.answer(card_text(t, d), reply_markup=draft_kb(t, d))
+        chat = getattr(getattr(sent, "chat", None), "id", None)
+        cards.append((d.id, chat, getattr(sent, "message_id", None)))
+    if len(drafts) < 2:
+        return None
+    _batch_cleanup()
+    batch_id = secrets.token_hex(4)
+    BATCHES[batch_id] = {"uid": drafts[0].user_id, "cards": cards, "ts": time.monotonic()}
+    await message.answer(t["ai_batch_title"].format(n=len(drafts)), reply_markup=batch_kb(t, batch_id, len(drafts)))
+    return batch_id
+
+
+async def _edit_card(bot: Optional[Bot], chat_id, message_id, text: str) -> None:
+    if bot is None or chat_id is None or message_id is None:
+        return
+    try:
+        await bot.edit_message_text(text, chat_id=chat_id, message_id=message_id)
+    except Exception:
+        logger.debug("Kartani yangilab bo'lmadi", exc_info=True)
+
+
+@router.callback_query(AiBatchCb.filter())
+async def on_batch(callback: CallbackQuery, callback_data: AiBatchCb, t: Dict[str, str], user: User,
+                   warehouse=None, flows=None, shop=None, pending=None, settings: Optional[Settings] = None,
+                   bot: Optional[Bot] = None, repo: Optional[UserRepository] = None, ai_agent=None,
+                   audit=None, attendance=None, att_store=None, debts=None) -> None:
+    """Ketma-ket bajarish: har bir karta uchun KIND_PERMISSION tekshiruvi, `take` (ikki marta yozilmaydi) va
+    foydalanuvchi bo'yicha qulf (ikki marta bosish parallel ishlamaydi). Yozuvlar Sheets / SQLite qulflari ostida."""
+    batch = BATCHES.get(callback_data.b)
+    if batch is None:
+        await callback.answer(t["ai_draft_expired"], show_alert=True)
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        return
+    if batch["uid"] != user.id:
+        await callback.answer(t["ai_draft_foreign"], show_alert=True)
+        return
+    lock = _BATCH_LOCKS.setdefault(user.id, asyncio.Lock())
+    if lock.locked():
+        await callback.answer("⏳")
+        return
+    async with lock:
+        if BATCHES.pop(callback_data.b, None) is None:
+            await callback.answer(t["ai_draft_expired"], show_alert=True)
+            return
+        await callback.answer("⏳")
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        store = getattr(ai_agent, "drafts", None) or DRAFTS
+        bot = bot or getattr(callback, "bot", None)
+        done = failed = skipped = 0
+        for draft_id, chat_id, message_id in batch["cards"]:
+            draft = store.get(draft_id)
+            if draft is None or draft.user_id != user.id:
+                skipped += 1                       # allaqachon alohida tasdiqlangan / bekor qilingan
+                continue
+            if callback_data.a != "ok":
+                store.take(draft_id)
+                await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{t['ai_cancelled']}")
+                done += 1
+                continue
+            if not allowed(user, draft):
+                failed += 1
+                await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{t['ai_draft_denied']}")
+                continue
+            if store.take(draft_id) is None:
+                skipped += 1
+                continue
+            ok, result = await run_confirmed(draft, t, user, warehouse=warehouse, flows=flows, shop=shop,
+                                             pending=pending, settings=settings, bot=bot, repo=repo, audit=audit,
+                                             attendance=attendance, att_store=att_store, debts=debts)
+            done += ok
+            failed += not ok
+            await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{result}")
+    key = "ai_batch_done" if callback_data.a == "ok" else "ai_batch_cancelled"
+    text = t[key].format(n=done, failed=failed, skipped=skipped)
+    try:
+        await callback.message.edit_text(text)
+    except Exception:
+        await callback.message.answer(text)
+
+
+# ======================= 👆 1 bosishli tanlov (oluvchi usta va h.k.) =======================
+PICK_TTL = 15 * 60
+PICKS: Dict[str, Dict[str, Any]] = {}
+
+
+def pick_kb(t: Dict[str, str], key: str, options: List[str]) -> InlineKeyboardMarkup:
+    rows, row = [], []
+    for i, opt in enumerate(options):
+        row.append(InlineKeyboardButton(text=f"👷 {opt}"[:40], callback_data=AiPickCb(k=key, i=i).pack()))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiPickCb(k=key, i=-1).pack())])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def send_picks(message: Message, t: Dict[str, str], user_id: int, picks: List[Dict[str, Any]]) -> None:
+    now = time.monotonic()
+    for k in [k for k, v in PICKS.items() if now - v["ts"] > PICK_TTL]:
+        PICKS.pop(k, None)
+    for pk in picks[:3]:
+        key = secrets.token_hex(4)
+        PICKS[key] = dict(pk, uid=user_id, ts=now)
+        product = pk["args"].get("product", "")
+        await message.answer(t["ai_pick_recipient"].format(product=escape(str(product)),
+                                                           qty=pk["args"].get("quantity", "")),
+                             reply_markup=pick_kb(t, key, pk["options"]))
+
+
+@router.callback_query(AiPickCb.filter())
+async def on_pick(callback: CallbackQuery, callback_data: AiPickCb, t: Dict[str, str], user: User,
+                  ai_agent=None) -> None:
+    pk = PICKS.get(callback_data.k)
+    if pk is None or ai_agent is None:
+        await callback.answer(t["ai_draft_expired"], show_alert=True)
+        return
+    if pk["uid"] != user.id:
+        await callback.answer(t["ai_draft_foreign"], show_alert=True)
+        return
+    PICKS.pop(callback_data.k, None)
+    await callback.answer()
+    if callback_data.i < 0 or callback_data.i >= len(pk["options"]):
+        try:
+            await callback.message.edit_text(t["ai_cancelled"])
+        except Exception:
+            pass
+        return
+    choice = pk["options"][callback_data.i]
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    from app.services.ai_agent import Ctx
+    ctx = Ctx(user.id, user.role, t.get("lang_code", "uz"), user.full_name,
+              master_name=getattr(user, "master_name", None) or "")
+    ctx.money_ok = True
+    args = dict(pk["args"], **{pk["param"]: choice})
+    res = await ai_agent.run_tool(pk["tool"], args, ctx)
+    if ctx.drafts:
+        await send_drafts(callback.message, t, ctx.drafts)
+    else:
+        msg = res.get("message") if isinstance(res, dict) else None
+        await callback.message.answer(escape(str(msg)) if msg else t["ai_fail_generic"])

@@ -2783,6 +2783,76 @@ _V30_TEXTS = {
 for _lang, _texts in _V30_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# 🎙 v31: ovozli agent — transkript, 📦 hammasini tasdiqlash, 👆 tanlov, 📦/🏷/👥 yangi vositalar
+_V31_TEXTS = {
+    "uz": {
+        "ai_heard": "🎙 Eshitdim: «{text}»",
+        "ai_voice_failed": "⚠️ Ovozni tushunib bo'lmadi. Qayta, aniqroq ayting yoki yozing: <i>Petlya 50 kirim</i>",
+        "ai_flow_reset": "↩️ Ochiq amal bekor qilindi — ovozli buyruq bajarilmoqda.",
+        "ai_auto_supplier": "<i>(🔁 oxirgi do'kon)</i>",
+        "ai_pick_hint": "👇 Kimga berilganini tugma bilan tanlang.",
+        "ai_pick_recipient": "👷 <b>{product}</b> × {qty} — kimga berildi?",
+        "ai_batch_title": "📦 Bitta xabarda <b>{n} ta</b> karta. Har birini alohida yoki hammasini birdan tasdiqlang:",
+        "ai_batch_ok": "✅ Hammasini tasdiqlash ({n} ta)",
+        "ai_batch_no": "❌ Hammasini bekor qilish",
+        "ai_batch_done": "✅ Bajarildi: {n} ta · ❌ xato: {failed} ta · ⏭ oldin hal qilingan: {skipped} ta",
+        "ai_batch_cancelled": "❌ Bekor qilindi: {n} ta karta.",
+        "ai_d_product_edit": "📦 <b>Mahsulot ma'lumotlari — tasdiqlang</b>\n📦 {name}\n{changes}",
+        "ai_pe_unit": "📏 Birlik: {old} → <b>{new}</b>",
+        "ai_pe_cat": "🏷 Kategoriya: {old} → <b>{new}</b>",
+        "ai_pe_min": "📉 Мин. норма: {old} → <b>{new}</b> {unit}",
+        "ai_pe_pack": "📦 Karobkada: {old} → <b>{new}</b> {unit}",
+        "ai_done_product_edit": "Mahsulot ma'lumotlari yangilandi.",
+        "ai_d_cat_rename": "🏷 <b>Kategoriyani qayta nomlash — tasdiqlang</b>\n{old} → <b>{new}</b>",
+        "ai_d_cat_del": "🗑 <b>Kategoriyani o'chirish — tasdiqlang</b>\n🏷 {name}",
+        "ai_done_cat_rename": "Kategoriya nomi o'zgardi ({count} ta mahsulotda).",
+        "ai_done_cat_del": "Kategoriya o'chirildi.",
+        "ai_d_user": "👥 <b>Xodim — tasdiqlang</b>\n👤 {name} (ID {uid})\n🎭 Hozir: {role}\n{detail}",
+        "ai_mu_role": "➡️ Yangi rol: <b>{role}</b>",
+        "ai_mu_master": "🧰 Ustaga bog'lash: <b>{name}</b>",
+        "ai_mu_worker": "🔗 Yo'qlama jadvalidagi ism: <b>{name}</b>",
+        "ai_mu_phone": "📱 Yangi telefon: <b>{phone}</b>",
+        "ai_mu_reject": "🚫 So'rov rad etiladi",
+        "ai_mu_remove": "🗑 Tizimdan chiqariladi",
+        "ai_done_user_role": "✅ <b>{name}</b> — yangi rol: <b>{role}</b>.",
+        "ai_d_shop_send": "📤 <b>Oziq-ovqat hisobotini Bossga yuborish — tasdiqlang</b>\n📅 {date}\n💵 {amount}",
+    },
+    "ru": {
+        "ai_heard": "🎙 Услышал: «{text}»",
+        "ai_voice_failed": "⚠️ Не удалось распознать голос. Повторите чётче или напишите: <i>Петля 50 приход</i>",
+        "ai_flow_reset": "↩️ Открытое действие отменено — выполняю голосовую команду.",
+        "ai_auto_supplier": "<i>(🔁 последний магазин)</i>",
+        "ai_pick_hint": "👇 Выберите кнопкой, кому выдано.",
+        "ai_pick_recipient": "👷 <b>{product}</b> × {qty} — кому выдано?",
+        "ai_batch_title": "📦 В одном сообщении <b>{n}</b> карточек. Подтвердите по одной или все сразу:",
+        "ai_batch_ok": "✅ Подтвердить все ({n})",
+        "ai_batch_no": "❌ Отменить все",
+        "ai_batch_done": "✅ Выполнено: {n} · ❌ ошибок: {failed} · ⏭ уже обработано: {skipped}",
+        "ai_batch_cancelled": "❌ Отменено карточек: {n}.",
+        "ai_d_product_edit": "📦 <b>Данные товара — подтвердите</b>\n📦 {name}\n{changes}",
+        "ai_pe_unit": "📏 Ед. изм.: {old} → <b>{new}</b>",
+        "ai_pe_cat": "🏷 Категория: {old} → <b>{new}</b>",
+        "ai_pe_min": "📉 Мин. норма: {old} → <b>{new}</b> {unit}",
+        "ai_pe_pack": "📦 В коробке: {old} → <b>{new}</b> {unit}",
+        "ai_done_product_edit": "Данные товара обновлены.",
+        "ai_d_cat_rename": "🏷 <b>Переименовать категорию — подтвердите</b>\n{old} → <b>{new}</b>",
+        "ai_d_cat_del": "🗑 <b>Удалить категорию — подтвердите</b>\n🏷 {name}",
+        "ai_done_cat_rename": "Категория переименована (товаров: {count}).",
+        "ai_done_cat_del": "Категория удалена.",
+        "ai_d_user": "👥 <b>Сотрудник — подтвердите</b>\n👤 {name} (ID {uid})\n🎭 Сейчас: {role}\n{detail}",
+        "ai_mu_role": "➡️ Новая роль: <b>{role}</b>",
+        "ai_mu_master": "🧰 Привязать к мастеру: <b>{name}</b>",
+        "ai_mu_worker": "🔗 Имя в табеле: <b>{name}</b>",
+        "ai_mu_phone": "📱 Новый телефон: <b>{phone}</b>",
+        "ai_mu_reject": "🚫 Заявка будет отклонена",
+        "ai_mu_remove": "🗑 Будет удалён из системы",
+        "ai_done_user_role": "✅ <b>{name}</b> — новая роль: <b>{role}</b>.",
+        "ai_d_shop_send": "📤 <b>Отправить отчёт по питанию руководителю — подтвердите</b>\n📅 {date}\n💵 {amount}",
+    },
+}
+for _lang, _texts in _V31_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus
 # matni va kodlar o'zgarmaydi). Shu fayl OXIRIDA — barcha bloklar (TEXTS["uz"].update) qo'llanganidan keyin.
 from app.locales.translit import latin_to_cyrillic as _to_cyrl  # noqa: E402

@@ -253,6 +253,7 @@ class FlowEntry:
 class _FlowsCache:
     ts: float = 0.0
     last_price: Dict[str, float] = field(default_factory=dict)
+    last_supplier: Dict[str, str] = field(default_factory=dict)     # 🎙 «Petlya 50 kirim» — oxirgi do'kon
     counts: Dict[str, Counter] = field(default_factory=dict)
 
 
@@ -504,6 +505,7 @@ class WarehouseService:
                 sup = str(_cell(row, c_sup)).strip()
                 if sup and not is_system_adjustment(sup):
                     cache.counts[SUPPLIER][sup] += 1
+                    cache.last_supplier[_key(name)] = sup        # pastdagi qator = eng oxirgi
         except WorksheetNotFound:
             logger.warning("'%s' varag'i topilmadi", self.inflow_tab)
         try:
@@ -533,6 +535,10 @@ class WarehouseService:
     async def last_price(self, name: str) -> Optional[float]:
         """Приход dagi oxirgi narx; kirim hali bo'lmasa — 💰 Narxni belgilash orqali eslab qolingan narx."""
         return (await self._flow_cache()).last_price.get(_key(name)) or self._price_memory.get(_key(name))
+
+    async def last_supplier(self, name: str) -> Optional[str]:
+        """🎙 Qisqa buyruq («Petlya 50 kirim»): shu tovar oxirgi marta qaysi do'kondan kirim qilingan (Приход)."""
+        return (await self._flow_cache()).last_supplier.get(_key(name))
 
     # ---------- Справочник: 4 ustunli asosiy ma'lumotnoma ----------
     # Ед. изм. | Мастера | Наименование товара | Ответственные — hammasi botdan boshqariladi (Table4 ichida).
