@@ -308,8 +308,35 @@ class T5Html(unittest.TestCase):
     html = (Path(REPO) / "app" / "webapp" / "dashboard.html").read_text(encoding="utf-8")
 
     def test_brand_tokens_preserved(self):
-        for token in ("--bg: #0B111E", "--panel2: #121B2E", "--line: rgba(148, 163, 184, .14)", "--em: #10B981", "--gold: #F59E0B", ":root[data-theme=\"light\"]", "conic-gradient(from 210deg"):
+        """«Obsidian & Emerald Precision»: semantik tokenlar (tungi + kunduzgi), eski nomlar — taxallus."""
+        for token in ("--bg-canvas: #090D10", "--bg-surface: #10171C", "--bg-elevated: #151F26", "--border-subtle: rgba(255, 255, 255, .07)",
+                      "--accent-primary: #10B981", "--accent-primary-strong: #059669", "--accent-gold: #D4A853",
+                      "--semantic-danger:", "--semantic-warning:", "--semantic-success:", "--text-primary:", "--text-secondary:",
+                      ":root[data-theme=\"light\"]", "--bg-canvas: #F6F8F7", "--bg-surface: #FFFFFF", "--border-subtle: rgba(15, 23, 42, .07)",
+                      "0 4px 20px -2px rgba(15, 23, 42, .05)", "inset 0 1px 0 rgba(255, 255, 255, .06)",
+                      "--bg: var(--bg-canvas)", "--em: var(--accent-primary)"):
             self.assertIn(token, self.html)
+        self.assertNotIn("conic-gradient(from 210deg", self.html)          # neon ZZ / FAB gradient olib tashlandi
+
+    def test_fab_and_vector_icons(self):
+        self.assertIn("background: linear-gradient(135deg, #10B981, #059669); border: 4px solid var(--bg-surface);", self.html)   # ➕ FAB
+        self.assertIn('stroke-width="1.75"', self.html)                       # bir xil 1.75px SVG ikonalar
+        for name in ("in:", "out:", "utensils:", "store:", "checkCircle:", "banknote:", "home:", "box:", "card:", "chart:"):
+            self.assertIn(name, self.html)
+        for k in ("rgba(16, 185, 129, .14)", "rgba(14, 165, 233, .14)", "rgba(245, 158, 11, .14)", "rgba(244, 63, 94, .14)",
+                  "rgba(99, 102, 241, .14)"):                                  # Tezkor amallar plitkalari
+            self.assertIn(k, self.html)
+        self.assertIn("font-variant-numeric: tabular-nums", self.html)
+        self.assertIn("smooth: 0.4", self.html)                               # kubik egri
+        self.assertIn('id="ringLegend"', self.html)                           # donut: interaktiv legenda
+
+    def test_ui_has_no_os_emoji(self):
+        """Dashboard UI (markup + JS, izohlarsiz) — OS emoji yo'q: hammasi vektor ikonalar."""
+        body = self.html[self.html.index("<body"):]
+        body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+        body = re.sub(r"(?m)//[^\n]*$", "", body)
+        emoji = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿⏩-⏺]")
+        self.assertEqual(emoji.findall(body), [])
 
     def test_sections_and_navigation(self):
         for v in ("home", "wh", "debts", "reports"):

@@ -1283,7 +1283,7 @@ _V6_TEXTS = {
         "wh_search_short": "🔍 Qidirish uchun mahsulot nomining kamida <b>2–3 harfini</b> yozing (masalan: <code>pet</code> → Петля). Yoki pastdagi «📂 Kategoriyalar» dan tanlang.",
         "wh_btn_cont_in": "📥 Shu mahsulotga Kirim kiritish",
         "wh_btn_cont_out": "📤 Shu mahsulotga Chiqim kiritish",
-        "wh_btn_edit_product": "✏️ Mahsulot ma'lumotlarini tahrirlash",
+        "wh_btn_edit_product": "✏️ Mahsulotni tahrirlash",
         "wh_np_done": "✅ <b>Yangi mahsulot qo'shildi</b> (qator {row})\n\n📦 {name}\n🏷 Kategoriya: {cat}\n📏 Birlik: {unit}\n📉 Мин. норматив: {min}\n\nNima qilamiz?",
         "wh_ed_card": "✏️ <b>Mahsulot ma'lumotlari</b>\n\n📦 Nomi: <b>{name}</b>\n📏 O'lchov birligi: {unit}\n🏷 Kategoriya: {cat}\n📉 Мин. норматив: {min} {unit}\n📊 Joriy qoldiq: {stock} {unit}\n\nNimani o'zgartiramiz?",
         "wh_ef_name": "✏️ Nomini o'zgartirish",
@@ -2385,7 +2385,7 @@ for _lang, _word in (("uz", "qadam"), ("ru", "шаг")):
 _V23_TEXTS = {
     "uz": {
         "ai_d_shop_added": "\n➕ Qo'shildi: <b>{add:uzs}</b>",
-        "ox_btn_food_pdf": "📑 Oylik qarzlar PDF (do'konlar + oziq-ovqat)",
+        "ox_btn_food_pdf": "📑 Oylik qarzlar (PDF)",
         "sr_title": "Oylik qarzlar hisoboti — {month} {year}",
         "sr_sub": "Har bir do'kon va 🥗 Oziq-ovqat: kunma-kun yozuvlar, {month} oyida qarzga olingan, to'langan va keyingi oyga o'tadigan qoldiq",
         "sr_kpi_accrued": "Oyda qarzga olindi",
@@ -2479,7 +2479,7 @@ _V23_TEXTS = {
     },
     "ru": {
         "ai_d_shop_added": "\n➕ Добавлено: <b>{add:uzs}</b>",
-        "ox_btn_food_pdf": "📑 Месячный PDF долгов (магазины + питание)",
+        "ox_btn_food_pdf": "📑 Долги за месяц (PDF)",
         "sr_title": "Месячный отчёт по долгам — {month} {year}",
         "sr_sub": "Каждый магазин и 🥗 Питание: записи по дням, взято в долг и оплачено за {month}, остаток на следующий месяц",
         "sr_kpi_accrued": "Взято в долг за месяц",
@@ -2647,7 +2647,7 @@ for _lang, _texts in _V24_TEXTS.items():
 _V30_TEXTS = {
     "uz": {
         "dg_btn_stores": "🏪 Do'konlar boshqaruvi",
-        "dg_btn_debts": "💳 Qarzlarni tahrirlash / boshqarish",
+        "dg_btn_debts": "💳 Qarzlarni boshqarish",
         "dg_stores_title": "🏪 <b>Do'konlar boshqaruvi</b>\n\nJami qarz: <b>{total:uzs}</b> · do'konlar: {n}",
         "dg_store_line": "🏪 {store} — <b>{debt:uzs}</b>",
         "dg_stores_empty": "🏪 Hozircha do'kon yo'q. «➕ Yangi do'kon qo'shish» tugmasini bosing.",
@@ -2673,7 +2673,7 @@ _V30_TEXTS = {
         "dg_entry_card": "💳 <b>Qarz yozuvi #{id}</b>\n📅 {date} · 🏪 {store}\n{type}: <b>{amount:uzs}</b>\n📝 {desc}\n📊 Do'kon qarzi: <b>{debt:uzs}</b>",
         "dg_btn_amount": "✏️ Summani o'zgartirish",
         "dg_btn_note": "📝 Izohni o'zgartirish",
-        "dg_btn_settle": "✅ Qarzni yopish (To'liq / Qisman)",
+        "dg_btn_settle": "✅ Qarzni yopish",
         "dg_btn_del": "🗑 O'chirish",
         "dg_btn_full": "✅ To'liq: {amount:uzs}",
         "dg_btn_partial": "➗ Qisman (summa yozaman)",
@@ -2739,7 +2739,7 @@ _V30_TEXTS = {
         "dg_entry_card": "💳 <b>Запись долга #{id}</b>\n📅 {date} · 🏪 {store}\n{type}: <b>{amount:uzs}</b>\n📝 {desc}\n📊 Долг магазина: <b>{debt:uzs}</b>",
         "dg_btn_amount": "✏️ Изменить сумму",
         "dg_btn_note": "📝 Изменить примечание",
-        "dg_btn_settle": "✅ Закрыть долг (полностью / частично)",
+        "dg_btn_settle": "✅ Закрыть долг",
         "dg_btn_del": "🗑 Удалить",
         "dg_btn_full": "✅ Полностью: {amount:uzs}",
         "dg_btn_partial": "➗ Частично (введу сумму)",
