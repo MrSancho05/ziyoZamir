@@ -18,7 +18,7 @@ from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-REPO = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else "."
+REPO = sys.argv[1] if len(sys.argv) > 1 and __import__("os").path.isdir(sys.argv[1] + "/app") else "."
 sys.path.insert(0, REPO)
 sys.path.insert(0, str(Path(REPO) / "tests"))
 import app.handlers  # noqa: E402,F401

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from types import SimpleNamespace
 
-REPO = sys.argv[1] if len(sys.argv) > 1 else "."
+REPO = sys.argv[1] if len(sys.argv) > 1 and __import__("os").path.isdir(sys.argv[1] + "/app") else "."
 sys.path.insert(0, REPO)
 import app.handlers  # noqa: E402,F401
 from app.core.permissions import Permission, Role, has_permission  # noqa: E402

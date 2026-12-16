@@ -1243,11 +1243,18 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
 class WebServer:
     """main.py: polling bilan birga ishga tushadi va to'xtatilganda toza yopiladi."""
 
-    def __init__(self, app: web.Application, host: str, port: int) -> None:
+    def __init__(self, app: web.Application, host: str, port: int, sheets: Any = None) -> None:
         self._app, self._host, self._port = app, host, port
         self._runner: Optional[web.AppRunner] = None
+        self._sheets = sheets
 
     async def start(self) -> None:
+        if self._sheets is not None:                     # 🛡 formatlar + «46,372 uzs» tiklash (main.py da bo'lgan bo'lsa — o'tkaziladi)
+            from app.services.sheets import startup_integrity
+            try:
+                await startup_integrity(self._sheets)
+            except Exception:
+                logger.warning("🛡 Sheets yaxlitligini tekshirib bo'lmadi", exc_info=True)
         self._runner = web.AppRunner(self._app, access_log=None)
         await self._runner.setup()
         await web.TCPSite(self._runner, self._host, self._port).start()

@@ -145,6 +145,11 @@ async def main() -> None:
         await debts.repair_store_balance_dates()
     except Exception:
         logging.exception("📅 Sana kataklarini tuzatib bo'lmadi")
+    # 🛡 Zero-corruption: har ishga tushishda SHARTSIZ — barcha varaqlar ustun formatlari (sarlavha bo'yicha) va
+    # «46,372 uzs» sanalar / matnli summalar tiklanadi (idempotent; formulalar tegilmaydi)
+    from app.services.sheets import enforce_all_sheets_column_formats, repair_all_sheets_data_integrity
+    await enforce_all_sheets_column_formats(sheets)
+    await repair_all_sheets_data_integrity(sheets)
     if warehouse.other is not None:                    # 🥗 oziq-ovqat xarajati -> «Озиқ-овқат» qarzi
         from app.services.food_report import FoodMirror
         warehouse.other.food_mirror = FoodMirror(debts)
@@ -248,13 +253,14 @@ async def main() -> None:
             await sheet_format.retrofit(warehouse)
         except Exception:
             logging.exception("💵 Pul formatini qo'llab bo'lmadi")
+        await enforce_all_sheets_column_formats(sheets)   # 🛡 sxema formatlari — oxirgi so'z (DATE / QTY / TEXT)
         await SheetSync(warehouse).run()
     sync_task = asyncio.create_task(_catalog_then_sync())
     # 🥗 eski nomlar -> «Озиқ-овқат» (bir marta) + «Магазин» kataklari -> «Долги / Баланс магазинов» (har 30 s)
     from app.services.food_unify import FoodSheetSync
     food_task = asyncio.create_task(FoodSheetSync(shop, food_ledger, warehouse.other, debts, settings.timezone).run())
     web_server = WebServer(create_app(dashboard, make_authorizer(settings.bot_token, repo)),
-                           settings.webapp_host, settings.webapp_port)
+                           settings.webapp_host, settings.webapp_port, sheets=sheets)
     if set_webapp_url(settings.webapp_url):         # takroriy chaqiruv xavfsiz
         # chap pastki "Menu" tugmasi: Boss/Admin — 📊 Dashboard, boshqalar — oddiy menyu (fonda, startni kechiktirmaydi)
         menu_task = asyncio.create_task(sync_all_menu_buttons(bot, repo))

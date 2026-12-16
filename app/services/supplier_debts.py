@@ -524,6 +524,62 @@ class SupplierDebtService:
                 await self._db.execute("UPDATE supplier_debts SET sheet_row = ? WHERE id = ?", (r, i))
         except Exception:
             logger.warning("%s: qarz ranglarini yangilab bo'lmadi", store, exc_info=True)
+        await self.sync_summary(store)
+
+    async def sync_summary(self, store: str) -> Dict[str, int]:
+        """🧮 Har bir o'zgarishdan keyin «Баланс магазинов» qatori: bitta qator (dublikat yo'q), B:F formulalari
+        joyida (Всего куплено / оплачено / Текущий долг = B−C / Последняя операция / Статус), «Дата последнего
+        закрытия» — qarz 0 bo'lsa oxirgi yopilish sanasi, aks holda bo'sh. Xato — jim (yozuv saqlangan)."""
+        try:
+            bal = await self.balance(store)
+            closed = await self.last_closed(store) if bal.debt <= 0.009 else ""
+            return await self._sheets.run(self._sync_summary_sync, store, bal.debt, closed)
+        except Exception:
+            logger.warning("%s: «Баланс магазинов» qatorini tekshirib bo'lmadi", store, exc_info=True)
+            return {}
+
+    def _summary_formulas(self, sr: int) -> Dict[int, str]:
+        lt = self.ledger_tab.replace("'", "''")
+        return {1: f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})", 2: f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
+                3: f"=B{sr}-C{sr}", 4: self._last_op_formula(lt, sr), 5: f'=IF(D{sr}>0,"Долг","Закрыт")'}
+
+    def _sync_summary_sync(self, store: str, debt: float, closed_iso: str) -> Dict[str, int]:
+        from app.services.sheet_dates import to_iso
+        out = {"deduped": 0, "formulas": 0, "closed": 0}
+        summary = self._ws(self.summary_tab, SUMMARY_HEADERS)
+
+        def read() -> List[List[Any]]:
+            try:
+                return summary.get_all_values(value_render_option=ValueRenderOption.formula)
+            except TypeError:
+                return summary.get_all_values()
+        values = read()
+        rows = [i + 1 for i, r in enumerate(values) if i > 0 and r and _key(r[0]) == _key(store)]
+        if len(rows) > 1:
+            out["deduped"] = self._dedupe_summary_sync(store)
+            values = read()
+            rows = [i + 1 for i, r in enumerate(values) if i > 0 and r and _key(r[0]) == _key(store)]
+        if not rows:
+            rows = [self._summary_row_sync(store)]
+            values = read()
+        sr = rows[0]
+        row = values[sr - 1] if sr - 1 < len(values) else []
+        data = []
+        for c, f in self._summary_formulas(sr).items():
+            cur = row[c] if c < len(row) else ""
+            if cur in ("", None):                     # bo'sh katak — formula tiklanadi (qo'lda summa tegilmaydi)
+                data.append({"range": rowcol_to_a1(sr, c + 1), "values": [[f]]})
+        out["formulas"] = len(data)
+        cur_g = row[6] if len(row) > 6 else ""
+        want = closed_iso if debt <= 0.009 else ""
+        have = to_iso(cur_g) if cur_g not in ("", None) else ""
+        if have != want or (not want and str(cur_g).strip()):
+            data.append({"range": f"G{sr}", "values": [[want]]})
+            out["closed"] = 1
+        if data:
+            summary.batch_update(data, value_input_option=ValueInputOption.user_entered)
+            self._format_summary_dates_sync(summary, [sr])
+        return out
 
     async def month_debts(self, store: str):
         """📅 {(yil, oy): qolgan qarz} — joriy sikl, oyma-oy (eng eskisi birinchi)."""

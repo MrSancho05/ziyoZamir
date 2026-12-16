@@ -7,7 +7,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-REPO = sys.argv[1] if len(sys.argv) > 1 else "."
+REPO = sys.argv[1] if len(sys.argv) > 1 and __import__("os").path.isdir(sys.argv[1] + "/app") else "."
 sys.path.insert(0, REPO)
 from app.locales.texts import get_texts  # noqa: E402
 from app.services import ai_lists  # noqa: E402
