@@ -584,6 +584,23 @@
   .submit { margin-top: 10px; flex: none; width: 100%; }
   .submit:disabled { opacity: .6; }
   .info { font-size: 12px; color: var(--muted); padding: 9px 11px; border-radius: 12px; border: 1px dashed var(--line2); }
+  /* 🏪 do'kon tezkor tanlovi (chiplar) + jonli moslik maslahati */
+  .schips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .schips button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    border: 1px solid var(--border-subtle); background: var(--bg-elevated); color: var(--text-secondary); box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+    transition: background .18s, border-color .18s, color .18s, transform .18s; }
+  .schips button svg.i { width: 14px; height: 14px; opacity: .7; }
+  .schips button:hover { border-color: var(--border-highlight); color: var(--text-primary); transform: translateY(-1px); }
+  .schips button.on { border-color: rgba(16,185,129,.55); background: rgba(16,185,129,.14); color: var(--text-primary); }
+  .schips button.on svg.i { color: var(--accent-primary); opacity: 1; }
+  .schips button b { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--semantic-danger); font-size: 11.5px; }
+  :root[data-theme="light"] .schips button { background: #fff; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+  .shint { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 7px; font-size: 12px; color: var(--muted); min-height: 0; }
+  .shint:empty { display: none; }
+  .shint svg.i { width: 14px; height: 14px; flex: none; }
+  .shint.ok { color: var(--accent-primary); } .shint.near { color: var(--semantic-warning); }
+  .shint button { padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 650; border: 1px solid rgba(16,185,129,.5); background: rgba(16,185,129,.12); color: var(--text-primary); }
+  .shint button.alt { border-color: var(--line2); background: none; color: var(--muted); }
   .info svg { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: 6px; color: var(--accent-primary-soft); }
 
   .foot2 { text-align: center; color: var(--dim); font-size: 11px; margin-top: 14px; }
@@ -855,7 +872,9 @@
       fRecipient: "Kim oldi (usta)", fPurpose: "Maqsad / izoh", fAmount: "Summa", fNote: "Izoh", fNoteReq: "Izoh (majburiy)", fStore: "Do'kon", fCategory: "Kategoriya", fDate: "Sana",
       fPayAmount: "To'lov summasi", fFull: "bo'sh — to'liq yopiladi", notify: "Bossga xabar yuborilsin", save: "Saqlash", saving: "Saqlanmoqda…",
       add000: "000 qo'shilsinmi?", asIs: "o'zi", stockNow: "Qoldiq", lastPrice: "o'rtacha narx", newParty: "Yangi nom", yes: "Ha", no: "Yo'q",
-      newPartyQ: "Bu nom ro'yxatda yo'q. Yangi qo'shilsinmi?", ambQ: "Qaysi biri? Ro'yxatdan tanlang", saved: "Saqlandi", noKinds: "Rolingiz uchun kiritish ochiq emas",
+      newPartyQ: "Bu nom ro'yxatda yo'q. Yangi qo'shilsinmi?", ambQ: "Qaysi biri? Ro'yxatdan tanlang",
+      stKnown: "Saqlangan do'kon", stNew: "Yangi do'kon — saqlansa ro'yxatga qo'shiladi", stNearQ: "«{r}» topilmadi. Balki «{c}» do'konini nazarda tutdingizmi?",
+      stYes: "Ha, {c}", stAddNew: "Yangi do'kon sifatida qo'shish", saved: "Saqlandi", noKinds: "Rolingiz uchun kiritish ochiq emas",
       errs: { bad_amount: "Summani to'g'ri kiriting (masalan 500 000)", bad_qty: "Miqdorni to'g'ri kiriting", no_product: "Mahsulotni ro'yxatdan tanlang",
         need_supplier: "Do'konni kiriting", need_recipient: "Ustani kiriting", no_stock: "Qoldiq yetarli emas", future_date: "Kelajak sanasi mumkin emas",
         bad_date: "Sana noto'g'ri", need_note: "Izoh kiriting", need_store: "Do'konni tanlang", no_debt: "Bu do'konda qarz yo'q", over_debt: "To'lov qarzdan katta",
@@ -904,7 +923,9 @@
       fRecipient: "Кто получил (мастер)", fPurpose: "Назначение / комментарий", fAmount: "Сумма", fNote: "Комментарий", fNoteReq: "Комментарий (обязательно)", fStore: "Магазин", fCategory: "Категория", fDate: "Дата",
       fPayAmount: "Сумма оплаты", fFull: "пусто — закрыть полностью", notify: "Уведомить Босса", save: "Сохранить", saving: "Сохранение…",
       add000: "Добавить 000?", asIs: "как есть", stockNow: "Остаток", lastPrice: "средняя цена", newParty: "Новое имя", yes: "Да", no: "Нет",
-      newPartyQ: "Этого имени нет в справочнике. Добавить новое?", ambQ: "Какой именно? Выберите из списка", saved: "Сохранено", noKinds: "Для вашей роли ввод недоступен",
+      newPartyQ: "Этого имени нет в справочнике. Добавить новое?", ambQ: "Какой именно? Выберите из списка",
+      stKnown: "Сохранённый магазин", stNew: "Новый магазин — будет добавлен в список", stNearQ: "«{r}» не найден. Возможно, вы имели в виду магазин «{c}»?",
+      stYes: "Да, {c}", stAddNew: "Добавить как новый магазин", saved: "Сохранено", noKinds: "Для вашей роли ввод недоступен",
       errs: { bad_amount: "Введите сумму правильно (например 500 000)", bad_qty: "Введите количество правильно", no_product: "Выберите товар из списка",
         need_supplier: "Укажите магазин", need_recipient: "Укажите мастера", no_stock: "Недостаточно остатка", future_date: "Дата в будущем недопустима",
         bad_date: "Неверная дата", need_note: "Добавьте комментарий", need_store: "Выберите магазин", no_debt: "У этого магазина нет долга", over_debt: "Оплата больше долга",
@@ -1744,16 +1765,19 @@
       h += fld("f-prod", L.fProduct, inp("f-prod", `placeholder="${esc(L.search)}" autocomplete="off"`) + `<div class="sugg" id="f-prod-s" hidden></div>`, "");
       h += `<div class="info" id="f-prod-info" hidden></div>`;
       h += `<div class="two">${fld("f-qty", L.fQty, inp("f-qty", `inputmode="decimal" placeholder="0"`), "")}${k === "inflow" ? moneyFld("f-price", L.fPrice, L.fPriceHint) : date}</div>`;
-      h += fld("f-party", k === "inflow" ? L.fSupplier : L.fRecipient, inp("f-party", `autocomplete="off"`) + `<div class="sugg" id="f-party-s" hidden></div>`);
+      h += fld("f-party", k === "inflow" ? L.fSupplier : L.fRecipient, inp("f-party", `autocomplete="off"`) + `<div class="sugg" id="f-party-s" hidden></div>`
+        + (k === "inflow" ? `<div class="schips" id="f-party-chips"></div><div class="shint" id="f-party-hint" aria-live="polite"></div>` : ""));
       if (k === "outflow") h += fld("f-note", L.fPurpose, inp("f-note", `maxlength="100"`));
       if (k === "inflow") h += date;
     } else if (k === "debt_pay") {
       const list = o.open_debts || [];
-      h += fld("f-store", L.fStore, `<select class="sel inp" id="f-store">${list.map(x => `<option value="${esc(x.store)}" data-debt="${x.debt}">${esc(x.label)} — ${uzs(x.debt)}</option>`).join("")}</select>`);
+      h += fld("f-store", L.fStore, `<select class="sel inp" id="f-store">${list.map(x => `<option value="${esc(x.store)}" data-debt="${x.debt}">${esc(x.label)} — ${uzs(x.debt)}</option>`).join("")}</select>`
+        + (list.length ? `<div class="schips" id="f-store-chips"></div>` : ""));
       if (!list.length) h += `<div class="info">${ico("checkCircle")}${esc(L.noDebt)}</div>`;
       h += moneyFld("f-amount", L.fPayAmount, L.fFull) + date;
     } else {
-      if (k === "debt_purchase") h += fld("f-store", L.fStore, inp("f-store", `autocomplete="off"`) + `<div class="sugg" id="f-store-s" hidden></div>`);
+      if (k === "debt_purchase") h += fld("f-store", L.fStore, inp("f-store", `autocomplete="off"`) + `<div class="sugg" id="f-store-s" hidden></div>`
+        + `<div class="schips" id="f-store-chips"></div><div class="shint" id="f-store-hint" aria-live="polite"></div>`);
       if (k === "other") h += fld("f-cat", L.fCategory, `<select class="sel inp" id="f-cat">${(o.categories || []).map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("")}</select>`);
       h += moneyFld("f-amount", L.fAmount) + fld("f-note", k === "other" ? L.fNoteReq : L.fNote, inp("f-note", `maxlength="200"`)) + date;
     }
@@ -1762,13 +1786,72 @@
     $("eform").innerHTML = h; $("eSubmit").textContent = L.save; $("eSubmit").disabled = false;
     // bog'lash
     if ($("f-prod")) combo("f-prod", () => (o.products || []).map(p => ({ v: p.name, key: p.key, side: `${p.stock} ${p.unit}`, p })), it => { form.sel.product = it.p; showProd(); });
-    if ($("f-party")) combo("f-party", () => ((k === "inflow" ? o.suppliers : o.recipients) || []).map(v => ({ v })), () => { form.newParty = false; });
-    if ($("f-store") && $("f-store").tagName === "INPUT") combo("f-store", () => (o.stores || []).map(v => ({ v })));
+    if ($("f-party")) combo("f-party", () => ((k === "inflow" ? o.suppliers : o.recipients) || []).map(v => ({ v })), () => { form.newParty = false; if (k === "inflow") storeTyped("f-party", true); });
+    if ($("f-store") && $("f-store").tagName === "INPUT") combo("f-store", () => (o.stores || []).map(v => ({ v })), () => storeTyped("f-store"));
+    if (k === "debt_purchase") storeChips("f-store", o.store_chips || o.stores || []);
+    if (k === "inflow") storeChips("f-party", o.store_chips || []);
+    if (k === "debt_pay" && $("f-store-chips")) {                       // ✅ Qarz yopish: ochiq qarzli do'konlar — 1 bosish
+      const sel = $("f-store"), list = o.open_debts || [];
+      const draw = () => { $("f-store-chips").innerHTML = list.slice(0, 12).map((x, i) => `<button type="button" data-i="${i}" class="${sel.value === x.store ? "on" : ""}">${ico("store")}${esc(x.label)} <b>${compact(x.debt)}</b></button>`).join(""); };
+      $("f-store-chips").onclick = e => { const b = e.target.closest("button"); if (!b) return; haptic(); sel.value = list[Number(b.dataset.i)].store; draw(); };
+      sel.addEventListener("change", draw); draw();
+    }
     ["f-price", "f-amount"].forEach(id => { if ($(id)) $(id).addEventListener("input", () => { form.confirmed = false; moneyPreview(id); }); });
     if ($("f-prod")) $("f-prod").addEventListener("input", () => { form.sel.product = null; showProd(); });
     const nb = $("f-nb"); if (nb) { const t = () => { const on = !nb.querySelector(".sw").classList.contains("on"); nb.querySelector(".sw").classList.toggle("on", on); nb.setAttribute("aria-checked", on); haptic(); };
       nb.onclick = t; nb.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); t(); } }; }
     setTimeout(() => { const f = $("eform").querySelector("input:not([type=date]), select"); if (f && isDesk()) f.focus(); }, 300);
+  }
+  // 🏪 do'kon chiplari: 6 ta standart -> oxirgi ishlatilgan; yozilganda jonli filtr + server moslik maslahati
+  // kirill/lotin farqisiz kalit (server: search.normalize + store_resolver fold) — «kromka» -> «Фарход кромка»
+  const CYR = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "j", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r",
+    с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "s", ч: "ch", ш: "sh", щ: "sh", ъ: "", ы: "i", ь: "", э: "e", ю: "yu", я: "ya", ў: "o", қ: "k", ғ: "g", ҳ: "x" };
+  const skey = v => [...String(v || "").toLowerCase()].map(c => CYR[c] ?? c).join("").replace(/[‘’ʻ`']/g, "")
+    .replace(/sh/g, "s").replace(/ch/g, "c").replace(/kh|h/g, "x").replace(/q/g, "k").replace(/w/g, "v").replace(/yu/g, "u").replace(/ya/g, "a")
+    .replace(/yo/g, "o").replace(/ye/g, "e").replace(/c/g, "s").replace(/y/g, "i").replace(/ks/g, "x").replace(/ou/g, "u")
+    .replace(/[^a-z0-9]+/g, " ").replace(/(.)\1+/g, "$1").trim();
+  function storeChips(id, names) {
+    const el = $(id), box = $(id + "-chips"); if (!el || !box) return;
+    const all = [...new Set((names || []).filter(Boolean))];
+    const draw = () => {
+      const q = skey(el.value), cur = all.find(n => skey(n) === q);
+      const hits = q && !cur ? all.filter(n => skey(n).includes(q) || q.split(" ").some(w => w.length >= 3 && skey(n).includes(w))) : all;
+      const list = (hits.length ? hits : all).slice(0, 12);
+      box.innerHTML = list.map(n => `<button type="button" class="${cur === n ? "on" : ""}" data-v="${esc(n)}">${ico("store")}${esc(n)}</button>`).join("");
+    };
+    box.onclick = e => { const b = e.target.closest("button"); if (!b) return; haptic(); el.value = b.dataset.v; form.newParty = false; draw(); storeTyped(id, true); };
+    el.addEventListener("input", () => { form.newParty = false; draw(); storeTyped(id); });
+    el._chips = draw; draw();
+  }
+  function storeTyped(id, picked) {
+    const el = $(id), hint = $(id + "-hint"); if (!el || !hint) return;
+    if (el._chips) el._chips();
+    clearTimeout(storeTyped.t);
+    const q = el.value.trim();
+    if (!q) { hint.className = "shint"; hint.innerHTML = ""; return; }
+    if (picked) { hint.className = "shint ok"; hint.innerHTML = `${ico("checkCircle")}<span>${esc(L.stKnown)}: <b>${esc(q)}</b></span>`; return; }
+    storeTyped.t = setTimeout(async () => {
+      try {
+        const res = await fetch("api/store_match?q=" + encodeURIComponent(q), { headers: { "X-Telegram-Init-Data": tg ? tg.initData : "" } });
+        const j = await res.json(); if (!j.ok || el.value.trim() !== q) return;
+        if (j.level === "exact" || j.level === "high") {
+          hint.className = "shint ok"; hint.innerHTML = `${ico("checkCircle")}<span>${esc(L.stKnown)}: <b>${esc(j.canonical)}</b></span>`;
+        } else if (j.level === "medium") nearHint(id, q, j.canonical);
+        else { hint.className = "shint"; hint.innerHTML = `${ico("plus")}<span>${esc(L.stNew)}</span>`; }
+      } catch (e) {}
+    }, 260);
+  }
+  function nearHint(id, raw, canon, resubmit) {
+    const el = $(id), hint = $(id + "-hint"); if (!el || !hint) return false;
+    hint.className = "shint near";
+    hint.innerHTML = `${ico("alert")}<span>${esc(L.stNearQ.replace("{r}", raw).replace("{c}", canon))}</span>
+      <button type="button" data-a="yes">${esc(L.stYes.replace("{c}", canon))}</button><button type="button" class="alt" data-a="new">${esc(L.stAddNew)}</button>`;
+    hint.onclick = e => { const b = e.target.closest("button"); if (!b) return; haptic();
+      if (b.dataset.a === "yes") { el.value = canon; form.newParty = false; } else form.newParty = true;
+      hint.className = "shint ok"; hint.innerHTML = `${ico(b.dataset.a === "yes" ? "checkCircle" : "plus")}<span>${esc(b.dataset.a === "yes" ? `${L.stKnown}: ${canon}` : L.stNew)}</span>`;
+      if (el._chips) el._chips();
+      if (resubmit) submitEntry(); };
+    return true;
   }
   function showProd() {
     const p = form.sel.product, info = $("f-prod-info"); if (!info) return;
@@ -1856,6 +1939,10 @@
       }
       notifyH("error");
       if (j.error === "ask000") { const id = $("f-price") && val("f-price") ? "f-price" : "f-amount"; moneyPreview(id); err.textContent = L.add000; return; }
+      if (j.error === "near_store") {                                  // 🔍 «Balki «Мобах»?» — ✅ Ha / ➕ Yangi
+        const id = k === "inflow" ? "f-party" : "f-store";
+        if (nearHint(id, j.raw || val(id), j.canonical, true)) { err.textContent = ""; return; }
+      }
       if (j.error === "new_party" || j.error === "ambiguous_party") {
         if (j.candidates && j.candidates.length) err.textContent = `${L.ambQ}: ${j.candidates.join(", ")}`;
         const ok = await confirmAsk(j.candidates && j.candidates.length ? `${L.newPartyQ}\n(${j.candidates.join(", ")})` : L.newPartyQ);

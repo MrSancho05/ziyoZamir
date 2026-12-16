@@ -25,7 +25,8 @@ router = Router(name="menus")
 
 
 class MnCb(CallbackData, prefix="mn"):
-    """a = st (hisob varaqasi) | ro (yangi yil) | rok (tasdiq); i — do'kon indeksi; y — yil."""
+    """a = st (do'kon hisoboti) | sp (PDF hisob varaqasi) | ov (umumiy) | ro (yangi yil) | rok (tasdiq);
+    i — do'kon indeksi; y — yil."""
     a: str
     i: int = 0
     y: int = 0
@@ -130,8 +131,10 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
             lines.append(t["debts_menu_closed"].format(store=escape(b.store), date=_d(b.last_closed)))
     rows = [[InlineKeyboardButton(text=f"📄 {b.store}"[:60], callback_data=MnCb(a="st", i=i).pack())]
             for i, b in enumerate(bals[:30])]
+    overall = [[InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())]]
     await message.answer("\n".join(lines) + "\n\n" + t["debts_menu_hint"],
-                         reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + _manage_rows(t, user) + rows))
+                         reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + overall
+                                                           + _manage_rows(t, user) + rows))
 
 
 # ---------------- 🏪 Do'kon qarzi / ✅ Qarz yopish (tugmalar: Boss, Admin, Sklad) ----------------
@@ -179,16 +182,28 @@ async def debt_ops_pick(callback: CallbackQuery, callback_data: MnCb, t: Dict[st
         await callback.answer(t["no_permission"], show_alert=True)
         return
     await callback.answer()
-    bals = await debts.balances(include_closed=True)
-    if callback_data.a == "dc":
-        bals = [b for b in bals if b.debt > 0.009]
-        if not bals:
-            await callback.message.answer(t["dm_none_open"])
-            return
+    bals = await _pick_list(debts, callback_data.a)
+    if not bals:
+        await callback.message.answer(t["dm_none_open"])
+        return
     rows = [[InlineKeyboardButton(text=(f"🏪 {b.store} — {_n(b.debt)}" if b.debt > 0.009 else f"🏪 {b.store}")[:60],
                                   callback_data=MnCb(a=callback_data.a + "s", i=i).pack())]
             for i, b in enumerate(bals[:40])]
     await callback.message.answer(t["dm_pick_store"], reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+async def _pick_list(debts, action: str):
+    """🏪 Tugmalar ro'yxati: «dp» (Do'kon qarzi) — kanonik reyestr tartibida (6 ta standart -> oxirgi ishlatilgan ->
+    alifbo), yangi qo'shilgan do'kon ham darhol ko'rinadi; «dc» (Qarz yopish) — faqat qarzi borlar."""
+    bals = await debts.balances(include_closed=True)
+    if action in ("dc", "dcs"):
+        return [b for b in bals if b.debt > 0.009]
+    from app.services.supplier_debts import StoreBalance, _key
+    by_key = {_key(b.store): b for b in bals}
+    order = await debts.ordered_stores() if hasattr(debts, "ordered_stores") else [b.store for b in bals]
+    out = [by_key.get(_key(n)) or StoreBalance(n, 0.0, 0.0, "") for n in order]
+    seen = {_key(b.store) for b in out}
+    return out + [b for b in bals if _key(b.store) not in seen]
 
 
 @router.callback_query(MnCb.filter(F.a.in_({"dps", "dcs"})))
@@ -198,9 +213,7 @@ async def debt_ops_store(callback: CallbackQuery, callback_data: MnCb, t: Dict[s
     if not has_permission(user.role, perm) or debts is None:
         await callback.answer(t["no_permission"], show_alert=True)
         return
-    bals = await debts.balances(include_closed=True)
-    if callback_data.a == "dcs":
-        bals = [b for b in bals if b.debt > 0.009]
+    bals = await _pick_list(debts, callback_data.a)
     if callback_data.i >= len(bals):
         await callback.answer(t["wh_expired"], show_alert=True)
         return
@@ -274,6 +287,37 @@ _register_money()
 
 
 @router.callback_query(MnCb.filter(F.a == "st"))
+async def store_report(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User, debts=None,
+                       settings=None) -> None:
+    """🏪 Do'kon hisoboti (matn): jami olingan, to'langan, qolgan qarz, oxirgi operatsiya / yopilish, tarix."""
+    from app.services.store_debt_report import format_store, store_summary
+    if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    bals = await debts.balances(include_closed=True)
+    if callback_data.i >= len(bals):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer()
+    rep = await store_summary(debts, bals[callback_data.i].store)
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=t["btn_store_pdf"], callback_data=MnCb(a="sp", i=callback_data.i).pack()),
+        InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())]])
+    await callback.message.answer(format_store(t, rep), reply_markup=kb)
+
+
+@router.callback_query(MnCb.filter(F.a == "ov"))
+async def overall_report(callback: CallbackQuery, t: Dict[str, str], user: User, debts=None) -> None:
+    """📊 Barcha do'konlar: jami olingan / to'langan / qolgan qarz + har bir do'kon va oxirgi sanasi."""
+    from app.services.store_debt_report import format_overall, overall_summary
+    if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    await callback.answer()
+    await callback.message.answer(format_overall(t, await overall_summary(debts)))
+
+
+@router.callback_query(MnCb.filter(F.a == "sp"))
 async def statement(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User, debts=None,
                     settings=None) -> None:
     if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:

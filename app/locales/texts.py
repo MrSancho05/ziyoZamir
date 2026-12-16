@@ -2096,7 +2096,7 @@ _V18_TEXTS = {
         "debts_menu_line": "🔴 <b>{store}</b> — {debt:uzs} <i>(joriy sikl: olingan {bought:uzs}, to'langan {paid:uzs})</i>",
         "debts_menu_closed": "✅ {store} — qarz yo'q · oxirgi yopilgan: {date}",
         "debts_menu_empty": "💳 Hali do'konlar qarzi yozilmagan.",
-        "debts_menu_hint": "📄 Do'kon nomini bosing — oxirgi yopilgandan keyingi hisob varaqasi (PDF).",
+        "debts_menu_hint": "📄 Do'kon nomini bosing — jami olingan, to'langan, qolgan qarz va operatsiyalar tarixi (PDF ham).",
         "st_title": "{store} — hisob varaqasi",
         "st_since": "Oxirgi yopilgan sanadan keyin: {date}",
         "st_all": "Barcha yozuvlar (hali yopilmagan)",
@@ -2157,7 +2157,7 @@ _V18_TEXTS = {
         "debts_menu_line": "🔴 <b>{store}</b> — {debt:uzs} <i>(текущий цикл: куплено {bought:uzs}, оплачено {paid:uzs})</i>",
         "debts_menu_closed": "✅ {store} — долга нет · последнее закрытие: {date}",
         "debts_menu_empty": "💳 Долгов магазинам пока нет.",
-        "debts_menu_hint": "📄 Нажмите на магазин — акт сверки после последнего закрытия (PDF).",
+        "debts_menu_hint": "📄 Нажмите на магазин — куплено, оплачено, остаток долга и история операций (есть PDF).",
         "st_title": "{store} — акт сверки",
         "st_since": "После последнего закрытия: {date}",
         "st_all": "Все записи (ещё не закрывались)",
@@ -2918,6 +2918,58 @@ _V34_TEXTS = {
     },
 }
 for _lang, _texts in _V34_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
+# ---------------- v36 🏪 kanonik do'konlar, «Balki ...?» va to'liq qarz hisobotlari ----------------
+_V36_TEXTS = {
+    "uz": {
+        "store_near_q": "🔍 «{raw}» topilmadi. Balki «{canonical}» do'konini nazarda tutdingizmi?",
+        "store_near_yes": "✅ Ha, {canonical}",
+        "store_near_new": "➕ Yangi do'kon sifatida qo'shish",
+        "sr_title": "🏪 <b>{store}</b> — do'kon hisoboti",
+        "sr_bought": "🛒 Jami olingan: <b>{v:uzs}</b>",
+        "sr_paid": "💸 To'langan qismi: <b>{v:uzs}</b>",
+        "sr_debt": "🔴 Qolgan joriy qarz: <b>{v:uzs}</b>",
+        "sr_debt_zero": "✅ Qolgan joriy qarz: <b>{v:uzs}</b>",
+        "sr_last_op": "📅 Oxirgi operatsiya: <b>{date}</b>",
+        "sr_last_closed": "✅ Oxirgi yopilgan sana: <b>{date}</b>",
+        "sr_history": "🧾 <b>Operatsiyalar tarixi</b> ({n} ta):",
+        "sr_line_buy": "{date} · 🛒 {desc} — <b>+{amount:uzs}</b> · qoldiq {bal:uzs}",
+        "sr_line_pay": "{date} · 💸 {desc} — <b>−{amount:uzs}</b> · qoldiq {bal:uzs}",
+        "sr_more": "<i>… yana {n} ta oldingi yozuv (📄 PDF da batafsil)</i>",
+        "sr_empty": "<i>Hali operatsiyalar yo'q.</i>",
+        "or_title": "💳 <b>Barcha do'konlar — umumiy hisobot</b>",
+        "or_totals": "🛒 Jami olingan: <b>{bought:uzs}</b>\n💸 Jami to'langan: <b>{paid:uzs}</b>\n🔴 Jami qolgan qarz: <b>{debt:uzs}</b>",
+        "or_line": "{icon} <b>{store}</b> — olingan {bought:uzs} · to'langan {paid:uzs} · qarz <b>{debt:uzs}</b> · oxirgi: {date}",
+        "or_none": "<i>Hali do'konlar qarzi yozilmagan.</i>",
+        "btn_store_pdf": "📄 PDF hisob varaqasi",
+        "btn_overall_report": "📊 Umumiy hisobot",
+    },
+    "ru": {
+        "store_near_q": "🔍 «{raw}» не найден. Возможно, вы имели в виду магазин «{canonical}»?",
+        "store_near_yes": "✅ Да, {canonical}",
+        "store_near_new": "➕ Добавить как новый магазин",
+        "sr_title": "🏪 <b>{store}</b> — отчёт по магазину",
+        "sr_bought": "🛒 Всего куплено: <b>{v:uzs}</b>",
+        "sr_paid": "💸 Всего оплачено: <b>{v:uzs}</b>",
+        "sr_debt": "🔴 Текущий долг: <b>{v:uzs}</b>",
+        "sr_debt_zero": "✅ Текущий долг: <b>{v:uzs}</b>",
+        "sr_last_op": "📅 Последняя операция: <b>{date}</b>",
+        "sr_last_closed": "✅ Дата последнего закрытия: <b>{date}</b>",
+        "sr_history": "🧾 <b>История операций</b> ({n}):",
+        "sr_line_buy": "{date} · 🛒 {desc} — <b>+{amount:uzs}</b> · остаток {bal:uzs}",
+        "sr_line_pay": "{date} · 💸 {desc} — <b>−{amount:uzs}</b> · остаток {bal:uzs}",
+        "sr_more": "<i>… ещё {n} более ранних записей (подробно в 📄 PDF)</i>",
+        "sr_empty": "<i>Операций пока нет.</i>",
+        "or_title": "💳 <b>Все магазины — общий отчёт</b>",
+        "or_totals": "🛒 Всего куплено: <b>{bought:uzs}</b>\n💸 Всего оплачено: <b>{paid:uzs}</b>\n🔴 Общий текущий долг: <b>{debt:uzs}</b>",
+        "or_line": "{icon} <b>{store}</b> — куплено {bought:uzs} · оплачено {paid:uzs} · долг <b>{debt:uzs}</b> · последняя: {date}",
+        "or_none": "<i>Долгов магазинам пока нет.</i>",
+        "btn_store_pdf": "📄 Акт сверки (PDF)",
+        "btn_overall_report": "📊 Общий отчёт",
+    },
+}
+for _lang, _texts in _V36_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus

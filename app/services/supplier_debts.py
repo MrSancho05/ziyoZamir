@@ -58,6 +58,16 @@ CREATE TABLE IF NOT EXISTS supplier_stores (
     name        TEXT PRIMARY KEY,
     created_at  INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS stores (
+    name        TEXT PRIMARY KEY,
+    skey        TEXT NOT NULL,
+    is_default  INTEGER NOT NULL DEFAULT 0,
+    priority    INTEGER NOT NULL DEFAULT 100,
+    hidden      INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL,
+    last_used   INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_stores_skey ON stores (skey);
 """
 SIMILAR = 0.84                       # do'kon nomlari o'xshashligi (dublikat ogohlantirish)
 RETRY_DELAYS = (0.5, 1.0, 2.0)       # ⏳ 429 / 503: qisqa eksponensial kutish (amal darajasida, idempotent)
@@ -211,12 +221,8 @@ class SupplierDebtService:
                     {"updateSheetProperties": {"properties": {"sheetId": ws.id,
                                                               "gridProperties": {"frozenRowCount": 1}},
                                                "fields": "gridProperties.frozenRowCount"}}]
-                date_col = 0 if title.startswith(LEDGER_TAB) else 4
-                requests.append({"repeatCell": {
-                    "range": {"sheetId": ws.id, "startRowIndex": 1, "startColumnIndex": date_col,
-                              "endColumnIndex": date_col + 1},
-                    "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "dd.mm.yyyy"}}},
-                    "fields": "userEnteredFormat.numberFormat"}})
+                from app.services.sheet_dates import date_format_request
+                requests += [date_format_request(ws.id, c) for c in self._date_cols(title)]   # 📅 dd.MM.yyyy
                 from app.services.sheet_format import build_requests
                 requests += build_requests(title, ws.id, [list(headers)])     # 💵 pul ustunlari: #,##0" uzs"
                 ss.batch_update({"requests": requests})
@@ -294,9 +300,10 @@ class SupplierDebtService:
                              f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})",
                              f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
                              f"=B{sr}-C{sr}",
-                             f"=IFERROR(MAXIFS('{lt}'!A:A,'{lt}'!B:B,A{sr}),\"\")",
+                             self._last_op_formula(lt, sr),
                              f'=IF(D{sr}>0,"Долг","Закрыт")']],
                            f"A{sr}:F{sr}", value_input_option=ValueInputOption.user_entered)
+            self._format_summary_dates_sync(summary, [sr])
         return r
 
     # ---------------- jurnal qatorini topish / o'zgartirish (Google Sheets) ----------------
@@ -339,7 +346,8 @@ class SupplierDebtService:
             return f"{int(m[3]):04d}-{int(m[2]):02d}-{int(m[1]):02d}"
         if re.fullmatch(r"\d{4,6}(\.\d+)?", s):
             return SupplierDebtService._cell_day(float(s))
-        return s
+        from app.services.sheet_dates import to_iso
+        return to_iso(s) or s                               # «46,372 uzs» (pul formatli sana) -> ISO
 
     @staticmethod
     def _values(ws) -> List[List[Any]]:
@@ -562,8 +570,9 @@ class SupplierDebtService:
                                     value_input_option=ValueInputOption.raw)
                 self._paint_sync(ledger, rows, GREEN)
         sr = self._summary_row_sync(store)
-        self._ws(self.summary_tab, SUMMARY_HEADERS).update([[day.isoformat()]], f"G{sr}",
-                                                      value_input_option=ValueInputOption.user_entered)
+        summary = self._ws(self.summary_tab, SUMMARY_HEADERS)
+        summary.update([[day.isoformat()]], f"G{sr}", value_input_option=ValueInputOption.user_entered)
+        self._format_summary_dates_sync(summary, [sr])
         return found
 
     def _reopen_sync(self, store: str, entries: List["DebtEntry"], last_closed: str) -> List[Tuple[int, int]]:
@@ -590,8 +599,9 @@ class SupplierDebtService:
             if tab == self.ledger_tab:
                 found += rows
         sr = self._summary_row_sync(store)
-        self._ws(self.summary_tab, SUMMARY_HEADERS).update([[last_closed or ""]], f"G{sr}",
-                                                      value_input_option=ValueInputOption.user_entered)
+        summary = self._ws(self.summary_tab, SUMMARY_HEADERS)
+        summary.update([[last_closed or ""]], f"G{sr}", value_input_option=ValueInputOption.user_entered)
+        self._format_summary_dates_sync(summary, [sr])
         return [(i, r) for i, r, _p in found]
 
     async def _reopen_if_broken(self, store: str, closed_on: str) -> int:
@@ -651,14 +661,92 @@ class SupplierDebtService:
                          f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})",
                          f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
                          f"=B{sr}-C{sr}",
-                         f"=IFERROR(MAXIFS('{lt}'!A:A,'{lt}'!B:B,A{sr}),\"\")",
+                         self._last_op_formula(lt, sr),
                          f'=IF(D{sr}>0,"Долг","Закрыт")']],
                        f"A{sr}:F{sr}", value_input_option=ValueInputOption.user_entered)
+        self._format_summary_dates_sync(summary, [sr])
         return sr
+
+    # ---------------- 📅 sana ustunlari: hech qachon «46,372 uzs» emas ----------------
+    @staticmethod
+    def _date_cols(title: str) -> Tuple[int, ...]:
+        """Sana ustunlari (0 dan): jurnal — A (Дата); «Баланс магазинов» — E (Последняя операция), G (закрытие)."""
+        return (0,) if title.startswith(LEDGER_TAB) else (4, 6)
+
+    @staticmethod
+    def _last_op_formula(lt: str, sr: int) -> str:
+        """«Последняя операция»: oxirgi yozuv sanasi (yozuv yo'q — bo'sh, 30.12.1899 emas)."""
+        mx = f"MAXIFS('{lt}'!A:A,'{lt}'!B:B,A{sr})"
+        return f'=IFERROR(IF({mx}=0,"",{mx}),"")'
+
+    def _format_summary_dates_sync(self, ws, rows: List[int]) -> None:
+        """Shu qator(lar)ning E va G kataklari — DATE «dd.MM.yyyy» (qo'shni B:D pul formatini meros qilmaydi)."""
+        from app.services.sheet_dates import date_format_request
+        reqs = [date_format_request(ws.id, c, r - 1, r) for r in sorted(set(rows)) for c in (4, 6)]
+        if not reqs:
+            return
+        try:
+            self._sheets.spreadsheet.batch_update({"requests": reqs})
+        except Exception:
+            logger.warning("«Баланс магазинов» sana formatini qo'yib bo'lmadi", exc_info=True)
+
+    def _repair_dates_sync(self) -> Dict[str, int]:
+        """🛠 Idempotent: «Баланс магазинов» (E, G) va «Долги магазинам» (A) dagi «46,372 uzs» / 46372 kataklari ->
+        haqiqiy sana (ISO, USER_ENTERED), so'ng butun sana ustunlari DATE «dd.MM.yyyy». Formulalar tegilmaydi.
+        📥 Приход / 📤 Расход «Дата» ustuni ham DATE formatiga keltiriladi."""
+        from app.services.sheet_dates import date_format_request, plan_date_repairs
+        out = {"fixed": 0, "formats": 0}
+        reqs: List[Dict[str, Any]] = []
+        for title, headers in ((self.summary_tab, SUMMARY_HEADERS), (self.ledger_tab, LEDGER_HEADERS)):
+            ws = self._ws(title, headers)
+            try:
+                values = ws.get_all_values(value_render_option=ValueRenderOption.formula)
+            except TypeError:
+                values = ws.get_all_values()
+            cols = self._date_cols(title)
+            fixes = plan_date_repairs(values, cols)
+            if fixes:
+                ws.batch_update(fixes, value_input_option=ValueInputOption.user_entered)
+                out["fixed"] += len(fixes)
+            reqs += [date_format_request(ws.id, c) for c in cols]
+        wh = getattr(self, "warehouse", None)
+        for tab in (getattr(wh, "inflow_tab", None), getattr(wh, "outflow_tab", None)):
+            if not tab:
+                continue
+            try:
+                ws = self._sheets.spreadsheet.worksheet(tab)
+                head = ws.get_values("A1:Z5")
+            except Exception:
+                continue
+            for r, row in enumerate(head or []):
+                c = next((i for i, h in enumerate(row) if str(h).strip().casefold() == "дата"), None)
+                if c is not None:
+                    reqs.append(date_format_request(ws.id, c, r + 1))
+                    break
+        if reqs:
+            self._sheets.spreadsheet.batch_update({"requests": reqs})
+            out["formats"] = len(reqs)
+        return out
+
+    async def repair_store_balance_dates(self) -> Dict[str, int]:
+        """Ishga tushishda (main.py): «46,372 uzs» -> «16.12.2026». Xato — jim (keyingi ishga tushishda qayta)."""
+        await self.ensure()
+        try:
+            res = await self._sheets.run(self._repair_dates_sync)
+            logger.info("📅 Sana kataklari tuzatildi: %s", res)
+            return res
+        except Exception:
+            logger.warning("📅 Sana kataklarini tuzatib bo'lmadi", exc_info=True)
+            return {"fixed": 0, "formats": 0}
 
     def _rename_sync(self, old: str, new: str) -> Dict[str, int]:
         out: Dict[str, int] = {}
         for title, headers in self._all_year_tabs():        # 📅 arxiv (yashirin) yillar ham — yozuvlar topilsin
+            if title not in (self.ledger_tab, self.summary_tab):
+                try:
+                    self._sheets.spreadsheet.worksheet(title)
+                except WorksheetNotFound:
+                    continue                                    # yo'q yil varag'i yaratilmaydi
             ws = self._ws(title, headers)
             col = 1 if title.startswith(LEDGER_TAB) else 0
             data = [{"range": rowcol_to_a1(i + 1, col + 1), "values": [[new]]}
@@ -773,35 +861,198 @@ class SupplierDebtService:
         return res
 
     # ---------------- amallar ----------------
-    async def canonical_store(self, name: str) -> str:
-        """Mavjud do'kon nomi (katta-kichik harf, kirill/lotin farqisiz) yoki yangi nom."""
-        name = " ".join(str(name or "").split())[:60]
+    async def canonical_store(self, name: str, new_store: bool = False) -> str:
+        """Saqlangan kanonik nom (dublikat yaratilmaydi): «Mobaks» -> «Мобах», «Rustam do'kon» -> «Рустам докон».
+        new_store=True — foydalanuvchi «➕ Yangi do'kon» ni tanlagan: faqat yozuvi aynan bir xil nom birlashtiriladi."""
         from app.services.resolve import FOOD_STORE, is_food
+        from app.services.store_resolver import clean_name, store_key
+        name = clean_name(name)
         if is_food(name):                                   # 🥗 «oziq-ovqat qarzi» -> «Озиқ-овқат» hisobi
             return FOOD_STORE
-        exact, _similar = await self.find_store(name, include_suppliers=True)   # «Akfa do'konidan» -> «Akfa Plust»
+        if new_store:
+            k = store_key(name)
+            return next((s for s in await self.stores() if store_key(s) == k), name)
+        m = await self.match_store(name)
+        if m.is_known:
+            return m.canonical
+        if m.needs_confirm:
+            return name                                     # o'rta moslik: avval foydalanuvchidan so'raladi
+        exact, _similar = await self.find_store(name, include_suppliers=True)   # Справочник «Поставщики» / Приход
         return exact or name
 
+    async def match_store(self, name: str):
+        """🔍 resolve_store_name: EXACT / HIGH (jim) / MEDIUM («Balki ...?») / NEW."""
+        from app.services.resolve import FOOD_STORE
+        from app.services.store_resolver import resolve_store_name
+        names = [s for s in await self.stores() if _key(s) != _key(FOOD_STORE)]
+        return resolve_store_name(name, names)
+
     async def stores(self) -> List[str]:
-        """Barcha do'konlar: ro'yxatga olinganlar (xaridsiz ham) + jurnaldagilar."""
+        """Barcha do'konlar: kanonik reyestr (`stores`) + ro'yxatga olinganlar (xaridsiz ham) + jurnaldagilar."""
         await self.ensure()
         out: Dict[str, str] = {}
-        for r in await self._db.fetchall("SELECT name FROM supplier_stores ORDER BY name"):
+        hidden = set()
+        for r in await self._db.fetchall("SELECT name, hidden FROM stores ORDER BY priority, name"):
+            if r["hidden"]:
+                hidden.add(_key(r["name"]))
+                continue
             out.setdefault(_key(r["name"]), r["name"])
+        for r in await self._db.fetchall("SELECT name FROM supplier_stores ORDER BY name"):
+            if _key(r["name"]) not in hidden:
+                out.setdefault(_key(r["name"]), r["name"])
         for r in await self._db.fetchall("SELECT DISTINCT store FROM supplier_debts"):
             out.setdefault(_key(r["store"]), r["store"])
         return list(out.values())
+
+    async def ordered_stores(self, include_food: bool = False) -> List[str]:
+        """⚡ Tezkor tanlov (Dashboard chiplari, bot tugmalari): 6 ta standart -> oxirgi ishlatilganlar -> alifbo."""
+        from app.services.resolve import FOOD_STORE
+        from app.services.store_resolver import order_stores
+        await self.ensure()
+        used: Dict[str, int] = {}
+        for r in await self._db.fetchall("SELECT name, last_used FROM stores"):
+            used[r["name"]] = int(r["last_used"] or 0)
+        for r in await self._db.fetchall("SELECT store, MAX(created_at) AS t FROM supplier_debts GROUP BY store"):
+            used[r["store"]] = max(used.get(r["store"], 0), int(r["t"] or 0))
+        names = [s for s in await self.stores() if include_food or _key(s) != _key(FOOD_STORE)]
+        return order_stores(names, used)
+
+    async def _registry_add(self, name: str, is_default: bool = False, priority: int = 100) -> str:
+        """Reyestrga (SQLite `stores`) — idempotent; yashirilgan bo'lsa qayta ko'rinadi. Qaytaradi: saqlangan nom."""
+        from app.services.store_resolver import clean_name, store_key
+        await self.ensure()
+        name = clean_name(name)
+        k = store_key(name)
+        if not k:
+            return name
+        row = await self._db.fetchone("SELECT name FROM stores WHERE skey = ?", (k,))
+        if row is not None:
+            await self._db.execute("UPDATE stores SET hidden = 0, is_default = MAX(is_default, ?), "
+                                   "priority = MIN(priority, ?) WHERE skey = ?", (int(is_default), priority, k))
+            return row["name"]
+        await self._db.execute("INSERT OR IGNORE INTO stores (name, skey, is_default, priority, hidden, created_at, "
+                               "last_used) VALUES (?, ?, ?, ?, 0, ?, 0)",
+                               (name, k, int(is_default), priority, int(time.time())))
+        return name
+
+    async def _touch_store(self, name: str) -> None:
+        from app.services.store_resolver import store_key
+        k = store_key(name)
+        if await self._db.fetchone("SELECT 1 FROM stores WHERE skey = ?", (k,)) is None:
+            await self._registry_add(name)
+        await self._db.execute("UPDATE stores SET last_used = ? WHERE skey = ?", (int(time.time()), k))
+
+    # ---------------- 🏪 6 ta kanonik do'kon + taxalluslarni birlashtirish ----------------
+    def _summary_names_sync(self) -> List[str]:
+        try:
+            ws = self._sheets.spreadsheet.worksheet(self.summary_tab)
+        except WorksheetNotFound:
+            return []
+        return [str(r[0]).strip() for i, r in enumerate(ws.get_all_values()) if i > 0 and r and str(r[0]).strip()]
+
+    def _ensure_summary_rows_sync(self, names: List[str]) -> int:
+        """«Баланс магазинов»: yo'q qatorlar (SUMIFS formulalari, qarz 0) — bitta o'qish bilan."""
+        have = {_key(n) for n in self._summary_names_sync()}
+        added = 0
+        for n in names:
+            if _key(n) not in have:
+                self._summary_row_sync(n)
+                have.add(_key(n))
+                added += 1
+        return added
+
+    def _dedupe_summary_sync(self, store: str) -> int:
+        """Bir do'konning ikki qatori (masalan «Mobaks» -> «Мобах» dan keyin): formula (SUMIFS) yoki bo'sh nusxa
+        o'chiriladi; qo'lda kiritilgan summali qator HECH QACHON o'chirilmaydi (jami saqlanadi)."""
+        ws = self._ws(self.summary_tab, SUMMARY_HEADERS)
+        try:
+            values = ws.get_all_values(value_render_option=ValueRenderOption.formula)
+        except TypeError:
+            values = ws.get_all_values()
+        rows = [i + 1 for i, r in enumerate(values) if i > 0 and r and _key(r[0]) == _key(store)]
+        if len(rows) < 2:
+            return 0
+
+        def manual(r: int) -> bool:
+            row = values[r - 1]
+            cells = [row[c] if c < len(row) else "" for c in (1, 2, 3)]
+            return any(not str(v).startswith("=") and self._num(v) > 0.009 for v in cells)
+
+        keep = next((r for r in rows if manual(r)), rows[0])
+        drop = [r for r in rows if r != keep and not manual(r)]
+        self._delete_rows_sync(self.summary_tab, SUMMARY_HEADERS, drop)
+        return len(drop)
+
+    async def merge_store_aliases(self) -> Dict[str, str]:
+        """🔗 O'rnatilgan taxalluslar («Mobaks» / «Мобакс» -> «Мобах» ...): SQLite, «Долги магазинам»,
+        «Баланс магазинов» (mavjud jami saqlanadi — qator nomi o'zgaradi, ikkinchi qator yaratilmaydi), Справочник."""
+        from app.services.store_resolver import alias_of
+        await self.ensure()
+        names = list(await self.stores())
+        try:
+            names += await self._sheets.run(self._summary_names_sync)
+        except Exception:
+            logger.warning("«Баланс магазинов» nomlarini o'qib bo'lmadi", exc_info=True)
+        done: Dict[str, str] = {}
+        for n in dict.fromkeys(names):
+            canon = alias_of(n)
+            if not canon or n == canon or n in done:
+                continue
+            try:
+                await self.rename_store(n, canon)
+                await self._sheets.run(self._dedupe_summary_sync, canon)
+                done[n] = canon
+                logger.info("🔗 Do'kon taxallusi birlashtirildi: «%s» -> «%s»", n, canon)
+            except Exception:
+                logger.exception("«%s» ni «%s» bilan birlashtirib bo'lmadi", n, canon)
+        return done
+
+    async def seed_canonical_stores(self) -> Dict[str, Any]:
+        """Ishga tushishda (idempotent): avval taxalluslar birlashtiriladi, so'ng 6 ta kanonik do'kon reyestrga
+        (SQLite `stores`), «Баланс магазинов» (qarz 0 qator) va Справочник «Поставщики» ga yoziladi."""
+        from app.services.store_resolver import CANONICAL_STORES
+        await self.ensure()
+        merged = await self.merge_store_aliases()
+        hidden = {_key(r["name"]) for r in await self._db.fetchall("SELECT name FROM stores WHERE hidden = 1")}
+        seeded = [n for n in CANONICAL_STORES if _key(n) not in hidden]
+        for i, n in enumerate(CANONICAL_STORES):
+            if _key(n) in hidden:
+                continue                                    # 🗑 foydalanuvchi o'chirgan — qayta tiklanmaydi
+            await self._registry_add(n, is_default=True, priority=i)
+            await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
+                                   (n, int(time.time())))
+        added = 0
+        try:
+            added = await self._sheets.run(self._ensure_summary_rows_sync, seeded)
+        except Exception:
+            logger.warning("«Баланс магазинов» ga kanonik do'konlarni yozib bo'lmadi", exc_info=True)
+        wh = getattr(self, "warehouse", None)
+        if wh is not None:
+            try:
+                have = {_key(x) for x in await self._sheets.run(wh._supplier_list_sync)}
+                for n in seeded:
+                    if _key(n) not in have:
+                        await self._dir_sync("add", n)
+            except Exception:
+                logger.warning("Справочник «Поставщики» ni tekshirib bo'lmadi", exc_info=True)
+        if added or merged:
+            cache_bus.invalidate_all()
+        return {"seeded": seeded, "summary_rows": added, "merged": merged}
 
     async def find_store(self, name: str, include_suppliers: bool = False) -> Tuple[Optional[str], List[str]]:
         """(mos do'kon yoki None, o'xshash nomlar): kirill/lotin, qo'shimchalar («Akfa do'konidan»), prefiks va
         Levenshtein >= 0.72 (app/services/resolve.py). include_suppliers — Справочник «Поставщики» va Приход
         tarixidagi do'konlar ham (qarz yozuvi hali bo'lmasa ham o'sha nom olinadi)."""
         from app.services.resolve import FOOD_STORE, is_food, resolve
+        from app.services.store_resolver import resolve_store_name
         if not _key(name):
             return None, []
         if is_food(name):                                   # 🥗 «Oziq-ovqat» / «Озиқ-овқат» / «продукты»
             return FOOD_STORE, []
         names = await self.stores()
+        m = resolve_store_name(name, [n for n in names if _key(n) != _key(FOOD_STORE)])
+        if m.is_known:                                      # «Mobaks» -> «Мобах», «Qorasaroy» -> «Корасарой»
+            return m.canonical, [m.canonical] + m.others
         exact, similar = resolve(name, names)
         if exact or not include_suppliers:
             return exact, similar
@@ -814,7 +1065,7 @@ class SupplierDebtService:
     async def register_store(self, name: str) -> str:
         """🏪 Yangi do'kon (xaridsiz ham): SQLite + «Баланс магазинов» (qarz 0) + Справочник «Поставщики»."""
         await self.ensure()
-        name = " ".join(str(name or "").split())[:60]
+        name = await self._registry_add(name)               # 🏪 kanonik reyestr: tezkor tanlov + avtomatik moslik
         await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
                                (name, int(time.time())))
         await self._sheets.run(self._summary_row_sync, name)
@@ -990,6 +1241,7 @@ class SupplierDebtService:
                 await self._db.execute("DELETE FROM supplier_stores WHERE name = ?", (r["name"],))
         await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at, last_closed) VALUES (?, ?, ?)",
                                (new, int(time.time()), closed or None))
+        await self._registry_rename(old, new)
         await self._dir_sync("rename", old, new)
         res["sqlite"] = n
         cache_bus.invalidate_all()
@@ -1020,9 +1272,28 @@ class SupplierDebtService:
         for r in await self._db.fetchall("SELECT name FROM supplier_stores"):
             if _key(r["name"]) == _key(store):
                 await self._db.execute("DELETE FROM supplier_stores WHERE name = ?", (r["name"],))
+        from app.services.store_resolver import store_key
+        await self._db.execute("UPDATE stores SET hidden = 1 WHERE skey = ?", (store_key(store),))   # qayta seed qilinmaydi
         await self._dir_sync("del", store)
         cache_bus.invalidate_all()
         return {"ledger_rows": n_led, "summary_rows": n_sum, "sqlite": len(ids)}
+
+    async def _registry_rename(self, old: str, new: str) -> None:
+        from app.services.store_resolver import clean_name, store_key
+        ko, kn = store_key(old), store_key(new)
+        row = await self._db.fetchone("SELECT * FROM stores WHERE skey = ?", (ko,))
+        target = await self._db.fetchone("SELECT * FROM stores WHERE skey = ?", (kn,))
+        if row is None:
+            if target is None:
+                await self._registry_add(new)
+            return
+        if target is not None and ko != kn:                 # «Mobaks» -> «Мобах» (mavjud): eski yozuv olib tashlanadi
+            await self._db.execute("UPDATE stores SET last_used = MAX(last_used, ?), hidden = 0 WHERE skey = ?",
+                                   (int(row["last_used"] or 0), kn))
+            await self._db.execute("DELETE FROM stores WHERE skey = ?", (ko,))
+            return
+        await self._db.execute("UPDATE stores SET name = ?, skey = ?, hidden = 0 WHERE skey = ?",
+                               (clean_name(new), kn, ko))
 
     async def entry_by_tx(self, tx_id: str) -> Optional[DebtEntry]:
         await self.ensure()
@@ -1043,11 +1314,15 @@ class SupplierDebtService:
         return out
 
     async def record(self, day: date, store: str, description: str, purchase: float, paid: float,
-                     who: str, tx_id: Optional[str] = None) -> StoreBalance:
+                     who: str, tx_id: Optional[str] = None, new_store: bool = False) -> StoreBalance:
         await self.ensure()
-        store = await self.canonical_store(store)
+        store = await self.canonical_store(store, new_store=new_store)
+        known = any(_key(s) == _key(store) for s in await self.stores())
         async with self._mx:
             await self._record_locked(day, store, description, purchase, paid, who, tx_id)
+        await self._touch_store(store)                       # ⚡ tezkor tanlovda yuqoriga + reyestrda saqlanadi
+        if not known:
+            await self._dir_sync("add", store)               # 🏪 yangi do'kon — Справочник «Поставщики» ham
         bal = await self.balance(store)
         if paid and bal.debt <= 0.009:
             await self.close_cycle(store, day)               # ✅ qarz to'liq yopildi
@@ -1122,8 +1397,8 @@ class SupplierDebtService:
         return ""
 
     async def purchase(self, day: date, store: str, description: str, amount: float, who: str,
-                       tx_id: Optional[str] = None) -> StoreBalance:
-        return await self.record(day, store, description, amount, 0, who, tx_id=tx_id)
+                       tx_id: Optional[str] = None, new_store: bool = False) -> StoreBalance:
+        return await self.record(day, store, description, amount, 0, who, tx_id=tx_id, new_store=new_store)
 
     async def pay(self, day: date, store: str, amount: float, who: str, note: str = "To'lov") -> StoreBalance:
         return await self.record(day, store, note, 0, amount, who)

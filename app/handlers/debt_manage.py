@@ -131,12 +131,44 @@ async def store_add_name(message: Message, t: Dict[str, str], user: User, state:
     if len(name) < 2:
         await message.answer(t["dg_name_bad"])
         return
+    matcher = getattr(debts, "match_store", None)
+    m = await matcher(name) if matcher else None       # 🔍 «Mobaks» -> «Мобах» (dublikat yaratilmaydi)
+    if m is not None and m.is_known:
+        await message.answer(t["dg_name_exists"].format(name=escape(m.canonical)))
+        return
+    if m is not None and m.needs_confirm:
+        await state.update_data(dg_new_name=name, dg_near=m.canonical)
+        await message.answer(t["store_near_q"].format(raw=escape(name), canonical=escape(m.canonical)),
+                             reply_markup=_kb([[_b(t["store_near_yes"].format(canonical=m.canonical), a="nsy")],
+                                               [_b(t["store_near_new"], a="nsn")],
+                                               [_b(t["dg_btn_cancel"], a="sm")]]))
+        return
     exact, _similar = await debts.find_store(name)
     if exact:
         await message.answer(t["dg_name_exists"].format(name=escape(exact)))
         return
     await state.clear()
     await _draft(message, t, user, "store_add", {"name": name}, t["ai_d_store_add"].format(store=escape(name)))
+
+
+@router.callback_query(DmCb.filter(F.a.in_({"nsy", "nsn"})))
+async def store_add_near(callback: CallbackQuery, callback_data: DmCb, t: Dict[str, str], user: User,
+                         state: FSMContext, debts=None) -> None:
+    """✅ Ha, «Мобах» — mavjud do'kon ishlatiladi | ➕ Yangi do'kon sifatida qo'shish (o'xshash nomga bog'lanmaydi)."""
+    if not await _guard(callback, t, user, debts):
+        return
+    data = await state.get_data()
+    name, near = data.get("dg_new_name"), data.get("dg_near")
+    await state.clear()
+    await callback.answer()
+    if not name:
+        await callback.message.answer(t["wh_expired"])
+        return
+    if callback_data.a == "nsy":
+        await callback.message.answer(t["dg_name_exists"].format(name=escape(near or name)))
+        return
+    await _draft(callback.message, t, user, "store_add", {"name": name, "force": True},
+                 t["ai_d_store_add"].format(store=escape(name)))
 
 
 @router.callback_query(DmCb.filter(F.a.in_({"sr", "sd"})))

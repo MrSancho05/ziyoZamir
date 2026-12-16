@@ -137,6 +137,14 @@ async def main() -> None:
         logging.exception("🔄 Qarzlarni Google Sheets bilan solishtirib bo'lmadi (Admin tugmasi bilan qayta)")
     warehouse.debts = debts
     debts.warehouse = warehouse                        # 🏪 Справочник «Поставщики» va Приход bilan sinxron
+    try:                                               # 🏪 6 ta kanonik do'kon + «Mobaks» -> «Мобах» (idempotent)
+        await debts.seed_canonical_stores()
+    except Exception:
+        logging.exception("🏪 Kanonik do'konlarni yozib bo'lmadi (keyingi ishga tushishda qayta)")
+    try:                                               # 📅 «46,372 uzs» -> «16.12.2026» + sana ustunlari dd.MM.yyyy
+        await debts.repair_store_balance_dates()
+    except Exception:
+        logging.exception("📅 Sana kataklarini tuzatib bo'lmadi")
     if warehouse.other is not None:                    # 🥗 oziq-ovqat xarajati -> «Озиқ-овқат» qarzi
         from app.services.food_report import FoodMirror
         warehouse.other.food_mirror = FoodMirror(debts)

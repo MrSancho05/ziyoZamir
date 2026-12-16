@@ -1262,6 +1262,11 @@ class WarehouseService:
                                     "startColumnIndex": c, "endColumnIndex": c + 1},
                     "pasteType": "PASTE_FORMULA",
                 }})
+        date_col = _find_col(header, "Дата")
+        if date_col is not None and title in (self.inflow_tab, self.outflow_tab):
+            # 📅 «Дата» — har doim DATE «dd.MM.yyyy» (qo'shni pul ustunidan «46,372 uzs» meros qilinmaydi)
+            from app.services.sheet_dates import date_format_request
+            requests.append(date_format_request(ws.id, date_col, first - 1, first - 1 + n))
         if title == self.inventory_tab:
             # 💵 Остатки: Средняя цена / Сумма остатка / Сумма расхода — har yozuvda «500,000 uzs» (shu batch ichida)
             from app.services.sheet_format import inventory_requests

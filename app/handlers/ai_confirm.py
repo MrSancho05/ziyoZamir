@@ -282,7 +282,11 @@ async def _execute_store_crud(draft: Draft, t: Dict[str, str], debts, shop=None)
     """🏪 Do'kon va qarz yozuvlari CRUD (Долги магазинам + Баланс магазинов + Справочник + Приход + SQLite)."""
     p, kind = draft.payload, draft.kind
     if kind == "store_add":
-        exact, _sim = await debts.find_store(p["name"])
+        if p.get("force"):                          # ➕ «Yangi do'kon sifatida» — faqat aynan bir xil nom to'xtatadi
+            from app.services.store_resolver import store_key
+            exact = next((s for s in await debts.stores() if store_key(s) == store_key(p["name"])), None)
+        else:
+            exact, _sim = await debts.find_store(p["name"])
         if exact:
             raise DraftFailed(t["ai_fail_exists"].format(name=escape(exact)))
         name = await debts.register_store(p["name"])
@@ -446,7 +450,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             raise DraftFailed(t["ai_fail_generic"])
         day = date.fromisoformat(p["iso"])
         if kind == "debt_purchase":
-            bal = await debts.purchase(day, p["store"], p["description"], float(p["amount"]), user.full_name)
+            extra = {"new_store": True} if p.get("new_store") else {}     # 🆕 o'xshash nomga bog'lanmaydi
+            bal = await debts.purchase(day, p["store"], p["description"], float(p["amount"]), user.full_name, **extra)
             await _debt_alert(bot, repo, "debt_alert_purchase", user, bal.store, p["description"], float(p["amount"]),
                               day, bal.debt)
             return t["ai_done_debt_purchase"].format(debt=_n(bal.debt))
@@ -964,6 +969,16 @@ PICK_TTL = 15 * 60
 PICKS: Dict[str, Dict[str, Any]] = {}
 
 
+def store_pick_kb(t: Dict[str, str], key: str, pk: Dict[str, Any]) -> InlineKeyboardMarkup:
+    """🔍 «Balki «Мобах»?» — [✅ Ha, Мобах] | [➕ Yangi do'kon sifatida qo'shish] (+ ❌ Bekor)."""
+    rows = [[InlineKeyboardButton(text=t["store_near_yes"].format(canonical=pk["canon"])[:60],
+                                  callback_data=AiPickCb(k=key, i=0).pack())]]
+    if pk.get("new_args"):
+        rows.append([InlineKeyboardButton(text=t["store_near_new"], callback_data=AiPickCb(k=key, i=1).pack())])
+    rows.append([InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiPickCb(k=key, i=-1).pack())])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def pick_kb(t: Dict[str, str], key: str, options: List[str]) -> InlineKeyboardMarkup:
     rows, row = [], []
     for i, opt in enumerate(options):
@@ -984,6 +999,10 @@ async def send_picks(message: Message, t: Dict[str, str], user_id: int, picks: L
     for pk in picks[:3]:
         key = secrets.token_hex(4)
         PICKS[key] = dict(pk, uid=user_id, ts=now)
+        if pk.get("kind") == "store":
+            await message.answer(t["store_near_q"].format(raw=escape(pk["raw"]), canonical=escape(pk["canon"])),
+                                 reply_markup=store_pick_kb(t, key, pk))
+            continue
         product = pk["args"].get("product", "")
         await message.answer(t["ai_pick_recipient"].format(product=escape(str(product)),
                                                            qty=pk["args"].get("quantity", "")),
@@ -1002,6 +1021,8 @@ async def on_pick(callback: CallbackQuery, callback_data: AiPickCb, t: Dict[str,
         return
     PICKS.pop(callback_data.k, None)
     await callback.answer()
+    if pk.get("kind") == "store" and callback_data.i == 1 and not pk.get("new_args"):
+        callback_data = AiPickCb(k=callback_data.k, i=-1)
     if callback_data.i < 0 or callback_data.i >= len(pk["options"]):
         try:
             await callback.message.edit_text(t["ai_cancelled"])
@@ -1018,6 +1039,8 @@ async def on_pick(callback: CallbackQuery, callback_data: AiPickCb, t: Dict[str,
               master_name=getattr(user, "master_name", None) or "")
     ctx.money_ok = True
     args = dict(pk["args"], **{pk["param"]: choice})
+    if pk.get("kind") == "store" and callback_data.i == 1:
+        args.update(pk.get("new_args") or {})          # ➕ yangi do'kon: o'xshash nomga bog'lanmaydi
     res = await ai_agent.run_tool(pk["tool"], args, ctx)
     if ctx.drafts:
         await send_drafts(callback.message, t, ctx.drafts)

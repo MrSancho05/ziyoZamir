@@ -199,6 +199,12 @@ def _clean(value: Any, limit: int = 120) -> str:
     return s[:limit]
 
 
+def _key_eq(a: str, b: str) -> bool:
+    """Do'kon nomlari yozuvdan qat'i nazar bir xilmi («Мобах» == «mobax»)."""
+    from app.services.store_resolver import store_key
+    return store_key(a) == store_key(b)
+
+
 def _neg(lang: str, name: str, stock: Any, unit: str, qty: Any) -> str:
     """❌ Qoldiq manfiy bo'lib qolishi — foydalanuvchi tilida (karta yaratilmaydi)."""
     return get_texts(lang)["neg_stock_block"].format(product=localize_product_name(name, lang), stock=_n(max(stock, 0)),
@@ -719,8 +725,11 @@ class AIAgent:
                   "start_date": {"type": S, "description": "Davr boshi YYYY-MM-DD (xarajat / davomat uchun)"},
                   "end_date": {"type": S, "description": "Davr oxiri YYYY-MM-DD"}},
                  ["report", "file_format"], _perm(Permission.DOWNLOAD_REPORTS), self._t_export),
-            Tool("get_supplier_debts", "💳 Barcha yetkazib beruvchi do'konlar (xaridsiz ro'yxatga olinganlari ham) va "
-                 "balanslari: jami xarid, to'langan, qolgan qarz. store berilsa — faqat shu do'kon.",
+            Tool("get_supplier_debts", "💳 Do'konlar qarzi hisoboti. store BO'LMASA — umumiy hisobot: barcha do'konlar "
+                 "bo'yicha jami olingan (Всего куплено), jami to'langan, jami qolgan qarz + har bir do'kon va oxirgi "
+                 "operatsiya sanasi. store BERILSA (har qanday yozuvda: «Mobaks», «Qorasaroy», «Rustam do'kon») — "
+                 "shu do'kon: jami olingan, to'langan qismi, qolgan joriy qarz, oxirgi operatsiya, oxirgi yopilgan "
+                 "sana va xronologik operatsiyalar tarixi. Javobda sanalar DD.MM.YYYY, summalar 500,000 uzs.",
                  {"store": {"type": S, "description": "Do'kon nomi (ixtiyoriy)"}},
                  [], _perm(Permission.VIEW_DEBTS), self._t_debts),
             Tool("get_store_statement", "📄 Do'kon hisob varaqasi (PDF): FAQAT oxirgi qarz yopilgan sanadan KEYINGI "
@@ -788,7 +797,9 @@ class AIAgent:
                  "(bozorlik, bozorcha, продукты) — bu tool EMAS, draft_shop_expense (mode=add).",
                  {"store": {"type": S, "description": "Do'kon nomi"},
                   "amount": {"type": S, "description": "Summa so'mda (3 200 000)"},
-                  "description": {"type": S, "description": "Nima olingani (qisqa)"}, "date": day},
+                  "description": {"type": S, "description": "Nima olingani (qisqa)"}, "date": day,
+                  "new_store": {"type": S, "description": "yes — foydalanuvchi «➕ Yangi do'kon» deb tasdiqlagan "
+                                                          "(o'xshash saqlangan nomga bog'lanmaydi)"}},
                  ["store", "amount"], _writer(Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS),
                  self._w_debt_purchase, True),
             Tool("draft_store_payment", "💳 Do'kon (yoki 🥗 «Озиқ-овқат» hisobi) qarziga to'lov qoralamasi. amount bo'lmasa yoki «yopildi» — butun "
@@ -2047,19 +2058,66 @@ class AIAgent:
 
     # ---- 💳 do'kon qarzlari ----
     async def _t_debts(self, ctx: Ctx, store: str = "") -> Any:
+        """💳 Umumiy (store yo'q) yoki bitta do'kon hisoboti — bot tugmalari bilan BIR XIL (store_debt_report)."""
         if self._debts is None:
             return {"error": "not configured"}
-        balances = await self._debts.balances(include_closed=bool(store))
-        if store:
-            q = normalize(store).replace(" ", "")
-            balances = [b for b in balances if q in normalize(b.store).replace(" ", "")] or balances
-        total = sum(b.debt for b in balances if b.debt > 0)
-        return {"total_debt_sum": _r(total), "stores_with_debt": len([b for b in balances if b.debt > 0]),
-                "stores": [{"store": b.store, "purchased": _r(b.purchased), "paid": _r(b.paid), "debt": _r(b.debt),
-                            "last": b.last_day, "last_closed": b.last_closed or None,
-                            "cycle_purchased": _r(b.cycle_purchased), "cycle_paid": _r(b.cycle_paid)}
-                           for b in balances],
-                "note": "debt = only the current cycle (after last_closed); use get_store_statement for item details"}
+        from app.services import store_debt_report as SR
+        overall = await SR.overall_summary(self._debts)
+        totals = {"total_purchased": _r(overall["total_purchased"]), "total_paid": _r(overall["total_paid"]),
+                  "total_debt_sum": _r(overall["total_debt"]), "stores_with_debt": overall["stores_with_debt"]}
+        if _clean(store, 60):
+            matcher = getattr(self._debts, "match_store", None)
+            m = await matcher(_clean(store, 60)) if matcher else None
+            if m is not None and m.needs_confirm:
+                return {"error": "store not found exactly", "did_you_mean": m.canonical,
+                        "question": _plain(get_texts(ctx.lang)["store_near_q"].format(raw=_clean(store, 60),
+                                                                                      canonical=m.canonical)),
+                        "note": "Ask the user this exact question; do not guess."}
+            name = await SR.resolve(self._debts, _clean(store, 60))
+            if not name:
+                return {"error": "store not found", "stores": (await self._debts.ordered_stores())[:20], **totals}
+            rep = await SR.store_summary(self._debts, name, history_limit=60)
+            return {"report": "store", "store": rep["store"], "purchased": _r(rep["purchased"]),
+                    "paid": _r(rep["paid"]), "remaining_debt": _r(rep["debt"]),
+                    "last_operation": rep["last_operation"] or None, "last_closed": rep["last_closed"] or None,
+                    "status": rep["status"], "operations": rep["operations"],
+                    "history": [{"date": h["date"], "type": h["type"], "description": h["description"],
+                                 "amount": _r(h["amount"]), "balance_after": _r(h["balance"])}
+                                for h in rep["history"]],
+                    "overall": totals,
+                    "note": "history is chronological (oldest first); dates DD.MM.YYYY"}
+        return {"report": "overall", **totals,
+                "stores": [{"store": x["store"], "purchased": _r(x["purchased"]), "paid": _r(x["paid"]),
+                            "remaining_debt": _r(x["debt"]), "debt": _r(x["debt"]), "last": x["last_operation"],
+                            "last_operation": x["last_operation"] or None,
+                            "last_closed": x["last_closed"] or None, "status": x["status"]}
+                           for x in overall["stores"]],
+                "note": "remaining_debt = max(0, purchased - paid); dates DD.MM.YYYY"}
+
+    # ---- 🔍 do'kon nomi: «Balki «Мобах» ni nazarda tutdingizmi?» (1 bosishli tanlov) ----
+    def _store_pick(self, ctx: Ctx, tool: str, args: Dict[str, Any], param: str, raw: str, canon: str,
+                    new_args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        args = {k: v for k, v in args.items() if v not in (None, "")}
+        if any(pk["tool"] == tool and pk["args"] == args for pk in ctx.picks):
+            return {"status": "awaiting_user_choice"}
+        ctx.picks.append({"tool": tool, "args": args, "param": param, "options": [canon, raw], "kind": "store",
+                          "raw": raw, "canon": canon, "new_args": new_args})
+        return {"status": "awaiting_user_choice", "did_you_mean": canon,
+                "note": "Buttons «✅ Ha, {0}» / «➕ Yangi do'kon» were shown. Do NOT ask in text and do not call "
+                        "again.".format(canon)}
+
+    async def _store_arg(self, ctx: Ctx, tool: str, args: Dict[str, Any], param: str = "store",
+                         allow_new: bool = True):
+        """(kanonik nom, None) yoki (None, tanlov natijasi). EXACT / HIGH — jim; MEDIUM — tugmalar; NEW — o'zi."""
+        raw = _clean(args.get(param), 60)
+        if allow_new and str(args.get("new_store") or "").strip().lower() in ("yes", "ha", "да", "true", "1"):
+            return await self._debts.canonical_store(raw, new_store=True), None
+        matcher = getattr(self._debts, "match_store", None)
+        m = await matcher(raw) if matcher else None
+        if m is not None and m.needs_confirm:
+            return None, self._store_pick(ctx, tool, args, param, raw, m.canonical,
+                                          {"new_store": "yes"} if allow_new else None)
+        return await self._debts.canonical_store(raw), None
 
     # ---- 🏪 do'konlar va qarz yozuvlari: CRUD ----
     def _debt_json(self, e, lang: str) -> Dict[str, Any]:
@@ -2176,13 +2234,23 @@ class AIAgent:
         name = _clean(name, 60)
         if len(name) < 2:
             return {"error": "store name required"}
-        exact, similar = await self._debts.find_store(name)
-        if exact:
-            return {"error": "already_exists", "store": exact}
-        if similar and str(force or "").strip().lower() not in ("yes", "ha", "да", "true", "1"):
-            return {"error": "similar stores exist — ask the user (use force=yes to add anyway)", "similar": similar}
+        forced = str(force or "").strip().lower() in ("yes", "ha", "да", "true", "1")
+        matcher = getattr(self._debts, "match_store", None)
+        m = await matcher(name) if matcher else None
+        if m is not None and (m.level == "exact" or (m.is_known and not forced)):
+            return {"error": "already_exists", "store": m.canonical}
+        if m is not None and m.needs_confirm and not forced:
+            return self._store_pick(ctx, "create_supplier_store", {"name": name}, "name", name, m.canonical,
+                                    {"force": "yes"})
+        if not forced:
+            exact, similar = await self._debts.find_store(name)
+            if exact:
+                return {"error": "already_exists", "store": exact}
+            if similar:
+                return {"error": "similar stores exist — ask the user (use force=yes to add anyway)",
+                        "similar": similar}
         card = t["ai_d_store_add"].format(store=_esc(name, quote=False))
-        return self._draft(ctx, "store_add", {"name": name}, card)
+        return self._draft(ctx, "store_add", {"name": name, "force": forced}, card)
 
     async def _need_store(self, store: str):
         exact, similar = await self._debts.find_store(_clean(store, 60))
@@ -2273,7 +2341,7 @@ class AIAgent:
         return self._draft(ctx, "debt_del", {"id": e.id, "expect": [e.store, e.purchase, e.paid]}, card)
 
     async def _w_debt_purchase(self, ctx: Ctx, store: str = "", amount: Any = None, description: str = "",
-                               date: str = "") -> Any:
+                               date: str = "", new_store: str = "") -> Any:
         if self._debts is None:
             return {"error": "not configured"}
         t = get_texts(ctx.lang)
@@ -2295,19 +2363,28 @@ class AIAgent:
                 desc = f"{store}: {desc}"[:200]
             canon = FOOD_STORE
         else:
-            canon = await self._debts.canonical_store(store)
+            canon, pick = await self._store_arg(ctx, "draft_store_purchase",
+                                                {"store": store, "amount": amount, "description": description,
+                                                 "date": date, "new_store": new_store})
+            if pick is not None:
+                return pick
         cur = await self._debts.balance(canon)
         card = t["ai_d_debt_purchase"].format(store=_esc(canon), desc=_esc(desc), amount=_n(value),
                                               date=day.strftime("%d.%m.%Y"), old=_n(cur.debt),
                                               new=_n(cur.debt + value))
-        return self._draft(ctx, "debt_purchase", {"store": canon, "amount": value, "description": desc,
-                                                  "iso": day.isoformat()}, card)
+        payload = {"store": canon, "amount": value, "description": desc, "iso": day.isoformat()}
+        if hasattr(self._debts, "match_store") and not any(_key_eq(canon, s) for s in await self._debts.stores()):
+            payload["new_store"] = True                     # 🆕 tasdiqlangach reyestr + Sheets ga yoziladi
+        return self._draft(ctx, "debt_purchase", payload, card)
 
     async def _w_debt_payment(self, ctx: Ctx, store: str = "", amount: Any = None, date: str = "") -> Any:
         if self._debts is None:
             return {"error": "not configured"}
         t = get_texts(ctx.lang)
-        canon = await self._debts.canonical_store(_clean(store, 60))
+        canon, pick = await self._store_arg(ctx, "draft_store_payment", {"store": store, "amount": amount,
+                                                                          "date": date}, allow_new=False)
+        if pick is not None:
+            return pick
         cur = await self._debts.balance(canon)
         if cur.debt <= 0:
             return {"error": "this store has no debt", "store": canon}
@@ -2412,7 +2489,10 @@ class AIAgent:
             return {"error": "not configured"}
         from app.services.month_words import find_month
         t = get_texts(ctx.lang)
-        canon = await self._debts.canonical_store(_clean(store, 60))
+        canon, pick = await self._store_arg(ctx, "draft_close_debt", {"store": store, "mode": mode, "month": month,
+                                                                       "year": year}, allow_new=False)
+        if pick is not None:
+            return pick
         months = await self._debts.month_debts(canon)
         if not months:
             return {"error": "this store has no debt", "store": canon}

@@ -772,11 +772,15 @@ class EntryService:
             except Exception:
                 logger.warning("Dashboard: Справочник (%s) o'qilmadi", kind, exc_info=True)
                 out[key] = []
-        out["stores"], out["open_debts"] = [], []
+        out["stores"], out["open_debts"], out["store_chips"] = [], [], []
+        if self.debts is not None and any(caps["can"].get(k) for k in ("debts", "debt_purchase", "debt_pay", "inflow")):
+            try:                                     # ⚡ tezkor tanlov: 6 ta standart -> oxirgi ishlatilgan -> alifbo
+                out["store_chips"] = (await self.debts.ordered_stores())[:40]
+            except Exception:
+                logger.warning("Dashboard: do'kon chiplari o'qilmadi", exc_info=True)
         if self.debts is not None and (caps["can"].get("debts") or caps["can"].get("debt_purchase")):
             try:
-                from app.services.resolve import FOOD_STORE
-                out["stores"] = [s for s in await self.debts.stores() if s.casefold() != FOOD_STORE.casefold()]
+                out["stores"] = list(out["store_chips"])
                 if caps["can"].get("debt_pay"):
                     out["open_debts"] = [{"store": b.store, "debt": round(b.debt),
                                           "label": category_label(FOOD_STORE, lang)
@@ -787,6 +791,25 @@ class EntryService:
         out["categories"] = [{"key": c, "label": category_label(c, lang)} for c, _uz, _ru in DEFAULT_CATEGORIES
                              if not is_food_label(c)]
         return out
+
+    async def _store_match(self, name: str):
+        if self.debts is None or not str(name or "").strip():
+            return None
+        matcher = getattr(self.debts, "match_store", None)
+        if matcher is None:
+            return None
+        try:
+            return await matcher(name)
+        except Exception:
+            logger.warning("Dashboard: do'kon nomini solishtirib bo'lmadi", exc_info=True)
+            return None
+
+    async def store_match(self, name: str) -> Dict[str, Any]:
+        """⚡ Jonli maslahat (yozayotganda): {level: exact|high|medium|new, canonical, score}."""
+        m = await self._store_match(name)
+        if m is None:
+            return {"ok": True, "level": "new", "canonical": None, "score": 0}
+        return {"ok": True, "level": m.level, "canonical": m.canonical, "score": round(m.score, 3)}
 
     async def build(self, user, body: Dict[str, Any], t: Dict[str, str]):
         """Forma -> Draft. Xato — EntryError(kod)."""
@@ -813,6 +836,11 @@ class EntryService:
                 supplier = _clean(body.get("party"), 60)
                 if not supplier:
                     raise EntryError("need_supplier")
+                near = await self._store_match(supplier)          # 🏪 «Mobaks» -> «Мобах» (kanonik reyestr)
+                if near is not None and near.is_known:
+                    supplier = near.canonical
+                elif near is not None and near.needs_confirm and not body.get("new_party"):
+                    raise EntryError("near_store", canonical=near.canonical, raw=supplier)
                 canon, similar = await wh.resolve_name(SUPPLIER, supplier)
                 if canon:
                     supplier = canon
@@ -875,9 +903,20 @@ class EntryService:
             value = parse_amount(amount_raw, confirmed)
             if is_food(store) and self.shop is not None:
                 return await food(value, desc)
-            canon = await self.debts.canonical_store(store)
-            return draft("debt_purchase", {"store": canon, "amount": value,
-                                           "description": desc or t["ai_debt_default_desc"], "iso": day.isoformat()})
+            fresh = bool(body.get("new_party"))
+            if not fresh and not is_food(store):
+                near = await self._store_match(store)            # 🔍 o'rta moslik — avval so'raladi
+                if near is not None and near.needs_confirm:
+                    raise EntryError("near_store", canonical=near.canonical, raw=store)
+            canon = (await self.debts.canonical_store(store, new_store=True) if fresh
+                     else await self.debts.canonical_store(store))
+            payload = {"store": canon, "amount": value, "description": desc or t["ai_debt_default_desc"],
+                       "iso": day.isoformat()}
+            from app.services.store_resolver import store_key
+            if hasattr(self.debts, "match_store") and not any(store_key(x) == store_key(canon)
+                                                              for x in await self.debts.stores()):
+                payload["new_store"] = True                     # 🆕 reyestr + Справочник + Баланс магазинов
+            return draft("debt_purchase", payload)
         canon = await self.debts.canonical_store(store)        # ✅ Qarz yopish
         cur = await self.debts.balance(canon)
         if cur.debt <= 0.5:
@@ -1063,6 +1102,19 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
             return web.json_response({"ok": False, "error": "server"}, status=500)
         return web.json_response(out, headers={"Cache-Control": "no-store"})
 
+    async def store_match(request: web.Request) -> web.Response:
+        error = await authorize(request)
+        if error:
+            return deny(error)
+        if ops() is None:
+            return web.json_response({"ok": False, "error": "not_configured"}, status=503)
+        try:
+            out = await ops().store_match(_clean(request.query.get("q"), 60))
+        except Exception:
+            logger.exception("Dashboard: /api/store_match")
+            return web.json_response({"ok": False, "error": "server"}, status=500)
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
     async def entry(request: web.Request) -> web.Response:
         error = await authorize(request)
         if error:
@@ -1179,6 +1231,7 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
     app.router.add_get("/dashboard", page)
     app.router.add_get("/api/dashboard", api)
     app.router.add_get("/api/options", options)
+    app.router.add_get("/api/store_match", store_match)   # 🔍 «Mobaks» -> «Мобах» jonli maslahat
     app.router.add_post("/api/entry", entry)
     app.router.add_get("/api/report", report)
     app.router.add_post("/api/export", export)          # 📨 PDF / CSV -> Telegram chat (Dashboard tugmalari)
