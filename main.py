@@ -200,6 +200,9 @@ async def main() -> None:
     access = AccessMiddleware(repo, store)       # store: 🎭 Rolni sinash
     dp.message.outer_middleware(access)
     dp.callback_query.outer_middleware(access)
+    # 🔄 eskirgan pastki klaviatura — keyingi xabarda /start siz yangilanadi (AccessMiddleware dan keyin)
+    from app.services.keyboard_refresh import KeyboardRefreshMiddleware
+    dp.message.outer_middleware(KeyboardRefreshMiddleware(repo))
 
     dp.include_router(router)
 

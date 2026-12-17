@@ -152,7 +152,7 @@ class Database:
             if "worker_name" not in cols:      # eski bazani yangilash
                 self._conn.execute("ALTER TABLE users ADD COLUMN worker_name TEXT")
             # 📱 telefon (bir marta tasdiqlanadi) va 🧰 Usta profili (Справочник «Мастера» dagi ism)
-            for col in ("phone TEXT", "master_name TEXT"):
+            for col in ("phone TEXT", "master_name TEXT", "last_kb_sig TEXT"):
                 if col.split()[0] not in cols:
                     self._conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
             # 👤 audit: kim kiritdi (ID, ism, @username, telefon)

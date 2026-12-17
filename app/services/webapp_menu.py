@@ -84,6 +84,9 @@ async def watch_webapp_url(bot: Bot, repo: UserRepository, interval: float = 30.
                     logger.warning("📊 Dashboard manzili sozlanmagan (WEBAPP_URL / data/webapp_url.txt): "
                                    "tugmalar ko'rsatilmaydi, foydalanuvchiga ogohlantirish chiqadi")
                 last = url
+                # 🔄 pastki klaviatura: imzo o'zgargan foydalanuvchilarga bitta jim xabar (o'zgarmasa — hech narsa)
+                from app.services.keyboard_refresh import refresh_keyboards
+                await refresh_keyboards(bot, repo, url)
         except asyncio.CancelledError:
             raise
         except Exception:

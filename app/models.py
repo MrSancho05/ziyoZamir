@@ -27,6 +27,7 @@ class User:
     real_role: Role | None = None    # 🎭 Rolni sinash: admin vaqtincha boshqa rolda bo'lsa — haqiqiy roli
     phone: str | None = None         # 📱 tasdiqlangan telefon raqami (audit)
     master_name: str | None = None   # 🧰 Usta: Справочник «Мастера» dagi ism (chiqimda oluvchi)
+    last_kb_sig: str | None = None   # 🔄 oxirgi yuborilgan pastki klaviatura imzosi (keyboard_refresh)
 
     @property
     def is_active(self) -> bool:

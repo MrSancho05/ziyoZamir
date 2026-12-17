@@ -21,6 +21,7 @@ def _to_user(row: sqlite3.Row) -> User:
         worker_name=row["worker_name"],
         phone=row["phone"] if "phone" in row.keys() else None,
         master_name=row["master_name"] if "master_name" in row.keys() else None,
+        last_kb_sig=row["last_kb_sig"] if "last_kb_sig" in row.keys() else None,
     )
 
 
@@ -70,6 +71,10 @@ class UserRepository:
 
     async def set_master_name(self, user_id: int, name: str | None) -> None:
         await self._db.execute("UPDATE users SET master_name = ? WHERE id = ?", (name or None, user_id))
+
+    async def set_kb_sig(self, user_id: int, sig: str | None) -> None:
+        """🔄 Pastki klaviatura shu imzo bilan yuborildi (qayta ishga tushishda takror yuborilmaydi)."""
+        await self._db.execute("UPDATE users SET last_kb_sig = ? WHERE id = ?", (sig, user_id))
 
     async def all_users(self) -> list[User]:
         return [_to_user(r) for r in await self._db.fetchall(f"SELECT * FROM users {_ORDER}")]
