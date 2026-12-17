@@ -630,11 +630,15 @@ class Pipeline(unittest.TestCase):
                 self.assertLess(abs(run(debts.balance(store)).debt - debt), 1, store)
             rows = dict((r[0], i) for i, r in summary_rows(book))
             s = SD.SUMMARY_TAB
-            self.assertEqual(shown(book, s, rows["Корасарой"], 4), "16.12.2026")      # Последняя операция
+
+            def last_op(store):          # undated AI drafts use «today»: derive from SQLite, not the calendar
+                days = [e.day for e in run(debts.entries(store))]
+                return date.fromisoformat(max(days)).strftime("%d.%m.%Y")
+            self.assertEqual(shown(book, s, rows["Корасарой"], 4), last_op("Корасарой"))   # Последняя операция
             self.assertEqual(shown(book, s, rows["Корасарой"], 6), "16.12.2026")      # закрытие
             self.assertEqual(value(book, s, rows["Корасарой"], 5), "Закрыт")
             self.assertEqual((value(book, s, rows["Мобах"], 5), shown(book, s, rows["Мобах"], 6)), ("Долг", ""))
-            self.assertEqual(shown(book, s, rows["Мобах"], 4), "16.12.2026")
+            self.assertEqual(shown(book, s, rows["Мобах"], 4), last_op("Мобах"))
             self.assertEqual(shown(book, s, rows[NEW7], 3), "550,000 uzs")
             led = tab(book, SD.LEDGER_TAB)
             last = max(i for i, r in enumerate(led.grid) if any(str(x).strip() for x in r)) + 1
