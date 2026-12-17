@@ -1,0 +1,11 @@
+[Unit]
+Description=Ziyo Zamir: sync Cloudflare quick-tunnel URL to the bot
+After=network-online.target ziyo_tunnel.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=APP_DIR=/home/opc/ziyoZamir
+Environment=PORT=8080
+ExecStart=/home/opc/ziyoZamir/scripts/sync_tunnel_url.sh
+TimeoutStartSec=180

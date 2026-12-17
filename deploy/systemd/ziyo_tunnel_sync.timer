@@ -1,0 +1,12 @@
+[Unit]
+Description=Run ziyo_tunnel_sync every 2 minutes
+
+[Timer]
+OnActiveSec=90s
+OnBootSec=60s
+OnUnitActiveSec=2min
+AccuracySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

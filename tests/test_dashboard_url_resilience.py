@@ -399,6 +399,29 @@ class TunnelScript(unittest.TestCase):
                              "BOT_TOKEN=1:x\nWEBAPP_URL=https://fresh-one.trycloudflare.com/dashboard\n")
 
 
+class TimerUnits(unittest.TestCase):
+    """deploy/systemd units: every 2 minutes, run the script; installed idempotently by the deploy workflow."""
+
+    def test_units_and_deploy_install(self):
+        svc = (ROOT / "deploy" / "systemd" / "ziyo_tunnel_sync.service").read_text()
+        tmr = (ROOT / "deploy" / "systemd" / "ziyo_tunnel_sync.timer").read_text()
+        self.assertIn("Type=oneshot", svc)
+        self.assertIn("ExecStart=/home/opc/ziyoZamir/scripts/sync_tunnel_url.sh", svc)
+        self.assertIn("Environment=PORT=8080", svc)
+        self.assertIn("OnUnitActiveSec=2min", tmr)
+        self.assertIn("WantedBy=timers.target", tmr)
+        wf = (ROOT / ".github" / "workflows" / "deploy.yml").read_text()
+        self.assertIn("systemctl enable --now ziyo_tunnel_sync.timer", wf)
+        self.assertIn('sudo cmp -s "deploy/systemd/$u"', wf)
+        self.assertIn("systemctl cat ziyo_tunnel", wf)
+        try:
+            import yaml
+        except ImportError:
+            return
+        jobs = yaml.safe_load(wf)["jobs"]
+        self.assertEqual(jobs["deploy"]["needs"], "verify")
+
+
 # ============================== 4) dashboard.html resilience ==============================
 class Page(unittest.TestCase):
     def setUp(self):

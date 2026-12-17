@@ -35,6 +35,13 @@ The fix has three layers:
 
 ## Install the 2-minute timer (Oracle Linux)
 
+**Automatic:** the unit files live in `deploy/systemd/`. Every deploy (`.github/workflows/deploy.yml`, on push to
+`main`) copies them to `/etc/systemd/system/` only when they changed, then runs `systemctl enable --now
+ziyo_tunnel_sync.timer`. It skips the install if the `ziyo_tunnel` service does not exist. The first sync runs
+90 seconds after the timer starts.
+
+**Manual** (the same units, if you are not using the workflow):
+
 ```bash
 sudo chmod +x /home/opc/ziyoZamir/scripts/sync_tunnel_url.sh
 ```

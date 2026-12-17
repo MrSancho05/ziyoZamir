@@ -62,6 +62,22 @@ jobs:
           venv/bin/pip install -q -r requirements.txt
           sudo systemctl restart ziyo_bot
           sleep 4 && sudo systemctl is-active --quiet ziyo_bot && git log -1 --oneline
+          # 📊 tunnel URL sync timer (idempotent: units copied only when changed)
+          if systemctl cat ziyo_tunnel >/dev/null 2>&1; then
+            chmod +x scripts/sync_tunnel_url.sh
+            changed=""
+            for u in ziyo_tunnel_sync.service ziyo_tunnel_sync.timer; do
+              if ! sudo cmp -s "deploy/systemd/$u" "/etc/systemd/system/$u"; then
+                sudo install -m 644 "deploy/systemd/$u" "/etc/systemd/system/$u"
+                changed=1
+              fi
+            done
+            if [ -n "$changed" ]; then sudo systemctl daemon-reload; fi
+            sudo systemctl enable --now ziyo_tunnel_sync.timer
+            systemctl list-timers ziyo_tunnel_sync.timer --no-pager || true
+          else
+            echo "ziyo_tunnel service not found — tunnel sync timer not installed"
+          fi
           REMOTE
 
       - name: Remove SSH key
