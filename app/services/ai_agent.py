@@ -346,6 +346,17 @@ def _r_debts(m):
     return "get_supplier_debts", {}
 
 
+@_rule(r"^(?:barcha do'konlar|барча дўконлар|все магазины|do'konlar|дўконлар) (kunlik|haftalik|oylik|mavsumiy|"
+       r"yillik|кунлик|ҳафталик|ойлик|мавсумий|йиллик|за день|за неделю|за месяц|за сезон|за год)(?: (?:hisobot\w*|"
+       r"xarajat\w*|ҳисобот\w*|харажат\w*|отч[её]т|расход\w*))?$")
+def _r_all_stores_period(m):
+    w = m.group(1)
+    tf = next(v for k, v in (("kun", "d"), ("кун", "d"), ("день", "d"), ("haft", "w"), ("ҳафт", "w"), ("недел", "w"),
+                             ("mavs", "s"), ("мавс", "s"), ("сезон", "s"), ("oy", "m"), ("ой", "m"), ("месяц", "m"),
+                             ("yil", "y"), ("йил", "y"), ("год", "y")) if k in w)
+    return "get_supplier_debts", {"store": "all", "period": tf}
+
+
 @_rule(r"^(?:jonli )?(?:dashboard|dashbord|дашборд|дэшборд|grafik\w*|график\w*|панель)$")
 def _r_dash(m):
     return "open_live_dashboard", {}
@@ -729,8 +740,16 @@ class AIAgent:
                  "bo'yicha jami olingan (Всего куплено), jami to'langan, jami qolgan qarz + har bir do'kon va oxirgi "
                  "operatsiya sanasi. store BERILSA (har qanday yozuvda: «Mobaks», «Qorasaroy», «Rustam do'kon») — "
                  "shu do'kon: jami olingan, to'langan qismi, qolgan joriy qarz, oxirgi operatsiya, oxirgi yopilgan "
-                 "sana va xronologik operatsiyalar tarixi. Javobda sanalar DD.MM.YYYY, summalar 500,000 uzs.",
-                 {"store": {"type": S, "description": "Do'kon nomi (ixtiyoriy)"}},
+                 "sana va xronologik operatsiyalar tarixi. period BERILSA (d kunlik / w haftalik / m oylik / "
+                 "s mavsumiy / y yillik) — 🥗 Oziq-ovqat kabi DAVRLI xarajat hisoboti: shu davrda xarid (qarzga), "
+                 "to'langan, amallar soni, oldingi davr bilan solishtirish, davr oxiridagi qarz va amallar ro'yxati "
+                 "(store yo'q yoki «all» — barcha FAOL do'konlar, har biri alohida). «Мобах bu oy», «Qorasaroy "
+                 "o'tgan hafta» (offset=-1), «barcha do'konlar yillik», «Мобах qishda» (period=s, season=0). "
+                 "Javobda sanalar DD.MM.YYYY, summalar 500,000 uzs.",
+                 {"store": {"type": S, "description": "Do'kon nomi (ixtiyoriy; «all» — barcha do'konlar)"},
+                  "period": {"type": S, "description": "Ixtiyoriy davr: d, w, m, s, y (kunlik ... yillik)"},
+                  "offset": {"type": "integer", "description": "0 — joriy davr, -1 — oldingi (o'tgan), -2 ..."},
+                  "season": {"type": "integer", "description": "Faqat period=s: 0 qish, 1 bahor, 2 yoz, 3 kuz"}},
                  [], _perm(Permission.VIEW_DEBTS), self._t_debts),
             Tool("get_store_statement", "📄 Do'kon hisob varaqasi (PDF): FAQAT oxirgi qarz yopilgan sanadan KEYINGI "
                  "xaridlar (sana, tovar, narx) va to'lovlar, joriy qarz. «Akfa hisobini PDF qilib ber», «Akfaga "
@@ -2057,10 +2076,13 @@ class AIAgent:
                                                "send": send and not sent}, card)
 
     # ---- 💳 do'kon qarzlari ----
-    async def _t_debts(self, ctx: Ctx, store: str = "") -> Any:
-        """💳 Umumiy (store yo'q) yoki bitta do'kon hisoboti — bot tugmalari bilan BIR XIL (store_debt_report)."""
+    async def _t_debts(self, ctx: Ctx, store: str = "", period: str = "", offset: Any = 0, season: Any = None) -> Any:
+        """💳 Umumiy (store yo'q) yoki bitta do'kon hisoboti — bot tugmalari bilan BIR XIL (store_debt_report).
+        period berilsa — 📈 davrli xarajat hisoboti (bot «📈 Davr bo'yicha» va Dashboard bilan bir xil manba)."""
         if self._debts is None:
             return {"error": "not configured"}
+        if _clean(period, 20):
+            return await self._t_store_period(ctx, store, period, offset, season)
         from app.services import store_debt_report as SR
         overall = await SR.overall_summary(self._debts)
         totals = {"total_purchased": _r(overall["total_purchased"]), "total_paid": _r(overall["total_paid"]),
@@ -2093,6 +2115,56 @@ class AIAgent:
                             "last_closed": x["last_closed"] or None, "status": x["status"]}
                            for x in overall["stores"]],
                 "note": "remaining_debt = max(0, purchased - paid); dates DD.MM.YYYY"}
+
+    async def _t_store_period(self, ctx: Ctx, store: Any, period: Any, offset: Any = 0, season: Any = None) -> Any:
+        """📈 Do'kon (yoki barcha faol do'konlar) — Kunlik / Haftalik / Oylik / Mavsumiy / Yillik + offset."""
+        from app.services import store_period_report as SPR
+        from app.services.inspect_reports import period_label
+        from app.utils.periods import SEASONS
+        season_of = SPR.season_of
+        tf = SPR.norm_tf(period, default="m")
+        try:
+            off = max(-60, min(0, int(float(offset or 0))))
+        except (TypeError, ValueError):
+            off = 0
+        today = self.today()
+        try:
+            se = int(season) if season not in (None, "") else season_of(today)
+        except (TypeError, ValueError):
+            se = season_of(today)
+        se = se if se in SEASONS else season_of(today)
+        raw = _clean(store, 60)
+        name = None
+        if raw and raw.casefold() not in SPR.ALL_WORDS:
+            matcher = getattr(self._debts, "match_store", None)
+            m = await matcher(raw) if matcher else None
+            if m is not None and m.needs_confirm:
+                return {"error": "store not found exactly", "did_you_mean": m.canonical,
+                        "question": _plain(get_texts(ctx.lang)["store_near_q"].format(raw=raw, canonical=m.canonical)),
+                        "note": "Ask the user this exact question; do not guess."}
+            name = await SPR.resolve_store(self._debts, raw)
+            if not name:
+                return {"error": "store not found", "stores": (await self._debts.ordered_stores())[:20]}
+        rng, rep = await SPR.period_report(self._debts, name, tf, today, se, off, ctx.lang)
+        t = get_texts(ctx.lang)
+        return {"report": "store_period" if name else "all_stores_period", "store": name or "all",
+                "period": tf, "offset": off, "label": _plain(period_label(t, ctx.lang, rng)),
+                "start": rep["start"], "end": rep["end"],
+                "purchased": _r(rep["purchased"]), "paid": _r(rep["paid"]), "operations": rep["operations"],
+                "previous_period": {"start": rep["prev_start"], "end": rep["prev_end"],
+                                    "purchased": _r(rep["prev_purchased"]), "paid": _r(rep["prev_paid"]),
+                                    "operations": rep["prev_operations"]},
+                "debt_at_period_end": _r(rep["debt_at_end"]), "current_debt": _r(rep["debt"]),
+                "last_operation": rep["last_operation"] or None, "last_closed": rep["last_closed"] or None,
+                "stores": [{"store": x["store"], "purchased": _r(x["purchased"]), "paid": _r(x["paid"]),
+                            "debt": _r(x["debt"]), "operations": x["operations"],
+                            "last": x["last_operation"]} for x in rep.get("stores", [])],
+                "items": [{"date": i["date"], "store": i["store"], "type": i["type"],
+                           "description": i["description"], "amount": _r(i["amount"])}
+                          for i in rep["items"][:80]],
+                "text": _plain(SPR.render(t, ctx.lang, rng, rep).brief),
+                "note": "Only stores with real activity are included (0 uzs stores are skipped). "
+                        "purchased = bought on credit in the period; dates DD.MM.YYYY; amounts 500,000 uzs."}
 
     # ---- 🔍 do'kon nomi: «Balki «Мобах» ni nazarda tutdingizmi?» (1 bosishli tanlov) ----
     def _store_pick(self, ctx: Ctx, tool: str, args: Dict[str, Any], param: str, raw: str, canon: str,

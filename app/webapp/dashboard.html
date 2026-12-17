@@ -609,6 +609,16 @@
     -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
   @media (min-width: 768px) { .toast { left: calc(50% + var(--side) / 2); } }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .netbar { position: fixed; left: 50%; top: calc(var(--st, 0px) + 10px); transform: translateX(-50%); z-index: 80; width: min(94vw, 560px);
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; font-size: 12.5px; line-height: 1.35;
+    background: var(--panel2); border: 1px solid rgba(244,63,94,.45); box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+  .netbar[hidden] { display: none; }
+  .netbar .nt { flex: 1; min-width: 0; } .netbar .nt b { display: block; font-size: 13px; }
+  .netbar button { flex: none; padding: 8px 14px; border-radius: 999px; font-weight: 650; font-size: 12.5px; cursor: pointer;
+    border: 1px solid rgba(16,185,129,.55); background: rgba(16,185,129,.16); color: var(--text-primary); }
+  .netbar button:disabled { opacity: .55; cursor: progress; }
+  .spr-tot { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }
   .gate { padding: 40px 20px; text-align: center; margin: 18vh auto 0; max-width: 460px; }
   .gate div { width: 64px; height: 64px; margin: 0 auto 6px; border-radius: 20px; display: grid; place-items: center; color: var(--accent-primary-soft); background: rgba(16,185,129,.10); box-shadow: inset 0 0 0 1px rgba(16,185,129,.25); }
   .gate div svg { width: 30px; height: 30px; }
@@ -758,12 +768,39 @@
   <button class="cta submit" id="eSubmit" type="submit" form="eform"></button>
 </div>
 <div class="toast" id="toast" role="status"></div>
+<div class="netbar" id="netbar" role="alert" hidden><div class="nt"><b id="netT"></b><span id="netS"></span></div><button type="button" id="netRetry">Qayta urinish</button></div>
 
 <script>
 (() => {
   "use strict";
   const tg = window.Telegram && window.Telegram.WebApp;
   const qs = new URLSearchParams(location.search);
+  // 🔐 initData: WebApp SDK -> URL #tgWebAppData (SDK yuklanmasa ham) -> shu WebView sessiyasidagi nusxa.
+  // ReplyKeyboard (KeyboardButton.web_app) va InlineKeyboardButton.web_app — ikkalasi ham shu yo'ldan o'tadi.
+  function INIT() {
+    let v = "";
+    try { v = (tg && tg.initData) || ""; } catch (e) {}
+    if (!v) {
+      try {
+        const h = new URLSearchParams(String(location.hash || "").replace(/^#/, ""));
+        v = h.get("tgWebAppData") || qs.get("tgWebAppData") || "";
+      } catch (e) {}
+    }
+    try { if (v) sessionStorage.setItem("zz_init", v); else v = sessionStorage.getItem("zz_init") || ""; } catch (e) {}
+    return v;
+  }
+  const inTelegram = () => !!(INIT() || (tg && tg.platform && tg.platform !== "unknown") || /tgWebApp/.test(location.hash));
+  // ⏱ har bir so'rov uchun vaqt chegarasi (Cloudflare tunnel uzilsa — cheksiz «Yangilanmoqda…» emas)
+  const FETCH_MS = 15000;
+  function fetchT(url, opts = {}, ms = FETCH_MS) {
+    const ctl = new AbortController(), outer = opts.signal;
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, ms);
+    if (outer) { if (outer.aborted) ctl.abort(); else outer.addEventListener("abort", () => ctl.abort(), { once: true }); }
+    return fetch(url, Object.assign({}, opts, { signal: ctl.signal, cache: "no-store" }))
+      .catch(e => { if (timedOut) { const err = new Error("timeout"); err.name = "TimeoutError"; throw err; } throw e; })
+      .finally(() => clearTimeout(timer));
+  }
   const normLang = v => v === "cyrl" ? "cyrl" : /^ru/.test(String(v || "")) ? "ru" : /^uz/.test(String(v || "")) ? "uz" : null;
   let pinned = normLang(qs.get("lang"));
   try { pinned = pinned || normLang(localStorage.getItem("zz_lang")); } catch (e) {}
@@ -879,6 +916,11 @@
         need_supplier: "Do'konni kiriting", need_recipient: "Ustani kiriting", no_stock: "Qoldiq yetarli emas", future_date: "Kelajak sanasi mumkin emas",
         bad_date: "Sana noto'g'ri", need_note: "Izoh kiriting", need_store: "Do'konni tanlang", no_debt: "Bu do'konda qarz yo'q", over_debt: "To'lov qarzdan katta",
         bad_category: "Kategoriyani tanlang", denied: "Rolingizga ruxsat yo'q", not_configured: "Server sozlanmagan", server: "Server xatosi. Qayta urinib ko'ring" },
+      netT: "Server bilan aloqa yo'q", netS: "Internet yoki Dashboard manzili eskirgan bo'lishi mumkin. Oxirgi ma'lumotlar ko'rsatilmoqda.",
+      netTimeout: "Server javob bermadi (vaqt tugadi).", retry: "Qayta urinish", noInitT: "Telegram ma'lumoti kelmadi",
+      noInitS: "Qayta urinib ko'ring yoki botdagi «Jonli Dashboard» tugmasini qayta bosing.",
+      sprT: "Do'konlar bo'yicha xarajatlar", sprAll: "Barcha do'konlar", sprBought: "Xarid (qarzga)", sprPaid: "To'langan",
+      sprOps: "Amallar", sprDebtEnd: "Davr oxiridagi qarz", sprItems: "Amallar tarixi", sprNone: "Bu davrda xarid yoki to'lov yo'q",
       noData: "Bu davrda ma'lumot yo'q", updated: "Yangilandi", ms: "ms", archived: "arxiv", days: "kun",
       gateTitle: "Faqat Telegram orqali", gateText: "Dashboard'ni botdagi «Jonli Dashboard» tugmasi orqali oching.",
       noAccess: "Ruxsat yo'q", forbidden: "Bu bo'lim faqat Boss, Admin va Sklad uchun.", err: "Ma'lumotni olib bo'lmadi. Qayta urinib ko'ring.",
@@ -930,6 +972,11 @@
         need_supplier: "Укажите магазин", need_recipient: "Укажите мастера", no_stock: "Недостаточно остатка", future_date: "Дата в будущем недопустима",
         bad_date: "Неверная дата", need_note: "Добавьте комментарий", need_store: "Выберите магазин", no_debt: "У этого магазина нет долга", over_debt: "Оплата больше долга",
         bad_category: "Выберите категорию", denied: "Недоступно для вашей роли", not_configured: "Сервер не настроен", server: "Ошибка сервера. Попробуйте ещё раз" },
+      netT: "Нет связи с сервером", netS: "Возможно, нет интернета или адрес Dashboard устарел. Показаны последние данные.",
+      netTimeout: "Сервер не ответил (время ожидания истекло).", retry: "Повторить", noInitT: "Данные Telegram не получены",
+      noInitS: "Повторите попытку или снова нажмите кнопку «Jonli Dashboard» в боте.",
+      sprT: "Расходы по магазинам", sprAll: "Все магазины", sprBought: "Закуплено (в долг)", sprPaid: "Оплачено",
+      sprOps: "Операции", sprDebtEnd: "Долг на конец периода", sprItems: "История операций", sprNone: "За период нет закупок и оплат",
       noData: "Нет данных за период", updated: "Обновлено", ms: "мс", archived: "архив", days: "дн",
       gateTitle: "Только через Telegram", gateText: "Откройте дашборд кнопкой «Jonli Dashboard» в боте.",
       noAccess: "Нет доступа", forbidden: "Раздел доступен только Боссу, Админу и Кладовщику.", err: "Не удалось загрузить данные. Попробуйте ещё раз.",
@@ -1650,7 +1697,16 @@
               <div class="top"><span class="nm">${esc(s.food ? (s.label || s.name) : s.name)}</span><span class="badge">${esc(lbl)}</span></div>
               <div class="amt"><span class="money" data-count="${s.debt}">0</span> <small style="font-size:11px;color:var(--muted)">uzs</small></div>
               <div class="meta"><span>${esc(L.bought)} <span class="money">${compact(s.purchased)}</span></span><span>${esc(L.paid)} <span class="money">${compact(s.paid)}</span></span></div>
-              <div class="bar"><b data-w="${pct}"></b></div></div>`; }).join("") : `<div class="empty">${esc(L.noData)}</div>`}</div></div>`;
+              <div class="bar"><b data-w="${pct}"></b></div></div>`; }).join("") : `<div class="empty">${esc(L.noData)}</div>`}</div></div>
+        <div class="glass card st mb" style="--idx:3" id="sprCard"><h3>${ht("chart", L.sprT)}<span class="hint">${esc(d.label || "")}</span></h3>
+          <div class="schips" id="sprChips">${[["all", L.sprAll]].concat(list.filter(x => x.purchased > 0.5 || x.paid > 0.5 || x.last).map(x => [x.name, x.food ? (x.label || x.name) : x.name]))
+            .map(([v, l]) => `<button type="button" data-s="${esc(v)}" class="${v === (state.spr || "all") ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+          <div id="sprBody"><div class="empty">…</div></div></div>`;
+      const sc = $("sprChips");
+      if (!sc.querySelector("button.on")) { state.spr = "all"; sc.firstElementChild.classList.add("on"); }
+      sc.onclick = e => { const b = e.target.closest("button"); if (!b) return; haptic(); state.spr = b.dataset.s;
+        sc.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); loadStoreReport(); };
+      loadStoreReport();
       const cards = $("debtCards");
       countAll(cards); growBars(cards);
       cards.querySelectorAll(".dcard").forEach(el => el.onclick = () => {
@@ -1673,6 +1729,46 @@
           <div class="rows">${per.length ? per.map(([l, v], i) => `<div class="row st" style="--idx:${i};cursor:default;grid-template-columns:1fr auto"><div class="nm">${esc(l)}</div><div class="v money">${uzs(v)}</div></div>`).join("") : `<div class="empty">${esc(L.noData)}</div>`}</div></div></div>`;
     }
     countAll(pane); growBars(pane);
+  }
+
+  // ---------- 🏪 do'kon bo'yicha davrli hisobot (Kunlik ... Yillik tablari bilan sinxron) ----------
+  const sprCache = new Map();
+  async function loadStoreReport() {
+    const body = $("sprBody"); if (!body) return;
+    const q = new URLSearchParams({ store: state.spr || "all", tf: state.tf, offset: state.offset || 0, season: state.season, lang: LANG });
+    const key = q.toString(), hit = sprCache.get(key), my = (loadStoreReport.n = (loadStoreReport.n || 0) + 1);
+    if (hit && Date.now() - hit.at < STALE_MS) { drawStoreReport(hit.data); return; }
+    if (hit) drawStoreReport(hit.data);
+    try {
+      const res = await fetchT("api/store_report?" + q, { headers: { "X-Telegram-Init-Data": INIT() } });
+      const data = await res.json().catch(() => ({ ok: false }));
+      if (my !== loadStoreReport.n) return;
+      if (!res.ok || !data.ok) throw new Error(data.error || res.status);
+      sprCache.set(key, { data, at: Date.now() }); if (sprCache.size > 60) sprCache.delete(sprCache.keys().next().value);
+      drawStoreReport(data);
+    } catch (e) {
+      if (my === loadStoreReport.n && !hit && $("sprBody")) $("sprBody").innerHTML = `<div class="empty">${esc(L.err)}</div>`;
+    }
+  }
+  function drawStoreReport(r) {
+    const body = $("sprBody"); if (!body) return;
+    if (!r.operations) { body.innerHTML = `<div class="empty">${esc(L.sprNone)}</div>`; return; }
+    const stores = r.scope === "all" ? (r.stores || []) : [];
+    body.innerHTML = `<div class="spr-tot">
+        <div class="stat2"><span>${esc(L.sprBought)}</span><b class="money">${uzs(r.purchased)}</b></div>
+        <div class="stat2"><span>${esc(L.sprPaid)}</span><b class="money">${uzs(r.paid)}</b></div>
+        <div class="stat2"><span>${esc(L.sprOps)}</span><b>${r.operations}</b></div>
+        <div class="stat2"><span>${esc(L.sprDebtEnd)}</span><b class="money">${uzs(r.debt_at_end)}</b></div></div>
+      ${stores.length ? `<div class="rows">${stores.map((x, i) => `<div class="row st" style="--idx:${i};cursor:pointer;grid-template-columns:1fr auto" data-s="${esc(x.store)}">
+          <div class="nm">${esc(x.store)} <small style="color:var(--muted)">· ${x.operations} ${esc(L.ops)}</small></div>
+          <div class="v money">${uzs(x.purchased)}${x.paid ? ` <small style="color:var(--muted)">/ −${uzs(x.paid)}</small>` : ""}</div></div>`).join("")}</div>` : ""}
+      <h4 style="margin:12px 0 6px;font-size:12.5px;color:var(--muted)">${esc(L.sprItems)}</h4>
+      <div class="items">${(r.items || []).slice(0, 200).map((e, i) => itemHtml({ d: ddmm(e.iso), t: e.description || (e.purchase ? L.purchase : L.payment),
+        s: `${r.scope === "all" ? e.store + " · " : ""}${e.purchase ? L.purchase : L.payment}`,
+        a: e.purchase ? "+" + uzs(e.purchase) : "−" + uzs(e.paid), neg: !e.purchase }, i)).join("")}</div>`;
+    body.querySelectorAll(".row[data-s]").forEach(el => el.onclick = () => {
+      state.spr = el.dataset.s; const sc = $("sprChips");
+      if (sc) sc.querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.s === state.spr)); loadStoreReport(); });
   }
 
   // ---------- 📊 Hisobotlar ----------
@@ -1709,11 +1805,11 @@
     const r = REPORTS.find(x => x[0] === btn.dataset.r); if (!r || btn.classList.contains("busy")) return;
     haptic("medium"); btn.classList.add("busy"); toast(L.dlStart);
     const q = periodQuery(); q.set("kind", r[1]); q.set("fmt", r[2]);
-    const hdr = { "Content-Type": "application/json", "X-Telegram-Init-Data": tg ? tg.initData : "" };
+    const hdr = { "Content-Type": "application/json", "X-Telegram-Init-Data": INIT() };
     try {
-      let res = await fetch("api/export", { method: "POST", headers: hdr, body: JSON.stringify(Object.fromEntries(q)) });
+      let res = await fetchT("api/export", { method: "POST", headers: hdr, body: JSON.stringify(Object.fromEntries(q)) });
       if (res.status === 404 || res.status === 405) {                       // eski server: GET ?deliver=chat
-        q.set("deliver", "chat"); res = await fetch("api/report?" + q, { headers: hdr });
+        q.set("deliver", "chat"); res = await fetchT("api/report?" + q, { headers: hdr });
       }
       const j = await res.json().catch(() => ({ ok: false }));
       if (!j.ok) throw new Error(j.message || j.error || res.status);
@@ -1729,7 +1825,7 @@
   const form = { kind: null, sel: {}, confirmed: false, busy: false, newParty: false };
   async function ensureOpts() {
     if (state.opts && Date.now() - state.opts._at < 60000) return state.opts;
-    const res = await fetch("api/options?lang=" + encodeURIComponent(LANG), { headers: { "X-Telegram-Init-Data": tg ? tg.initData : "" } });
+    const res = await fetchT("api/options?lang=" + encodeURIComponent(LANG), { headers: { "X-Telegram-Init-Data": INIT() } });
     const j = await res.json().catch(() => ({ ok: false }));
     if (!j.ok) throw new Error(j.error || res.status);
     j._at = Date.now(); state.opts = j; return j;
@@ -1832,7 +1928,7 @@
     if (picked) { hint.className = "shint ok"; hint.innerHTML = `${ico("checkCircle")}<span>${esc(L.stKnown)}: <b>${esc(q)}</b></span>`; return; }
     storeTyped.t = setTimeout(async () => {
       try {
-        const res = await fetch("api/store_match?q=" + encodeURIComponent(q), { headers: { "X-Telegram-Init-Data": tg ? tg.initData : "" } });
+        const res = await fetchT("api/store_match?q=" + encodeURIComponent(q), { headers: { "X-Telegram-Init-Data": INIT() } });
         const j = await res.json(); if (!j.ok || el.value.trim() !== q) return;
         if (j.level === "exact" || j.level === "high") {
           hint.className = "shint ok"; hint.innerHTML = `${ico("checkCircle")}<span>${esc(L.stKnown)}: <b>${esc(j.canonical)}</b></span>`;
@@ -1932,7 +2028,7 @@
     }
     form.busy = true; $("eSubmit").disabled = true; $("eSubmit").textContent = L.saving;
     try {
-      const res = await fetch("api/entry", { method: "POST", headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": tg ? tg.initData : "" }, body: JSON.stringify(body) });
+      const res = await fetchT("api/entry", { method: "POST", headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": INIT() }, body: JSON.stringify(body) });
       const j = await res.json().catch(() => ({ ok: false, error: "server" }));
       if (j.ok) {
         notifyH("success"); closeModal(); toast(`${L.saved} · ${j.message || ""}`.trim()); state.opts = null; pcache.clear(); load(); return;
@@ -1969,7 +2065,7 @@
   let loadCtl = null, warmed = false;
   const pkey = q => q.toString();
   async function fetchPeriod(q, signal) {
-    const res = await fetch("api/dashboard?" + q, { headers: { "X-Telegram-Init-Data": tg ? tg.initData : "" }, signal });
+    const res = await fetchT("api/dashboard?" + q, { headers: { "X-Telegram-Init-Data": INIT() }, signal });
     const data = await res.json().catch(() => ({ ok: false }));
     return { res, data };
   }
@@ -1986,9 +2082,27 @@
       }
     })();
   }
+  // 📡 aloqa banneri: «Qayta urinish» — oxirgi ma'lumot ekranda qoladi (qulf ekrani emas)
+  function netBanner(on, title, sub) {
+    const nb = $("netbar"); if (!nb) return;
+    nb.hidden = !on; if (!on) return;
+    $("netT").textContent = title || L.netT; $("netS").textContent = " " + (sub || L.netS);
+    $("netRetry").textContent = L.retry || "Qayta urinish"; $("netRetry").disabled = false;
+  }
+  $("netRetry").addEventListener("click", () => { haptic("medium"); $("netRetry").disabled = true; load({ manual: true, retry: true }); });
+  addEventListener("online", () => { if (!$("netbar").hidden) load({ manual: true }); });
+  async function waitInit(ms = 1500) {        // SDK initData ni biroz kechikib to'ldirishi mumkin
+    const end = Date.now() + ms;
+    while (!INIT() && Date.now() < end) await new Promise(r => setTimeout(r, 120));
+    return INIT();
+  }
   async function load(opts = {}) {
-    const initData = tg ? tg.initData : "";
-    if (!initData) { gate("lock", L.gateTitle, L.gateText); return; }
+    const initData = INIT() || await waitInit(opts.retry ? 2500 : 1500);
+    if (!initData) {
+      if (inTelegram() || opts.retry) { setSync("err"); netBanner(true, L.noInitT, L.noInitS); }   // ❗ soxta «Faqat Telegram orqali» emas
+      else gate("lock", L.gateTitle, L.gateText);
+      return;
+    }
     const id = ++state.reqId;
     if (loadCtl) loadCtl.abort();                                    // eskirgan so'rov bekor qilinadi
     const ctl = loadCtl = new AbortController();
@@ -2006,8 +2120,9 @@
       const { res, data } = await fetchPeriod(q, ctl.signal);
       if (id !== state.reqId) return;
       if (res.status === 403) { gate("ban", L.noAccess, L.forbidden); return; }
-      if (res.status === 401) { gate("lock", L.gateTitle, L.gateText); return; }
+      if (res.status === 401) { netBanner(true, L.noInitT, L.noInitS); setSync("err"); return; }
       if (!data.ok) throw new Error(data.error || res.status);
+      netBanner(false);
       pcache.set(key, { data, at: Date.now() }); if (pcache.size > 80) pcache.delete(pcache.keys().next().value);
       if (data.lang && data.lang !== LANG) setLang(data.lang);
       render(data); setSync("ok");
@@ -2015,7 +2130,10 @@
       prewarm();
     } catch (e) {
       if (e && e.name === "AbortError") return;
-      if (id === state.reqId) { if (!hit) toast(L.err); setSync(hit ? "ok" : "err"); }
+      if (id === state.reqId) {
+        setSync(hit ? "ok" : "err");
+        netBanner(true, L.netT, (e && e.name === "TimeoutError" ? L.netTimeout + " " : "") + L.netS);
+      }
       console.error(e);
     } finally {
       if (id === state.reqId) { $("pbar").classList.remove("on"); $("kpis").classList.remove("skeleton"); $("hero").classList.remove("skeleton"); }

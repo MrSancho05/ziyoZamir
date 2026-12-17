@@ -431,6 +431,8 @@ def _carry_debts_sync(debts, new: int, balances: Sequence[Any]) -> int:
             if b.debt > 0.009:
                 debts._append_sync(date(new, 1, 1), b.store, f"{CARRY_DESC} {old}", round(b.debt, 2), 0, "Система")
                 n += 1
+            else:
+                continue                        # 🧹 yangi yilda faolligi yo'q do'kon — 0 uzs qator yaratilmaydi
             sr = debts._summary_row_sync(b.store)
             if b.last_closed:
                 debts._ws(f"{SUMMARY_TAB} {new}", SUMMARY_HEADERS).update(

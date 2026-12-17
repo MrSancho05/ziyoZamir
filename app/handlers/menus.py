@@ -32,6 +32,28 @@ class MnCb(CallbackData, prefix="mn"):
     y: int = 0
 
 
+class SpCb(CallbackData, prefix="spr"):
+    """📈 Do'kon bo'yicha davrli xarajat hisoboti (🥗 Oziq-ovqat UX). s — faol do'kon indeksi (-1 — barcha);
+    a = m (davr menyusi) | tf (davr) | go (mavsum tanlandi) | nav (oldingi / keyingi) | tog (Batafsil <-> Qisqacha);
+    o — offset (0 joriy, -1 oldingi ...); md — b (qisqacha) | d (batafsil); y — hisobot sanasi (YYYYMMDD)."""
+    s: int = -1
+    a: str = "m"
+    tf: str = ""
+    se: int = 0
+    o: int = 0
+    md: str = "b"
+    y: int = 0
+
+
+async def _report_list(debts):
+    """💳 Hisobot ro'yxatlari (Do'konlar qarzi, do'kon hisoboti, PDF): faqat FAOL do'konlar — 0 uzs (hali
+    xaridi / to'lovi yo'q) do'konlar ko'rsatilmaydi (ular tanlov tugmalarida qoladi)."""
+    fn = getattr(debts, "active_balances", None)
+    if fn is not None:
+        return await fn()
+    return await debts.balances(include_closed=True)
+
+
 def _n(x) -> str:
     return f"{round(float(x or 0)):,}".replace(",", " ")
 
@@ -116,7 +138,7 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
     if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
         await message.answer(t["no_permission"])
         return
-    bals = await debts.balances(include_closed=True)
+    bals = await _report_list(debts)
     if not bals:
         manage = _manage_rows(t, user)         # 🏪 birinchi do'konni tugma bilan qo'shish mumkin
         await message.answer(t["debts_menu_empty"], reply_markup=InlineKeyboardMarkup(inline_keyboard=manage) if manage else None)
@@ -131,7 +153,8 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
             lines.append(t["debts_menu_closed"].format(store=escape(b.store), date=_d(b.last_closed)))
     rows = [[InlineKeyboardButton(text=f"📄 {b.store}"[:60], callback_data=MnCb(a="st", i=i).pack())]
             for i, b in enumerate(bals[:30])]
-    overall = [[InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())]]
+    overall = [[InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())],
+               [InlineKeyboardButton(text=t["btn_all_period"], callback_data=SpCb(s=-1, a="m").pack())]]
     await message.answer("\n".join(lines) + "\n\n" + t["debts_menu_hint"],
                          reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + overall
                                                            + _manage_rows(t, user) + rows))
@@ -294,15 +317,16 @@ async def store_report(callback: CallbackQuery, callback_data: MnCb, t: Dict[str
     if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
         await callback.answer(t["no_permission"], show_alert=True)
         return
-    bals = await debts.balances(include_closed=True)
+    bals = await _report_list(debts)
     if callback_data.i >= len(bals):
         await callback.answer(t["wh_expired"], show_alert=True)
         return
     await callback.answer()
     rep = await store_summary(debts, bals[callback_data.i].store)
-    kb = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=t["btn_store_pdf"], callback_data=MnCb(a="sp", i=callback_data.i).pack()),
-        InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())]])
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t["btn_store_period"], callback_data=SpCb(s=callback_data.i, a="m").pack())],
+        [InlineKeyboardButton(text=t["btn_store_pdf"], callback_data=MnCb(a="sp", i=callback_data.i).pack()),
+         InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())]])
     await callback.message.answer(format_store(t, rep), reply_markup=kb)
 
 
@@ -314,7 +338,9 @@ async def overall_report(callback: CallbackQuery, t: Dict[str, str], user: User,
         await callback.answer(t["no_permission"], show_alert=True)
         return
     await callback.answer()
-    await callback.message.answer(format_overall(t, await overall_summary(debts)))
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text=t["btn_all_period"], callback_data=SpCb(s=-1, a="m").pack())]])
+    await callback.message.answer(format_overall(t, await overall_summary(debts)), reply_markup=kb)
 
 
 @router.callback_query(MnCb.filter(F.a == "sp"))
@@ -323,7 +349,7 @@ async def statement(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, s
     if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
         await callback.answer(t["no_permission"], show_alert=True)
         return
-    bals = await debts.balances(include_closed=True)
+    bals = await _report_list(debts)
     if callback_data.i >= len(bals):
         await callback.answer(t["wh_expired"], show_alert=True)
         return
@@ -451,3 +477,116 @@ async def rollover_go(callback: CallbackQuery, callback_data: MnCb, t: Dict[str,
     await callback.message.answer(t["ro_done"].format(year=callback_data.y, n=len(res.carried),
                                                       value=_n(res.carried_value), skipped=len(res.skipped_no_price),
                                                       old=callback_data.y - 1))
+
+
+# ---------------- 📈 do'kon bo'yicha davrli xarajat hisoboti (Kunlik ... Yillik, ◀️ / ▶️) ----------------
+def _spr_tf_kb(t: Dict[str, str], s_idx: int) -> InlineKeyboardMarkup:
+    from app.utils.periods import TF_DAILY, TF_MONTHLY, TF_SEASONAL, TF_WEEKLY, TF_YEARLY
+    btns = [InlineKeyboardButton(text=t[k], callback_data=SpCb(s=s_idx, a="tf", tf=tf).pack())
+            for k, tf in (("an_tf_daily", TF_DAILY), ("an_tf_weekly", TF_WEEKLY), ("an_tf_monthly", TF_MONTHLY),
+                          ("an_tf_seasonal", TF_SEASONAL), ("an_tf_yearly", TF_YEARLY))]
+    return InlineKeyboardMarkup(inline_keyboard=[btns[i:i + 2] for i in range(0, len(btns), 2)])
+
+
+def _spr_season_kb(t: Dict[str, str], s_idx: int) -> InlineKeyboardMarkup:
+    from app.utils.periods import AUTUMN, SPRING, SUMMER, WINTER
+    def b(key, se):
+        return InlineKeyboardButton(text=t[key], callback_data=SpCb(s=s_idx, a="go", tf="s", se=se).pack())
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [b("an_season_winter", WINTER), b("an_season_spring", SPRING)],
+        [b("an_season_summer", SUMMER), b("an_season_autumn", AUTUMN)],
+        [InlineKeyboardButton(text=t["back"], callback_data=SpCb(s=s_idx, a="m").pack())]])
+
+
+def spr_result_kb(t: Dict[str, str], cb: "SpCb", showing: str) -> InlineKeyboardMarkup:
+    """◀️ Oldingi · Keyingi ▶️ (faqat o'tgan davrda) / Batafsil <-> Qisqacha / 📈 Davrlar / 📊 Dashboard."""
+    from app.keyboards.webapp import dashboard_rows
+    base = dict(s=cb.s, tf=cb.tf, se=cb.se, y=cb.y)
+    nav = [InlineKeyboardButton(text=t["spr_prev"], callback_data=SpCb(a="nav", o=cb.o - 1, md="b", **base).pack())]
+    if cb.o < 0:
+        nav.append(InlineKeyboardButton(text=t["spr_next"],
+                                        callback_data=SpCb(a="nav", o=cb.o + 1, md="b", **base).pack()))
+    target, label = ("d", t["an_detail"]) if showing == "b" else ("b", t["an_brief"])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        nav, [InlineKeyboardButton(text=label, callback_data=SpCb(a="tog", o=cb.o, md=target, **base).pack())],
+        [InlineKeyboardButton(text=t["spr_periods"], callback_data=SpCb(s=cb.s, a="m").pack())]] + dashboard_rows(t))
+
+
+async def _spr_store(debts, s_idx: int):
+    """(do'kon nomi yoki None = barcha, xato kaliti)."""
+    if s_idx < 0:
+        return None, None
+    bals = await _report_list(debts)
+    if s_idx >= len(bals):
+        return None, "wh_expired"
+    return bals[s_idx].store, None
+
+
+async def spr_render(debts, t: Dict[str, str], lang: str, store: Optional[str], cb: "SpCb", tz=None):
+    """(Rendered, Range) — bot, testlar va boshqa joylar uchun bitta yo'l."""
+    from datetime import date as _date
+    from app.services.store_period_report import period_report, render
+    today = None
+    if cb.y:
+        try:
+            today = _date(cb.y // 10000, cb.y // 100 % 100, cb.y % 100)
+        except ValueError:
+            today = None
+    today = today or (datetime.now(tz).date() if tz else datetime.now().date())
+    rng, rep = await period_report(debts, store, cb.tf, today, cb.se, cb.o, lang)
+    return render(t, lang, rng, rep), rng
+
+
+@router.callback_query(SpCb.filter())
+async def store_period(callback: CallbackQuery, callback_data: SpCb, t: Dict[str, str], user: User, debts=None,
+                       settings=None) -> None:
+    """📈 Do'kon (yoki barcha do'konlar) — davr menyusi, natija (yangi xabar), ◀️ / ▶️ va Batafsil (shu xabar)."""
+    from aiogram.exceptions import TelegramBadRequest
+    from app.utils.periods import TIMEFRAMES
+    cb = callback_data
+    if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    store, err = await _spr_store(debts, cb.s)
+    if err:
+        await callback.answer(t[err], show_alert=True)
+        return
+    from app.services.store_debt_report import _label
+    name = escape(_label(t, store)) if store else ""
+    if cb.a == "m":
+        await callback.answer()
+        await callback.message.answer(t["spr_menu"].format(store=name) if store else t["spr_menu_all"],
+                                      reply_markup=_spr_tf_kb(t, cb.s))
+        return
+    if cb.tf not in TIMEFRAMES:
+        await callback.answer(t["no_data"], show_alert=True)
+        return
+    if cb.a == "tf" and cb.tf == "s":
+        await callback.answer()
+        try:
+            await callback.message.edit_text(t["an_season_prompt"], reply_markup=_spr_season_kb(t, cb.s))
+        except TelegramBadRequest:
+            await callback.message.answer(t["an_season_prompt"], reply_markup=_spr_season_kb(t, cb.s))
+        return
+    await callback.answer()
+    tz = getattr(settings, "timezone", None) or getattr(debts, "_tz", None)
+    if not cb.y:
+        now = datetime.now(tz).date() if tz else datetime.now().date()
+        cb = SpCb(s=cb.s, a=cb.a, tf=cb.tf, se=cb.se, o=cb.o, md=cb.md, y=int(now.strftime("%Y%m%d")))
+    try:
+        rendered, _rng = await spr_render(debts, t, t.get("lang_code", "uz"), store, cb, tz)
+    except Exception:
+        logger.exception("📈 Davrli do'kon hisoboti: %s %s", store, cb.tf)
+        await callback.message.answer(t["error"])
+        return
+    showing = "d" if (cb.a == "tog" and cb.md == "d") else "b"
+    text = rendered.empty if rendered.empty is not None else (rendered.detail if showing == "d" else rendered.brief)
+    kb = spr_result_kb(t, cb, showing)
+    if cb.a in ("tf", "go"):
+        await callback.message.answer(text, reply_markup=kb)            # birinchi natija — yangi xabar
+        return
+    try:
+        await callback.message.edit_text(text, reply_markup=kb)        # ◀️ / ▶️ / Batafsil — shu xabar
+    except TelegramBadRequest as exc:
+        if "not modified" not in str(exc).lower():
+            await callback.message.answer(text, reply_markup=kb)

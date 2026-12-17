@@ -138,6 +138,11 @@ class StoreBalance:
     def debt(self) -> float:
         return round(self.purchased - self.paid, 2)
 
+    @property
+    def is_active(self) -> bool:
+        """Haqiqiy faollik bor: Всего куплено > 0 yoki Всего оплачено > 0 (faqat reyestrdagi 0 / 0 — yo'q)."""
+        return self.purchased > 0.009 or self.paid > 0.009 or bool(self.last_day)
+
 
 def _ru_day(iso: str) -> str:
     try:
@@ -468,7 +473,7 @@ class SupplierDebtService:
                                 "fields": "userEnteredFormat.backgroundColor"}} for r in sorted(set(rows))]
 
     def _recolor_sync(self, store: str, plan: List[Tuple["DebtEntry", str, Dict[str, float]]],
-                      summary_color: Dict[str, float]) -> List[Tuple[int, int]]:
+                      summary_color: Dict[str, float], active: bool = True) -> List[Tuple[int, int]]:
         """🎨 Joriy sikl qatorlari: holat (I) + fon; «Баланс магазинов» do'kon qatori foni. Bitta batch."""
         found: List[Tuple[int, int]] = []
         reqs: List[Dict[str, Any]] = []
@@ -495,9 +500,13 @@ class SupplierDebtService:
             for color, rows in paints.values():
                 reqs += self._fill_req(ledger.id, rows, color, len(LEDGER_HEADERS))
         try:
-            sr = self._summary_row_sync(store)
+            sr = self._summary_row_sync(store) if active else None     # faolsiz do'kon — qator yaratilmaydi
+            if sr is None:
+                raise LookupError(store)
             reqs += self._fill_req(self._ws(self.summary_tab, SUMMARY_HEADERS).id, [sr], summary_color,
                                    len(SUMMARY_HEADERS))
+        except LookupError:
+            pass
         except Exception:
             logger.warning("«Баланс магазинов» qatorini topib bo'lmadi", exc_info=True)
         if reqs:
@@ -519,7 +528,7 @@ class SupplierDebtService:
             plan = [(e, *look[purchase_status(e, covered)]) for e in entries]
             bal = await self.balance(store)
             summary = GREEN if bal.debt <= 0.009 else (YELLOW if bal.cycle_paid > 0.009 else WHITE)
-            found = await self._sheets.run(self._recolor_sync, store, plan, summary)
+            found = await self._sheets.run(self._recolor_sync, store, plan, summary, bal.is_active)
             for i, r in found:
                 await self._db.execute("UPDATE supplier_debts SET sheet_row = ? WHERE id = ?", (r, i))
         except Exception:
@@ -532,6 +541,8 @@ class SupplierDebtService:
         закрытия» — qarz 0 bo'lsa oxirgi yopilish sanasi, aks holda bo'sh. Xato — jim (yozuv saqlangan)."""
         try:
             bal = await self.balance(store)
+            if not bal.is_active:                       # 🧹 oxirgi yozuv o'chirildi — 0 uzs qator qolmaydi
+                return {"pruned": await self.prune_idle_summary_rows(only=store)}
             closed = await self.last_closed(store) if bal.debt <= 0.009 else ""
             return await self._sheets.run(self._sync_summary_sync, store, bal.debt, closed)
         except Exception:
@@ -1077,11 +1088,7 @@ class SupplierDebtService:
             await self._registry_add(n, is_default=True, priority=i)
             await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
                                    (n, int(time.time())))
-        added = 0
-        try:
-            added = await self._sheets.run(self._ensure_summary_rows_sync, seeded)
-        except Exception:
-            logger.warning("«Баланс магазинов» ga kanonik do'konlarni yozib bo'lmadi", exc_info=True)
+        added = 0                                           # 🧹 kanoniklar «Баланс магазинов» ga YOZILMAYDI
         wh = getattr(self, "warehouse", None)
         if wh is not None:
             try:
@@ -1091,9 +1098,60 @@ class SupplierDebtService:
                         await self._dir_sync("add", n)
             except Exception:
                 logger.warning("Справочник «Поставщики» ni tekshirib bo'lmadi", exc_info=True)
-        if added or merged:
+        pruned = await self.prune_idle_summary_rows()
+        if added or merged or pruned:
             cache_bus.invalidate_all()
-        return {"seeded": seeded, "summary_rows": added, "merged": merged}
+        return {"seeded": seeded, "summary_rows": added, "merged": merged, "pruned": pruned}
+
+    # ---------------- 🧹 «Баланс магазинов»: faqat faol do'konlar ----------------
+    async def _active_keys(self) -> set:
+        return {_key(b.store) for b in await self.active_balances()}
+
+    async def prune_idle_summary_rows(self, only: Optional[str] = None) -> int:
+        """🧹 Ishga tushishda va o'chirish / bekor qilishdan keyin: hech qanday yozuvi yo'q (0 uzs | 0 uzs | 0 uzs)
+        do'kon qatorlari deleteDimension bilan o'chiriladi. Faol (xaridi / to'lovi bor) va yopilgan («Закрыт»,
+        haqiqiy sanalar bilan) qatorlar, 🥗 «Озиқ-овқат» va qo'lda summa kiritilgan qatorlar saqlanadi.
+        `only` — faqat shu do'kon qatori tekshiriladi. Xato — jim (0)."""
+        await self.ensure()
+        try:
+            keys = await self._active_keys()
+            return await self._sheets.run(self._prune_idle_sync, keys, only)
+        except Exception:
+            logger.warning("«Баланс магазинов»: bo'sh qatorlarni tozalab bo'lmadi", exc_info=True)
+            return 0
+
+    def _prune_idle_sync(self, active_keys: set, only: Optional[str] = None) -> int:
+        from app.services.resolve import FOOD_STORE
+        try:
+            ws = self._sheets.spreadsheet.worksheet(self.summary_tab)
+        except WorksheetNotFound:
+            return 0
+        try:
+            formulas = ws.get_all_values(value_render_option=ValueRenderOption.formula)
+        except TypeError:
+            formulas = ws.get_all_values()
+        try:
+            shown = ws.get_all_values(value_render_option=ValueRenderOption.unformatted)
+        except TypeError:
+            shown = formulas
+        drop: List[int] = []
+        for i, row in enumerate(formulas):
+            if i == 0 or not row or not str(row[0]).strip():
+                continue
+            k = _key(row[0])
+            if (only is not None and k != _key(only)) or k in active_keys or k == _key(FOOD_STORE):
+                continue
+            vals = shown[i] if i < len(shown) else row
+            money = [self._num(vals[c]) if c < len(vals) else 0.0 for c in (1, 2, 3)]
+            manual = any(not str(row[c] if c < len(row) else "").startswith("=") and self._num(row[c]) > 0.009
+                         for c in (1, 2, 3) if c < len(row))
+            if manual or any(abs(v) > 0.009 for v in money):
+                continue                                    # varaqda haqiqiy summa bor — tegilmaydi
+            drop.append(i + 1)
+        if drop:
+            self._delete_rows_sync(self.summary_tab, SUMMARY_HEADERS, drop)
+            logger.info("🧹 «Баланс магазинов»: %d ta faolsiz (0 uzs) qator o'chirildi", len(drop))
+        return len(drop)
 
     async def find_store(self, name: str, include_suppliers: bool = False) -> Tuple[Optional[str], List[str]]:
         """(mos do'kon yoki None, o'xshash nomlar): kirill/lotin, qo'shimchalar («Akfa do'konidan»), prefiks va
@@ -1119,12 +1177,12 @@ class SupplierDebtService:
         return await wh.resolve_name(SUPPLIER, name)
 
     async def register_store(self, name: str) -> str:
-        """🏪 Yangi do'kon (xaridsiz ham): SQLite + «Баланс магазинов» (qarz 0) + Справочник «Поставщики»."""
+        """🏪 Yangi do'kon (xaridsiz ham): SQLite reyestri + Справочник «Поставщики». «Баланс магазинов» qatori —
+        faqat birinchi haqiqiy xarid / to'lovda (0 uzs «bo'sh» qatorlar yaratilmaydi)."""
         await self.ensure()
         name = await self._registry_add(name)               # 🏪 kanonik reyestr: tezkor tanlov + avtomatik moslik
         await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
                                (name, int(time.time())))
-        await self._sheets.run(self._summary_row_sync, name)
         await self._dir_sync("add", name)
         cache_bus.invalidate_all()
         return name
@@ -1459,7 +1517,10 @@ class SupplierDebtService:
     async def pay(self, day: date, store: str, amount: float, who: str, note: str = "To'lov") -> StoreBalance:
         return await self.record(day, store, note, 0, amount, who)
 
-    async def balances(self, include_closed: bool = False) -> List[StoreBalance]:
+    async def balances(self, include_closed: bool = False, include_idle: bool = False) -> List[StoreBalance]:
+        """Do'konlar balansi. include_closed — qarzi 0 bo'lganlar ham (yopilgan); include_idle — hali hech qanday
+        yozuvi yo'q (faqat reyestrdagi, 0 / 0) do'konlar ham (tanlov ro'yxatlari uchun). Hisobot ro'yxatlari —
+        faqat faol do'konlar (Всего куплено > 0 yoki Всего оплачено > 0)."""
         await self.ensure()
         rows = await self._db.fetchall(
             "SELECT store, SUM(purchase) AS p, SUM(paid) AS d, MAX(day) AS last FROM supplier_debts GROUP BY store")
@@ -1483,10 +1544,19 @@ class SupplierDebtService:
                 b.cycle_purchased += float(r["p"] or 0)
                 b.cycle_paid += float(r["d"] or 0)
         out = sorted(merged.values(), key=lambda b: (-b.debt, b.store.casefold()))
+        if not include_idle:
+            out = [b for b in out if b.is_active]
         return out if include_closed else [b for b in out if b.debt > 0.009]
 
+    async def active_balances(self) -> List[StoreBalance]:
+        """📋 Hisobot / Баланс магазинов ro'yxati: faqat haqiqiy faolligi bor do'konlar (qarzli + yopilganlar)."""
+        return await self.balances(include_closed=True)
+
+    async def is_active_store(self, store: str) -> bool:
+        return any(_key(b.store) == _key(store) for b in await self.active_balances())
+
     async def balance(self, store: str) -> StoreBalance:
-        for b in await self.balances(include_closed=True):
+        for b in await self.balances(include_closed=True, include_idle=True):
             if _key(b.store) == _key(store):
                 return b
         return StoreBalance(store, 0.0, 0.0, "")

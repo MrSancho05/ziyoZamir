@@ -176,8 +176,8 @@ class CanonicalStores(unittest.TestCase):
             for c in CANONICAL_STORES:
                 self.assertEqual(sum(1 for s in stores if store_key(s) == store_key(c)), 1, c)
             names = summary_names(debts)
-            for c in CANONICAL_STORES:
-                self.assertEqual(names.count(c), 1, c)
+            for c in CANONICAL_STORES:                     # v38: 0 uzs (faolsiz) qator «Баланс магазинов» da YO'Q
+                self.assertEqual(names.count(c), 0, c)
             from app.services.resolve import FOOD_STORE        # 🥗 doimiy hisob (avvaldan) — kanoniklardan tashqari
             self.assertEqual(sorted(x for x in debts.warehouse.dir if x != FOOD_STORE), sorted(CANONICAL_STORES))
             ordered = run(debts.ordered_stores())
@@ -357,7 +357,8 @@ class SheetDates(unittest.TestCase):
             run(debts.pay(D3, "Фурнимакс", 300_000, "Ali"))                  # yopiladi -> G yoziladi
             row = summary_names(debts).index("Фурнимакс") + 2
             cols = {f["range"]["startColumnIndex"] for f in debts._sheets.spreadsheet.formats
-                    if f["range"].get("startRowIndex") == row - 1 and f["range"]["sheetId"] == summary(debts).id}
+                    if f["range"].get("startRowIndex") == row - 1 and f["range"].get("endRowIndex") == row
+                    and f["range"]["sheetId"] == summary(debts).id}
             self.assertEqual(cols, {4, 6})
             g = summary(debts).grid[row - 1][6]
             self.assertEqual(parse_sheet_date(g), "16.12.2026")

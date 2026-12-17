@@ -138,3 +138,93 @@ def load_settings() -> Settings:
         gemini_fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
     )
+
+
+# ---------------- 📊 Jonli Dashboard: ish vaqtidagi (runtime) WEBAPP_URL ----------------
+# Cloudflare quick-tunnel manzili (`https://xxx.trycloudflare.com`) har qayta ishga tushganda o'zgaradi. Bot
+# qayta ishga tushmasdan ham yangi manzilni olishi uchun har bir 📊 tugma shu funksiyani chaqiradi:
+#   1) data/webapp_url.txt (scripts/sync_tunnel_url.sh yozadi) -> 2) .env dagi WEBAPP_URL (qayta o'qiladi) ->
+#   3) settings.webapp_url (ishga tushgandagi qiymat).
+# Natija: faqat https://, toza «/dashboard» yo'li, takroriy «//» siz. Yaroqsiz bo'lsa — keyingi manba.
+import re as _re
+from typing import Optional as _Optional
+from urllib.parse import urlsplit as _urlsplit
+
+WEBAPP_URL_FILE = BASE_DIR / "data" / "webapp_url.txt"
+ENV_FILE = BASE_DIR / ".env"
+_URL_CACHE: dict = {}
+
+
+def normalize_webapp_url(url: _Optional[str]) -> str:
+    """«https://abc.trycloudflare.com//dashboard/» -> «https://abc.trycloudflare.com/dashboard». https bo'lmasa — ""."""
+    raw = str(url or "").strip().strip('"').strip("'").strip()
+    if not raw:
+        return ""
+    try:
+        parts = _urlsplit(raw)
+    except ValueError:
+        return ""
+    host = (parts.netloc or "").strip()
+    if parts.scheme.lower() != "https" or not host or any(c.isspace() for c in host) or "@" in host:
+        return ""
+    path = _re.sub(r"/{2,}", "/", parts.path or "").rstrip("/")
+    if not path.endswith("/dashboard"):
+        path = f"{path}/dashboard"
+    return f"https://{host}{path}"
+
+
+def _paths():
+    url_file = os.getenv("ZIYO_WEBAPP_URL_FILE") or str(WEBAPP_URL_FILE)
+    env_file = os.getenv("ZIYO_ENV_FILE") or str(ENV_FILE)
+    return Path(url_file), Path(env_file)
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return -1
+
+
+def _read_url_file(path: Path) -> str:
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip() and not line.lstrip().startswith("#"):
+                return line.strip()
+    except OSError:
+        pass
+    return ""
+
+
+def _read_env_url(path: Path) -> str:
+    """.env dagi WEBAPP_URL (faqat shu kalit; boshqa qiymatlar o'qilmaydi va loglanmaydi)."""
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if s.startswith("export "):
+                s = s[7:].lstrip()
+            if s.startswith("WEBAPP_URL="):
+                return s.split("=", 1)[1].split(" #", 1)[0].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def get_active_webapp_url(fallback: _Optional[str] = None) -> str:
+    """📊 Hozirgi Dashboard manzili (https://…/dashboard) yoki "" (sozlanmagan). Fayllar mtime bo'yicha keshlanadi."""
+    url_file, env_file = _paths()
+    if fallback is None:
+        fallback = os.getenv("WEBAPP_URL", "")
+    key = (str(url_file), _mtime(url_file), str(env_file), _mtime(env_file), fallback or "")
+    hit = _URL_CACHE.get("v")
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    url = ""
+    for candidate in (_read_url_file(url_file) if key[1] >= 0 else "",
+                      _read_env_url(env_file) if key[3] >= 0 else "",
+                      fallback or ""):
+        url = normalize_webapp_url(candidate)
+        if url:
+            break
+    _URL_CACHE["v"] = (key, url)
+    return url

@@ -623,8 +623,11 @@ class Pipeline(unittest.TestCase):
 
             names = [r[0] for _i, r in summary_rows(book)]
             from app.services.resolve import FOOD_STORE
+            # v38: «Баланс магазинов» — faqat faol do'konlar (kanoniklar va 🥗 reyestrda / tanlovda qoladi)
             self.assertEqual(sorted(map(store_key, names)),
-                             sorted(map(store_key, list(CANONICAL_STORES) + [FOOD_STORE, NEW7])))
+                             sorted(map(store_key, ["Рустам докон", "Корасарой", "Мобах", NEW7])))
+            for c in list(CANONICAL_STORES) + [FOOD_STORE]:
+                self.assertIn(store_key(c), {store_key(x) for x in run(debts.stores())}, c)
             want = {"Рустам докон": 1_000_000, "Корасарой": 0, "Мобах": 350_000, NEW7: 550_000}
             for store, debt in want.items():
                 self.assertLess(abs(run(debts.balance(store)).debt - debt), 1, store)

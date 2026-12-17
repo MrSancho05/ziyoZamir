@@ -13,6 +13,11 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# 📊 Dashboard manzili: testlar haqiqiy data/webapp_url.txt yoki .env ga bog'liq bo'lmasin
+_NO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "__no_such_dir__", "missing")
+os.environ.setdefault("ZIYO_WEBAPP_URL_FILE", _NO_FILE + ".txt")
+os.environ.setdefault("ZIYO_ENV_FILE", _NO_FILE + ".env")
+
 
 def _snapshot(module):
     return {k: v for k, v in vars(module).items()

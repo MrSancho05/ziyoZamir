@@ -54,16 +54,14 @@ def dashboard_intent(text: str) -> bool:
 async def launch_dashboard(message: Message, t: dict[str, str], user: User) -> bool:
     """Bitta ixcham xabar + [📊 Jonli Dashboardni ochish] (WebApp) va chat «Menu» tugmasi ham Dashboard.
     Telegram Mini App ni bot o'zi ocha olmaydi — 1 ta bosish kerak."""
-    from aiogram.types import MenuButtonWebApp, WebAppInfo
-    from app.keyboards.webapp import dashboard_url, webapp_enabled
-    from app.services.webapp_menu import MENU_TEXT
+    from app.keyboards.webapp import webapp_enabled
+    from app.services.webapp_menu import menu_button_for
     if not webapp_enabled():
         await message.answer(t["ai_dash_off"])
         return False
-    url = dashboard_url(t.get("lang_code", "uz"))
-    try:
-        await message.bot.set_chat_menu_button(chat_id=message.chat.id, menu_button=MenuButtonWebApp(
-            text=MENU_TEXT, web_app=WebAppInfo(url=url)))
+    try:                                   # 🔄 har safar JORIY manzil bilan (eski tunnel URL qolib ketmasin)
+        await message.bot.set_chat_menu_button(chat_id=message.chat.id, menu_button=menu_button_for(
+            getattr(user, "role", None), t.get("lang_code", "uz")))
     except Exception:
         logger.debug("Menu tugmasini o'rnatib bo'lmadi", exc_info=True)
     await message.answer(t["ai_dash_card"], reply_markup=dashboard_kb(t))

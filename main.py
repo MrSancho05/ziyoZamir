@@ -26,7 +26,7 @@ from app.services.other_expenses import OtherExpensesService
 from app.services.warehouse import WarehouseService
 from app.services.web_server import DashboardService, EntryService, WebServer, create_app, make_authorizer
 from app.keyboards.webapp import set_webapp_url
-from app.services.webapp_menu import sync_all_menu_buttons
+from app.services.webapp_menu import watch_webapp_url
 from app.storage.attendance_store import AttendanceStore
 from app.storage.categories import CategoryStore
 from app.storage.norms import NormMemory
@@ -205,8 +205,12 @@ async def main() -> None:
 
     logging.info("Bot ishga tushdi")
     # 📊 Jonli Dashboard tugmalari: hisobotlar yuborilishidan OLDIN yoqiladi
-    if settings.webapp_url and not set_webapp_url(settings.webapp_url):
-        logging.warning("WEBAPP_URL https:// bilan boshlanishi kerak (Telegram talabi): tugma ko'rsatilmaydi")
+    if not set_webapp_url(settings.webapp_url):
+        logging.warning("📊 Faol Dashboard manzili yo'q (WEBAPP_URL https:// bo'lishi kerak yoki data/webapp_url.txt): "
+                        "tugmalar ko'rsatilmaydi")
+    else:
+        from app.config import get_active_webapp_url
+        logging.info("📊 Dashboard manzili: %s", get_active_webapp_url(settings.webapp_url))
     scheduler = ReportScheduler(bot, repo, report_log, attendance, settings.timezone,
                                 reminder_at=settings.attendance_reminder_at,
                                 deadline_at=settings.attendance_deadline_at)
@@ -261,11 +265,10 @@ async def main() -> None:
     food_task = asyncio.create_task(FoodSheetSync(shop, food_ledger, warehouse.other, debts, settings.timezone).run())
     web_server = WebServer(create_app(dashboard, make_authorizer(settings.bot_token, repo)),
                            settings.webapp_host, settings.webapp_port, sheets=sheets)
-    if set_webapp_url(settings.webapp_url):         # takroriy chaqiruv xavfsiz
-        # chap pastki "Menu" tugmasi: Boss/Admin — 📊 Dashboard, boshqalar — oddiy menyu (fonda, startni kechiktirmaydi)
-        menu_task = asyncio.create_task(sync_all_menu_buttons(bot, repo))
-    else:
-        menu_task = None
+    set_webapp_url(settings.webapp_url)              # zaxira qiymat; faol manzil — get_active_webapp_url()
+    # chap pastki "Menu" tugmasi: Boss/Admin — 📊 Dashboard, boshqalar — oddiy menyu (fonda, startni kechiktirmaydi).
+    # 🔄 data/webapp_url.txt / .env dagi WEBAPP_URL o'zgarsa (Cloudflare tunnel) — tugmalar avtomatik yangilanadi
+    menu_task = asyncio.create_task(watch_webapp_url(bot, repo))
     try:
         await web_server.start()
     except OSError:

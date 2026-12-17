@@ -2972,6 +2972,62 @@ _V36_TEXTS = {
 for _lang, _texts in _V36_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# v38 📈 Do'kon bo'yicha davrli xarajat hisoboti (🥗 Oziq-ovqat UX: Kunlik ... Yillik + oldingi / keyingi davr)
+_V38_TEXTS = {
+    "uz": {
+        "spr_title": "🏪 <b>{store}</b> — xarajatlar · {period}",
+        "spr_title_all": "📊 <b>Barcha do'konlar</b> — xarajatlar · {period}",
+        "spr_bought": "🛒 Davrda olingan: <b>{v:uzs}</b>",
+        "spr_paid": "💸 Davrda to'langan: <b>{v:uzs}</b>",
+        "spr_ops": "🧾 Operatsiyalar: <b>{n}</b> ta",
+        "spr_debt_end": "🔴 Qolgan qarz ({date} holatiga): <b>{v:uzs}</b>",
+        "spr_debt_end_zero": "✅ Qolgan qarz ({date} holatiga): <b>{v:uzs}</b>",
+        "spr_debt_now": "🔴 Hozirgi qolgan qarz: <b>{v:uzs}</b>",
+        "spr_debt_now_zero": "✅ Hozirgi qolgan qarz: <b>{v:uzs}</b>",
+        "spr_prev_total": "Oldingi davrda olingan: <b>{v:uzs}</b> · to'langan {paid:uzs}",
+        "spr_empty": "<i>Bu davrda operatsiya yo'q.</i>",
+        "spr_stores_title": "🏪 <b>Do'konlar bo'yicha</b> (faqat faol do'konlar):",
+        "spr_store_line": "{icon} <b>{store}</b> — olingan {bought:uzs} · to'langan {paid:uzs} · qarz <b>{debt:uzs}</b>",
+        "spr_items_title": "🧾 <b>Davr yozuvlari</b> ({n} ta):",
+        "spr_line_buy": "{date} · 🛒 {who}{desc} — <b>+{amount:uzs}</b>",
+        "spr_line_pay": "{date} · 💸 {who}{desc} — <b>−{amount:uzs}</b>",
+        "spr_menu": "📈 <b>{store}</b> — davrni tanlang:",
+        "spr_menu_all": "📈 <b>Barcha do'konlar</b> — davrni tanlang:",
+        "spr_prev": "◀️ Oldingi",
+        "spr_next": "Keyingi ▶️",
+        "spr_periods": "📈 Davrlar",
+        "btn_store_period": "📈 Davr bo'yicha xarajat",
+        "btn_all_period": "📈 Barcha do'konlar — davr bo'yicha",
+    },
+    "ru": {
+        "spr_title": "🏪 <b>{store}</b> — расходы · {period}",
+        "spr_title_all": "📊 <b>Все магазины</b> — расходы · {period}",
+        "spr_bought": "🛒 Куплено за период: <b>{v:uzs}</b>",
+        "spr_paid": "💸 Оплачено за период: <b>{v:uzs}</b>",
+        "spr_ops": "🧾 Операций: <b>{n}</b>",
+        "spr_debt_end": "🔴 Остаток долга (на {date}): <b>{v:uzs}</b>",
+        "spr_debt_end_zero": "✅ Остаток долга (на {date}): <b>{v:uzs}</b>",
+        "spr_debt_now": "🔴 Текущий долг: <b>{v:uzs}</b>",
+        "spr_debt_now_zero": "✅ Текущий долг: <b>{v:uzs}</b>",
+        "spr_prev_total": "Куплено за предыдущий период: <b>{v:uzs}</b> · оплачено {paid:uzs}",
+        "spr_empty": "<i>За этот период операций нет.</i>",
+        "spr_stores_title": "🏪 <b>По магазинам</b> (только активные):",
+        "spr_store_line": "{icon} <b>{store}</b> — куплено {bought:uzs} · оплачено {paid:uzs} · долг <b>{debt:uzs}</b>",
+        "spr_items_title": "🧾 <b>Записи за период</b> ({n}):",
+        "spr_line_buy": "{date} · 🛒 {who}{desc} — <b>+{amount:uzs}</b>",
+        "spr_line_pay": "{date} · 💸 {who}{desc} — <b>−{amount:uzs}</b>",
+        "spr_menu": "📈 <b>{store}</b> — выберите период:",
+        "spr_menu_all": "📈 <b>Все магазины</b> — выберите период:",
+        "spr_prev": "◀️ Предыдущий",
+        "spr_next": "Следующий ▶️",
+        "spr_periods": "📈 Периоды",
+        "btn_store_period": "📈 Расходы по периодам",
+        "btn_all_period": "📈 Все магазины — по периодам",
+    },
+}
+for _lang, _texts in _V38_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus
 # matni va kodlar o'zgarmaydi). Shu fayl OXIRIDA — barcha bloklar (TEXTS["uz"].update) qo'llanganidan keyin.
 from app.locales.translit import latin_to_cyrillic as _to_cyrl  # noqa: E402

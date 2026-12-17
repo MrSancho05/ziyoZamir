@@ -64,7 +64,11 @@ async def _guard(event, t: Dict[str, str], user: Optional[User], debts) -> bool:
 
 
 async def _stores(debts):
-    return await debts.balances(include_closed=True)
+    """🏪 Do'konlarni boshqarish ro'yxati: reyestrdagi barcha do'konlar (hali yozuvi yo'qlari ham)."""
+    try:
+        return await debts.balances(include_closed=True, include_idle=True)
+    except TypeError:                                   # eski soxta obyektlar (testlar)
+        return await debts.balances(include_closed=True)
 
 
 async def _draft(message: Message, t: Dict[str, str], user: User, kind: str, payload: dict, card: str) -> None:

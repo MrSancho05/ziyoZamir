@@ -64,3 +64,28 @@ async def sync_all_menu_buttons(bot: Bot, repo: UserRepository) -> int:
     count = sum(1 for u in users if u.role in DASHBOARD_ROLES)
     logger.info("📊 Dashboard Menu tugmasi o'rnatildi: %d ta Boss/Admin", count)
     return count
+
+
+async def watch_webapp_url(bot: Bot, repo: UserRepository, interval: float = 30.0) -> None:
+    """🔄 Ishga tushganda va Dashboard manzili o'zgarganda (data/webapp_url.txt / .env — Cloudflare tunnel yangilandi)
+    barcha Boss / Admin chat «Menu» tugmalarini yangi manzil bilan qayta o'rnatadi (`set_chat_menu_button`).
+    Bot qayta ishga tushirilmasa ham eski (ERR_NAME_NOT_RESOLVED) manzil qolib ketmaydi."""
+    from app.keyboards.webapp import current_url
+    last = None
+    while True:
+        try:
+            url = current_url()
+            if url != last:
+                if url:
+                    if last:
+                        logger.info("🔄 Dashboard manzili o'zgardi: %s -> %s", last, url)
+                    await sync_all_menu_buttons(bot, repo)
+                else:
+                    logger.warning("📊 Dashboard manzili sozlanmagan (WEBAPP_URL / data/webapp_url.txt): "
+                                   "tugmalar ko'rsatilmaydi, foydalanuvchiga ogohlantirish chiqadi")
+                last = url
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("Dashboard manzilini tekshirib bo'lmadi", exc_info=True)
+        await asyncio.sleep(interval)

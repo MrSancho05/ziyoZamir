@@ -6,7 +6,8 @@ Marshrutlar:
     GET  /api/options         -> ➕ tezkor kiritish uchun ro'yxatlar (mahsulotlar, do'konlar, ustalar, kategoriyalar)
     POST /api/entry           -> ➕ 📥 Kirim / 📤 Chiqim / 🥗 Oziq-ovqat / 🏪 Do'kon qarzi / 💸 Boshqa / ✅ Qarz yopish
     GET  /api/report          -> 📊 Premium PDF / Excel CSV (fayl yoki botdan chatga)
-    GET  /healthz             -> "ok"
+    GET  /api/store_report    -> 🏪 do'kon (yoki barcha faol do'konlar) bo'yicha davrli xarajat hisoboti (d/w/m/s/y)
+    GET  /healthz             -> {"status": "ok", "service": "ziyo_dashboard"} (autentifikatsiyasiz, tunnel nazorati)
 
 Xavfsizlik: /api/* faqat Telegram imzolagan `initData` bilan ishlaydi (X-Telegram-Init-Data sarlavhasi yoki
 fayl yuklash uchun `?auth=`; bot tokeni bilan HMAC-SHA256 tekshiriladi) va faqat bazadagi faol BOSS, ADMIN yoki
@@ -1055,7 +1056,8 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
         return web.json_response({"ok": False, "error": error}, status=401 if error == "unauthorized" else 403)
 
     async def page(_request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(HTML_PATH, headers={"Cache-Control": "no-cache"})
+        # 🔄 no-store: Telegram WebView / Cloudflare eski sahifani (eski tunnel URL bilan) keshlab qolmasin
+        return web.FileResponse(HTML_PATH, headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"})
 
     async def api(request: web.Request) -> web.Response:
         error = await authorize(request)
@@ -1224,13 +1226,52 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
                                      "Cache-Control": "no-store"})
 
     async def health(_request: web.Request) -> web.Response:
-        return web.Response(text="ok")
+        return web.json_response({"status": "ok", "service": "ziyo_dashboard"},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def store_report(request: web.Request) -> web.Response:
+        """🏪 ?store=Мобах|all &tf=d|w|m|s|y &offset=0..-N &season= &lang= — faqat faol (0 uzs emas) do'konlar."""
+        error = await authorize(request)
+        if error:
+            return deny(error)
+        caps = capabilities(request.get("user"))
+        if not caps["can"].get("debts"):
+            return deny("forbidden")
+        debts = getattr(service, "debts", None)
+        if debts is None:
+            return web.json_response({"ok": False, "error": "not_configured"}, status=503)
+        q = request.query
+        try:
+            season = int(q.get("season", WINTER))
+            offset = int(q.get("offset", "0") or 0)
+        except ValueError:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        season = season if season in SEASONS else WINTER
+        offset = max(-MAX_BACK, min(0, offset))
+        lang = pick_lang(q.get("lang"), request.get("user_lang"))
+        from app.services.store_period_report import norm_tf, period_report, render, resolve_store
+        tf = norm_tf(q.get("tf"), default="m")
+        try:
+            store = await resolve_store(debts, _clean(q.get("store"), 60))
+            today = service.today() if hasattr(service, "today") else date.today()
+            rng, rep = await period_report(debts, store, tf, today, season, offset, lang)
+            t = get_texts(lang)
+            out = dict(rep, ok=True, lang=lang, label=period_label(t, lang, rng),
+                       text=_plain_html(render(t, lang, rng, rep).brief))
+            fn = getattr(debts, "active_balances", None)
+            active = await fn() if fn is not None else await debts.balances(include_closed=True)
+            out["active_stores"] = [b.store for b in active]           # 🏪 filtr chiplari: 0 uzs do'konlarsiz
+        except Exception:
+            logger.exception("Dashboard: /api/store_report")
+            return web.json_response({"ok": False, "error": "server"}, status=500)
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
 
     app = web.Application(client_max_size=64 * 1024)
     app.router.add_get("/", page)
     app.router.add_get("/dashboard", page)
     app.router.add_get("/api/dashboard", api)
     app.router.add_get("/api/options", options)
+    app.router.add_get("/api/store_report", store_report)   # 🏪 do'kon bo'yicha Kunlik ... Yillik
     app.router.add_get("/api/store_match", store_match)   # 🔍 «Mobaks» -> «Мобах» jonli maslahat
     app.router.add_post("/api/entry", entry)
     app.router.add_get("/api/report", report)
@@ -1257,8 +1298,16 @@ class WebServer:
                 logger.warning("🛡 Sheets yaxlitligini tekshirib bo'lmadi", exc_info=True)
         self._runner = web.AppRunner(self._app, access_log=None)
         await self._runner.setup()
-        await web.TCPSite(self._runner, self._host, self._port).start()
-        logger.info("Jonli Dashboard serveri ishga tushdi: http://%s:%d/dashboard", self._host, self._port)
+        try:
+            await web.TCPSite(self._runner, self._host, self._port).start()
+        except OSError as exc:
+            logger.error("❌ Jonli Dashboard serveri %s:%d portiga bog'lana olmadi: %s "
+                         "(port band yoki ruxsat yo'q — WEBAPP_PORT ni tekshiring)", self._host, self._port, exc)
+            await self._runner.cleanup()
+            self._runner = None
+            raise
+        logger.info("✅ Jonli Dashboard serveri ishga tushdi: http://%s:%d/dashboard (healthz: /healthz)",
+                    self._host, self._port)
 
     async def stop(self) -> None:
         if self._runner is not None:
