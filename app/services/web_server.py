@@ -75,6 +75,7 @@ async def _fresh_bounded(wait: float = None) -> None:
         logger.warning("Sheets sinxron tekshiruvi bajarilmadi", exc_info=True)
 
 
+OTHER_KEY = "_other"                # 🍩 «Boshqa»: kategoriyasi aniqlanmagan qatorlar (barchasi drill-down da)
 CACHE_TTL = 20.0                    # yozuvlardan keyin cache_bus darhol tozalaydi; bu — qo'lda tahrir uchun
 INIT_DATA_MAX_AGE = 24 * 3600
 MAX_BACK = 60                       # orqaga eng ko'p 60 davr
@@ -445,6 +446,59 @@ class DashboardService:
         return d
 
     # ---------------- JSON (tilga qarab yorliqlar) ----------------
+    def outflow_breakdown(self, d: RawData, lang: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """🍩 «Sarf tuzilmasi» ning YAGONA manbasi: (har bir chiqim qatori, kategoriyalar).
+
+        Grafik segmenti ham, uni bosgandagi ro'yxat ham shu qatorlardan olinadi: har bir segment summasi =
+        uning qatorlari `amount` yig'indisi (butun so'mlarda), qatorlar soni = `count`. Kategoriya aniqlash:
+        1) katalogdagi «Категория» (nom aynan / yozuvdan qat'i nazar), 2) avto-kategoriya (o'xshash mahsulotlar va
+        kalit so'zlar — mahsulotlar menyusidagi bilan bir xil), 3) faqat qolganlari — «Boshqa»."""
+        from app.services.categories import suggest
+        from app.utils.formatting import format_qty
+        from app.services.i18n_names import localize_product_name, localize_unit
+        from app.services.search import normalize
+        other = "Прочее" if lang == "ru" else ("Бошқа" if lang == "cyrl" else "Boshqa")
+        by_norm: Dict[str, str] = {}
+        pairs = []
+        for p in d.catalog:
+            cat = (p.category or "").strip()
+            if cat:
+                by_norm.setdefault(normalize(p.name).replace(" ", ""), cat)
+                pairs.append((p.name, cat))
+        resolved: Dict[str, str] = {}
+
+        def category(name: str) -> str:
+            key = name.strip().casefold()
+            if key not in resolved:
+                cat = (d.cats.get(key) or "").strip() or by_norm.get(normalize(name).replace(" ", ""), "")
+                resolved[key] = cat or (suggest(name, pairs) or "")
+            return resolved[key]
+        who: Dict[Tuple[str, str], List[str]] = {}
+        for r in d.out_detail:                       # 👷 usta / maqsad — «Расход» varag'idagi qatorlardan
+            names = who.setdefault((r["date"], r["name"].strip().casefold()), [])
+            if r.get("who") and r["who"] != "—" and r["who"] not in names:
+                names.append(r["who"])
+        source = str(getattr(self._wh, "outflow_tab", "") or "Расход")
+        items: List[Dict[str, Any]] = []
+        totals: Dict[str, List[Any]] = {}
+        for day, name, qty, v in d.out_rows:
+            cat = category(name)
+            ckey = cat or OTHER_KEY
+            label_ = cat_label(cat, lang) if cat else other
+            amount = int(round(v))
+            iso = day.isoformat()
+            items.append({"date": iso, "name": localize_product_name(name, lang), "raw": name, "qty": format_qty(qty),
+                          "unit": localize_unit(d.units.get(name.strip().casefold(), ""), lang),
+                          "amount": amount, "cat": ckey, "cat_label": label_, "source": source,
+                          "who": ", ".join(who.get((iso, name.strip().casefold()), []))})
+            agg = totals.setdefault(ckey, [label_, 0, 0])
+            agg[1] += amount
+            agg[2] += 1
+        items.sort(key=lambda x: (x["date"], x["amount"]), reverse=True)
+        cats = [{"key": k, "name": lbl, "value": v, "count": n}
+                for k, (lbl, v, n) in sorted(totals.items(), key=lambda kv: -kv[1][1]) if v > 0]
+        return items, cats
+
     def render(self, d: RawData, lang: str, offset: int) -> Dict[str, Any]:
         t = get_texts(lang)
         rng = d.rng
@@ -484,13 +538,11 @@ class DashboardService:
 
         # kategoriya va eng ko'p sarflangan tovarlar
         other = "Прочее" if lang == "ru" else ("Бошқа" if lang == "cyrl" else "Boshqa")
-        cats: Dict[str, float] = {}
         items: Dict[str, List[float]] = {}
         names: Dict[str, str] = {}
+        _out_items, out_cats = self.outflow_breakdown(d, lang)     # 🍩 grafik va drill-down — bitta manba
         for _day, name, qty, v in d.out_rows:
             key = name.casefold()
-            cat = d.cats.get(key) or ""
-            cats[cat_label(cat, lang) if cat else other] = cats.get(cat_label(cat, lang) if cat else other, 0.0) + v
             agg = items.setdefault(key, [0.0, 0.0])
             agg[0] += qty
             agg[1] += v
@@ -605,8 +657,7 @@ class DashboardService:
                          for k, (q, v) in sorted(items.items(), key=lambda kv: (-kv[1][0], -kv[1][1]))[:5]],
             "masters": [{"name": k, "value": round(v), "count": int(c)}
                         for k, (v, c) in sorted(d.masters.items(), key=lambda kv: -kv[1][0])[:15] if v > 0 or c],
-            "categories": [{"name": k, "value": round(v)} for k, v in sorted(cats.items(), key=lambda kv: -kv[1])
-                           if v > 0],
+            "categories": out_cats,
             "top": [{"name": names[k], "qty": _n(q), "unit": d.units.get(k, ""), "value": round(v)}
                     for k, (q, v) in top],
             "low": d.low[:30],
@@ -1107,6 +1158,32 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
         payload["ms"] = round((time.perf_counter() - started) * 1000, 1)
         return web.json_response(payload, headers={"Cache-Control": "no-store"})
 
+    async def breakdown(request: web.Request) -> web.Response:
+        """🍩 «Sarf tuzilmasi» segmenti tafsiloti: dashboard bilan AYNAN bir xil davr va qatorlar."""
+        error = await authorize(request)
+        if error:
+            return deny(error)
+        q = request.query
+        tf = q.get("tf", "w")
+        tf = tf if tf in TIMEFRAMES else "w"
+        try:
+            season = int(q.get("season", WINTER))
+            offset = int(q.get("offset", "0"))
+            days = int(q.get("days", "0") or 0)
+        except ValueError:
+            return web.json_response({"ok": False, "error": "bad_request"}, status=400)
+        season = season if season in SEASONS else WINTER
+        offset = max(-MAX_BACK, min(0, offset))
+        lang = pick_lang(q.get("lang"), request.get("user_lang"))
+        data = await service.raw(tf, season, offset, days if days in (14, 30) else 0)
+        items, cats = service.outflow_breakdown(data, lang)
+        key = q.get("cat", "")
+        rows = [x for x in items if x["cat"] == key] if key else items
+        meta = next((c for c in cats if c["key"] == key), None)
+        return web.json_response({"ok": True, "cat": key, "name": meta["name"] if meta else key,
+                                  "total": sum(x["amount"] for x in rows), "count": len(rows), "items": rows},
+                                 headers={"Cache-Control": "no-store"})
+
     def ops() -> Optional[EntryService]:
         return getattr(service, "ops", None)
 
@@ -1291,6 +1368,7 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
     app.router.add_get("/dashboard", page)
     app.router.add_get("/api/dashboard", api)
     app.router.add_get("/api/options", options)
+    app.router.add_get("/api/breakdown", breakdown)           # 🍩 Sarf tuzilmasi segmenti -> qatorlar
     app.router.add_get("/api/store_report", store_report)   # 🏪 do'kon bo'yicha Kunlik ... Yillik
     app.router.add_get("/api/store_match", store_match)   # 🔍 «Mobaks» -> «Мобах» jonli maslahat
     app.router.add_post("/api/entry", entry)

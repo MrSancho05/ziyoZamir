@@ -898,7 +898,7 @@
       healthSub: "{n} ta mahsulotdan {k} tasida zaxira mavjud", healthLow: "{m} tasi tanqis", payRow: "To'lov",
       monthly: "Oylar kesimida", history: "To'lovlar va xaridlar tarixi", debtsT: "Do'konlar balansi", periodCredit: "Davrda qarzga olindi", periodPaid: "Davrda to'landi",
       closed: "Yopilgan", partial: "Qisman to'langan", active: "Faol qarz", byCat: "Kategoriyalar bo'yicha", byPeriod: "Davr bo'yicha",
-      locked: "Bu bo'lim sizning rolingiz uchun yopiq", purchase: "Xarid", payment: "To'lov", debtNow: "qarz", total: "Jami", ops: "amal",
+      locked: "Bu bo'lim sizning rolingiz uchun yopiq", purchase: "Xarid", payment: "To'lov", debtNow: "qarz", total: "Jami", sumLbl: "Summa", ops: "amal",
       att: "Davomat (Yo'qlama)", came: "Kelgan", absent: "Kelmagan", rate: "Davomat %", excused: "Sababli", workDays: "ish kuni", recorded: "belgilangan", workers: "xodim", noAtt: "Bu davrda yo'qlama yo'q",
       exports: "Hisobotlar — 1 bosishda", expHint: "Telegram: fayl botdan chatga keladi",
       reps: { att_pdf: ["Davomat — Premium PDF", "Joriy davr · KPI + jadval"], att_csv: ["Davomat — Excel CSV", "Excel'da ochiladi (UTF-8)"],
@@ -954,7 +954,7 @@
       healthSub: "Из {n} товаров запас есть у {k}", healthLow: "{m} в дефиците", payRow: "Оплата",
       monthly: "По месяцам", history: "История оплат и покупок", debtsT: "Баланс магазинов", periodCredit: "Взято в долг за период", periodPaid: "Оплачено за период",
       closed: "Закрыт", partial: "Частично оплачен", active: "Активный долг", byCat: "По категориям", byPeriod: "По периоду",
-      locked: "Раздел закрыт для вашей роли", purchase: "Покупка", payment: "Оплата", debtNow: "долг", total: "Итого", ops: "оп.",
+      locked: "Раздел закрыт для вашей роли", purchase: "Покупка", payment: "Оплата", debtNow: "долг", total: "Итого", sumLbl: "Сумма", ops: "оп.",
       att: "Посещаемость (Йўқлама)", came: "Пришли", absent: "Не пришли", rate: "Посещаемость %", excused: "По причине", workDays: "раб. дней", recorded: "отмечено", workers: "сотр.", noAtt: "Нет отметок за период",
       exports: "Отчёты — в 1 нажатие", expHint: "Telegram: файл придёт в чат бота",
       reps: { att_pdf: ["Посещаемость — Premium PDF", "Текущий период · KPI + таблица"], att_csv: ["Посещаемость — Excel CSV", "Открывается в Excel (UTF-8)"],
@@ -1322,7 +1322,7 @@
   }
   function drawSheet(q) {
     const k = q.trim().toLowerCase();
-    const rows = sheet.items.map(sheet.map).filter(r => !k || (r.t + " " + r.s).toLowerCase().includes(k)).slice(0, 400);
+    const rows = sheet.items.map(sheet.map).filter(r => !k || (r.d + " " + r.t + " " + r.s).toLowerCase().includes(k)).slice(0, 2000);
     $("shList").innerHTML = rows.length ? rows.map((r, i) => itemHtml(r, i)).join("") : `<div class="empty">${esc(L.noData)}</div>`;
   }
   const itemHtml = (r, i) => `<div class="it st" style="--idx:${Math.min(i, 24)}">
@@ -1474,9 +1474,9 @@
       lg.querySelectorAll("button").forEach(b => { const i = Number(b.dataset.i);
         b.onmouseenter = () => { hl(i); c.dispatchAction({ type: "highlight", seriesIndex: 0, dataIndex: i }); };
         b.onmouseleave = () => { hl(-1); c.dispatchAction({ type: "downplay", seriesIndex: 0, dataIndex: i }); };
-        b.onclick = () => { haptic(); drillCategory(cats[i].name, "out"); }; });
+        b.onclick = () => { haptic(); drillOut(cats[i]); }; });
     }
-    c.off("click"); c.on("click", p => { if (!state.data || !cats[p.dataIndex]) return; drillCategory(cats[p.dataIndex].name, "out"); });
+    c.off("click"); c.on("click", p => { if (!state.data || !cats[p.dataIndex]) return; drillOut(cats[p.dataIndex]); });
     c.off("mouseover"); c.on("mouseover", p => hl(p.dataIndex)); c.off("mouseout"); c.on("mouseout", () => hl(-1));
     const g = chart("c-gauge"); if (!g) return;
     const cnt = d.warehouse_count || 0, score = cnt ? Math.round((cnt - (d.low_count || 0)) * 100 / cnt) : 0;
@@ -1489,10 +1489,35 @@
       detail: { offsetCenter: [0, "-12%"], valueAnimation: true, formatter: "{value}%", color: textColor(), fontSize: 22, fontWeight: 700, fontFamily: FONT },
       data: [{ value: score, name: L.health }] }] });
   }
+  // 🍩 «Sarf tuzilmasi» segmenti: server grafikni hisoblagan AYNAN o'sha qatorlarni qaytaradi (/api/breakdown) —
+  // Jami N va summa segment bilan 1:1; «Boshqa» ham — barcha aniqlanmagan qatorlar
+  const fdate = iso => { const p = String(iso || "").split("-"); return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : String(iso || ""); };
+  const outItemMap = e => ({ d: fdate(e.date), t: e.name,
+    s: [fdate(e.date), e.cat_label, e.source, e.qty ? `${e.qty} ${e.unit || ""}`.trim() : "", e.who].filter(Boolean).join(" · "),
+    a: uzs(e.amount) });
+  const outHead = (n, total) => `<span class="chip">${esc(L.total)} <b>${Number(n) || 0}</b></span>` + chips([[L.sumLbl, total, "gold"]]);
+  async function drillOut(cat) {
+    const q = periodQuery(); if (!pinned) q.delete("lang"); q.set("cat", cat.key || "");
+    const seq = drillOut.seq = (drillOut.seq || 0) + 1;
+    openList(plain(cat.name), [], outItemMap, outHead(cat.count, cat.value));
+    $("shList").innerHTML = `<div class="empty">${esc(L.syncing)}</div>`;
+    try {
+      const res = await fetchT("api/breakdown?" + q, { headers: { "X-Telegram-Init-Data": INIT() } });
+      const data = await res.json().catch(() => ({ ok: false }));
+      if (seq !== drillOut.seq) return;                     // boshqa segment ochildi
+      if (!res.ok || !data.ok) throw new Error(data.error || res.status);
+      sheet.items = data.items || [];
+      $("shSum").innerHTML = outHead(data.count, data.total); countAll($("shSum"));
+      drawSheet($("shSearch").value);
+    } catch (e) {
+      console.error(e);
+      if (seq !== drillOut.seq) return;
+      $("shList").innerHTML = `<div class="empty">${esc(L.netT)} · ${esc(L.netS)}</div>`;
+    }
+  }
   function drillCategory(cat, kind) {
-    const d = state.data; const catOf = {}; (d.warehouse || []).forEach(p => { catOf[p.name] = p.cat; });
-    const rows = kind === "out" ? (d.out_detail || []).filter(e => catOf[e.name] === cat) : (d.warehouse || []).filter(p => p.cat === cat);
-    if (kind === "out") return openList(plain(cat), rows, flowMap("out"), chips([[L.total, sum(rows, e => e.amount), "gold"]]));
+    const d = state.data;
+    const rows = (d.warehouse || []).filter(p => p.cat === cat);
     openList(plain(cat), rows, p => ({ d: "", t: p.name, s: `${p.stock} ${p.unit} · ${uzs(p.price)} · ${p.low ? L.stLow : L.stOk}`, a: uzs(p.value) }), chips([[L.total, sum(rows, p => p.value), "gold"]]));
   }
   function renderCharts(d) { renderRing(d); renderFlow(d); }
