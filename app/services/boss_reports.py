@@ -176,7 +176,8 @@ def format_shop_period(t: dict[str, str], lang: str, title: str, stats: ShopStat
 
 # ---------------- kirim / chiqim ----------------
 def _qty(q: float) -> str:
-    return str(int(q)) if float(q).is_integer() else f"{q:g}"
+    from app.utils.formatting import format_qty
+    return format_qty(q)
 
 
 def _flow_line(t: dict[str, str], r: FlowRow, cols_found: bool) -> str:

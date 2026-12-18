@@ -277,6 +277,13 @@ async def main() -> None:
     except OSError:
         logging.exception("Dashboard serverini %s:%d da ishga tushirib bo'lmadi", settings.webapp_host,
                           settings.webapp_port)
+    # ✅ hammasi ishga tushdi: yangi commit bo'lsa — Admin / Boss ga bitta xabar (o'sha commit bilan qayta ishga
+    # tushish — jim). Xato ishga tushishni to'xtatmaydi.
+    from app.services.deploy_notice import notify_admins_of_update
+    try:
+        await notify_admins_of_update(bot, db, settings, repo)
+    except Exception:
+        logging.warning("✅ Yangilanish xabarini yuborib bo'lmadi", exc_info=True)
     try:
         await dp.start_polling(bot)
     finally:

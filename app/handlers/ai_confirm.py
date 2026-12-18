@@ -146,8 +146,8 @@ async def _boss_notice(bot, repo, user: User, draft: Draft) -> int:
 
 
 def _n(x: Any) -> str:
-    s = f"{round(float(x or 0), 2):,.2f}".rstrip("0").rstrip(".")
-    return s.replace(",", " ")
+    from app.utils.formatting import format_qty
+    return format_qty(x or 0, " ", 2)
 
 
 def _neg(t: Dict[str, str], product, qty: float) -> str:
@@ -1005,7 +1005,7 @@ async def send_picks(message: Message, t: Dict[str, str], user_id: int, picks: L
             continue
         product = pk["args"].get("product", "")
         await message.answer(t["ai_pick_recipient"].format(product=escape(str(product)),
-                                                           qty=pk["args"].get("quantity", "")),
+                                                           qty=_n(pk["args"].get("quantity", ""))),
                              reply_markup=pick_kb(t, key, pk["options"]))
 
 

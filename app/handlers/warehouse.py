@@ -143,8 +143,8 @@ def _n(x: Optional[float]) -> str:
     """12500 -> '12 500', 2.5 -> '2.5'."""
     if x is None:
         return "—"
-    s = f"{round(float(x), 2):,.2f}".rstrip("0").rstrip(".")
-    return s.replace(",", " ")
+    from app.utils.formatting import format_qty
+    return format_qty(x, " ", 2)
 
 
 def _lang(t: Dict[str, str]) -> str:

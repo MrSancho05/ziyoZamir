@@ -46,8 +46,8 @@ class HiSt(StatesGroup):
 
 
 def _n(x: Any) -> str:
-    s = f"{round(float(x or 0), 2):,.2f}".rstrip("0").rstrip(".")
-    return s.replace(",", " ")
+    from app.utils.formatting import format_qty
+    return format_qty(x or 0, " ", 2)
 
 
 def _b(text: str, a: str, k: str = "", i: int = 0) -> InlineKeyboardButton:

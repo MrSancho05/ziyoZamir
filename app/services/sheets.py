@@ -8,7 +8,7 @@ proxies). When the call returns, still under the same lock, `SheetSchemaEngine.a
    longer). The formats come from `FORMATS`:
    • DATE: dd.MM.yyyy
    • MONEY: #,##0" uzs"
-   • QTY: #,##0.##
+   • QTY: #,##0 (536, 1,348 — never «536.»); a cell holding a real fraction (1.5) gets #,##0.## on that cell only
    • TEXT: TEXT (never on formula columns)
 3. Google Sheets Tables (Table1..4) are expanded with `updateTable` so appended rows stay inside the table.
 4. Post-write verification guard («Баланс магазинов» / «Долги магазинам»): the date cells are read back. If a cell
@@ -54,13 +54,36 @@ class BackOffClient(gspread.http_client.BackOffHTTPClient):
 DATE, MONEY, QTY, TEXT = "date", "money", "qty", "text"
 DATE_PATTERN = "dd.MM.yyyy"
 MONEY_PATTERN = '#,##0" uzs"'
-QTY_PATTERN = "#,##0.##"
+# «#,##0.##» butun sonni «536.» qilib ko'rsatadi (Google Sheets oxirgi nuqtani tashlamaydi). Shuning uchun ustun —
+# «#,##0», faqat haqiqiy kasr qiymatli kataklar (1.5 kg) — alohida «#,##0.##» (qiymatlar o'zgarmaydi).
+QTY_PATTERN = "#,##0"
+QTY_FRACTION_PATTERN = "#,##0.##"
+QTY_FRAC = "qty_frac"
 FORMATS: Dict[str, Dict[str, str]] = {
     DATE: {"type": "DATE", "pattern": DATE_PATTERN},
     MONEY: {"type": "NUMBER", "pattern": MONEY_PATTERN},
     QTY: {"type": "NUMBER", "pattern": QTY_PATTERN},
+    QTY_FRAC: {"type": "NUMBER", "pattern": QTY_FRACTION_PATTERN},
     TEXT: {"type": "TEXT"},
 }
+
+
+def is_fraction(v: Any) -> bool:
+    """Haqiqiy kasr son (1.5, 2.25) — True; 536 / 536.0 / matn / formula — False."""
+    if isinstance(v, bool) or v in (None, ""):
+        return False
+    if isinstance(v, str):
+        if v.startswith("="):
+            return False
+        try:
+            v = float(v.replace("\xa0", "").replace(" ", "").replace(",", ""))
+        except ValueError:
+            return False
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return False
+    return f == f and abs(f - round(f)) > 1e-9
 FORMAT_ROWS = 1000                       # repeatCell: 2..1000-qatorlar (ma'lumot uzunroq bo'lsa — undan ham pastgacha)
 SCHEMA_TTL = 300.0
 META_TTL = 60.0
@@ -214,6 +237,7 @@ class TabSchema:
     col_count: int
     tables: List[Dict[str, Any]] = field(default_factory=list)
     loaded: float = field(default_factory=time.monotonic)
+    frac: Set[Tuple[int, int]] = field(default_factory=set)   # (qator 0 dan, ustun) — kasr miqdorli QTY kataklar
 
     def cols(self, kind: str) -> List[int]:
         return sorted(c for c, k in self.kinds.items() if k == kind)
@@ -255,8 +279,25 @@ def build_schema(title: str, sheet_id: int, values: Sequence[Sequence[Any]], row
             continue                                      # TEXT formati formulani matnga aylantirib qo'yadi
         kinds[c] = k
     last = max([0] + [i + 1 for i, r in enumerate(values) if any(str(x).strip() for x in r)])
-    return TabSchema(title, sheet_id, hdr, headers, kinds, formula_cols, last, int(row_count or 0),
-                     int(col_count or 0), list(tables or []))
+    s = TabSchema(title, sheet_id, hdr, headers, kinds, formula_cols, last, int(row_count or 0),
+                  int(col_count or 0), list(tables or []))
+    s.frac = fraction_cells(s, values)
+    return s
+
+
+def fraction_cells(s: TabSchema, values: Sequence[Sequence[Any]], start: int = 0) -> Set[Tuple[int, int]]:
+    """QTY ustunlaridagi kasr qiymatli kataklar. `values` — UNFORMATTED (yoki FORMULA: formula kataklar o'tadi);
+    `start` — values[0] qaysi qatorga (0 dan) to'g'ri keladi."""
+    out: Set[Tuple[int, int]] = set()
+    cols = s.cols(QTY)
+    for i, row in enumerate(values):
+        r = start + i
+        if r <= s.header_row:
+            continue
+        for c in cols:
+            if c < len(row) and is_fraction(row[c]):
+                out.add((r, c))
+    return out
 
 
 def _repeat(sheet_id: int, r0: int, r1: int, c0: int, c1: int, kind: str) -> Dict[str, Any]:
@@ -284,6 +325,22 @@ def format_requests(s: TabSchema) -> List[Dict[str, Any]]:
             j += 1
         out.append(_repeat(s.sheet_id, r0, r1, cols[i], cols[j] + 1, s.kinds[cols[i]]))
         i = j + 1
+    # 📦 kasr miqdorlar (1.5): ustun formatidan KEYIN, faqat shu kataklar (ketma-ket qatorlar bitta so'rovda)
+    qty_cols = set(s.cols(QTY))
+    by_col: Dict[int, List[int]] = {}
+    for r, c in s.frac:
+        if c in qty_cols and r0 <= r < r1:
+            by_col.setdefault(c, []).append(r)
+    for c in sorted(by_col):
+        rows = sorted(by_col[c])
+        a = b = rows[0]
+        for r in rows[1:] + [None]:
+            if r is not None and r == b + 1:
+                b = r
+                continue
+            out.append(_repeat(s.sheet_id, a, b + 1, c, c + 1, QTY_FRAC))
+            if r is not None:
+                a = b = r
     return out
 
 
@@ -683,7 +740,32 @@ class SheetSchemaEngine:
                              [dict(tb) for tb in m["tables"]])
             self._schemas[t] = s
             out[t] = s
+        # formula QTY ustunlari (masalan «Остаток»): kasr natijalar faqat UNFORMATTED render da ko'rinadi
+        need = [t for t, s in out.items() if set(s.cols(QTY)) & s.formula_cols]
+        if need:
+            try:
+                for t, vals in zip(need, _batch_get(self.ss, [q(t) for t in need], "UNFORMATTED_VALUE")):
+                    out[t].frac = fraction_cells(out[t], vals)
+            except Exception:
+                logger.debug("QTY kasr kataklarini o'qib bo'lmadi", exc_info=True)
         return out
+
+    def refresh_fractions(self, s: TabSchema, rows: Iterable[int]) -> None:
+        """Yozilgan qatorlar (1 dan): QTY kataklar qayta o'qiladi — yangi kasr qiymat «2» bo'lib ko'rinmasin."""
+        cols = s.cols(QTY)
+        rows = sorted(r for r in rows if r > s.header_row + 1)
+        if not cols or not rows:
+            return
+        r0, r1 = rows[0], rows[-1]
+        if r1 - r0 > 2000:
+            return
+        ranges = [f"{q(s.title)}!{col_letter(c)}{r0}:{col_letter(c)}{r1}" for c in cols]
+        got = _batch_get(self.ss, ranges, "UNFORMATTED_VALUE")
+        s.frac = {(r, c) for r, c in s.frac if not (r0 - 1 <= r <= r1 - 1 and c in cols)}
+        for c, vals in zip(cols, got):
+            for k, row in enumerate(vals):
+                if row and is_fraction(row[0]):
+                    s.frac.add((r0 - 1 + k, c))
 
     def schema(self, title: str, force: bool = False) -> Optional[TabSchema]:
         s = self._schemas.get(title)
@@ -839,6 +921,12 @@ class SheetSchemaEngine:
             if s is not None and rows:
                 s.last_row = max(s.last_row, max(rows))
                 last_rows[t] = s.last_row
+                if t not in stale and s.cols(QTY):
+                    try:
+                        with self._quiet():
+                            self.refresh_fractions(s, rows)
+                    except Exception:
+                        logger.debug("QTY kasr kataklarini yangilab bo'lmadi", exc_info=True)
         res = self.enforce(list(marks), last_rows, {t: self._schemas[t] for t in marks if t in self._schemas})
         healed = 0
         for t, rows in marks.items():

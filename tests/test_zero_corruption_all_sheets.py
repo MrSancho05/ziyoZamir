@@ -737,7 +737,10 @@ class Flows(unittest.TestCase):
                 i = r - 1
                 self.assertEqual(shown(book, "Приход", i, 0), "16.12.2026")
                 self.assertEqual(fmt(book, "Приход", i, 0), DATE_F)
-                self.assertEqual(fmt(book, "Приход", i, 3), QTY_F)
+                # whole quantities «#,##0» (no «25.»); a real fraction (12.5 m) keeps «#,##0.##» on its own cell
+                want = QTY_F if float(value(book, "Приход", i, 3)).is_integer() else \
+                    {"type": "NUMBER", "pattern": SH.QTY_FRACTION_PATTERN}
+                self.assertEqual(fmt(book, "Приход", i, 3), want)
                 self.assertEqual(fmt(book, "Приход", i, 4), MONEY_F)
                 self.assertEqual(fmt(book, "Приход", i, 5), MONEY_F)
                 self.assertEqual(fmt(book, "Приход", i, 1), {"type": "TEXT"})

@@ -132,6 +132,27 @@ def _find_col(header: Sequence[Any], *needles: str) -> Optional[int]:
     return None
 
 
+def masters_from_directory(values: Sequence[Sequence[Any]]) -> List[str]:
+    """👷 Ustalar ro'yxati — FAQAT Справочник «Мастера» ustunidan (sheet tartibida, takrorlarsiz).
+    «Ответственные» (Admin / Sklad: «MISHKAT ADMIN», «XON JANOBLARI» ...) va boshqa ustunlar hech qachon
+    qo'shilmaydi; «Корректировка остатка (-)/(+)» tizim qatorlari va bo'sh kataklar tashlanadi."""
+    if not values:
+        return []
+    h = _header_index([list(r) for r in values], *DIR_NEEDLES[MASTER])
+    col = _find_col(values[h], *DIR_NEEDLES[MASTER])
+    if col is None:
+        return []
+    out: List[str] = []
+    seen = set()
+    for row in values[h + 1:]:
+        v = " ".join(str(_cell(row, col)).split())
+        if not v or is_system_adjustment(v) or _key(v) in seen:
+            continue
+        seen.add(_key(v))
+        out.append(v)
+    return out
+
+
 def _header_index(values: List[List[Any]], *needles: str) -> int:
     """Dastlabki 5 qator ichida sarlavha qatori (topilmasa 0)."""
     for i, row in enumerate(values[:5]):
@@ -571,8 +592,9 @@ class WarehouseService:
                 if v and _key(v) not in seen:
                     seen.add(_key(v))
                     out[kind].append(v)
-        # 📤 Chiqim oluvchilari: Мастера (+ Ответственные). Do'konlar Справочник da saqlanmaydi — Приход tarixidan
-        out[RECIPIENT] = merge_categories(out[MASTER], out[RESPONSIBLE])
+        # 📤 Chiqim oluvchilari: FAQAT «Мастера» ustuni («Ответственные» — Admin / Sklad, oluvchi emas)
+        out[MASTER] = masters_from_directory(values)
+        out[RECIPIENT] = list(out[MASTER])
         # 🌐 uz / кирилл nomlar — har bir foydalanuvchiga o'z yozuvida ko'rsatiladi
         pcol = self._dir_kind_col(values[h], PRODUCT)
         uzc, cyc = _find_col(values[h], DIR_UZ_HEADER), _find_col(values[h], DIR_CYRL_HEADER)
@@ -890,9 +912,12 @@ class WarehouseService:
             return [n for n in dict.fromkeys(str(x).strip() for x in names)
                     if n and not is_system_adjustment(n) and _key(n) != _key(FOOD_STORE)]
         if kind == RECIPIENT:
-            return [n for n in dict.fromkeys(await self.directory(MASTER) + await self.directory(RESPONSIBLE))
-                    if n and not is_system_adjustment(n)]
+            return await self.masters()
         return await self.directory(kind)
+
+    async def masters(self) -> List[str]:
+        """👷 Ustalar — faqat Справочник «Мастера» ustuni (tizim qatorlari va «Ответственные» siz)."""
+        return [n for n in await self.directory(MASTER) if n and not is_system_adjustment(n)]
 
     async def resolve_name(self, kind: str, name: str):
         """(kanonik nom yoki None, o'xshashlar). Usta: fonetik («Somadga» -> «Самат уста», >= 0.68);
@@ -928,6 +953,8 @@ class WarehouseService:
     async def top_names(self, kind: str, limit: int = 6) -> List[str]:
         """Справочник dagi nomlar (Мастера), Приход/Расход da eng ko'p ishlatilgani birinchi.
         Do'konlar (SUPPLIER) — Приход tarixidan."""
+        if kind == RECIPIENT:                     # 👷 tugmalar: faqat «Мастера», sheet tartibida (tarixdan emas)
+            return (await self.masters())[:limit]
         names = [n for n in await self.directory(kind) if not is_system_adjustment(n)]
         counts = (await self._flow_cache()).counts.get(kind, Counter())
         by_key = {_key(k): v for k, v in counts.items()}

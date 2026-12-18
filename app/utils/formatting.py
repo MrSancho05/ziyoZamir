@@ -1,8 +1,40 @@
+def format_qty(value, thousands: str = "", decimals: int = 3) -> str:
+    """📦 Yagona miqdor formati (pul emas): 300.0 -> '300', 1.0 -> '1', 1.5 -> '1.5', 2.25 -> '2.25'.
+    Butun son — hech qachon «.0» yoki oxirida «.» yo'q; kasr — faqat oxirgi nollar olib tashlanadi.
+    `thousands` — minglik ajratgich ('' | ' ' | ','): format_qty(1348, ',') -> '1,348'. Son bo'lmasa — matn o'zi."""
+    if value is None or value == "":
+        return "0"
+    if isinstance(value, bool):
+        return str(value)
+    try:
+        v = float(str(value).replace(",", ".").replace("\xa0", "").replace(" ", "")
+                  if isinstance(value, str) else value)
+    except (TypeError, ValueError):
+        return str(value)
+    if v != v or v in (float("inf"), float("-inf")):
+        return str(value)
+    v = round(v, decimals)
+    if v.is_integer():
+        s = f"{int(v):,}"
+    else:
+        s = f"{v:,.{decimals}f}".rstrip("0").rstrip(".")
+    if s in ("-0",):
+        s = "0"
+    return s.replace(",", thousands) if thousands != "," else s
+
+
+def to_sheet_qty(value):
+    """Google Sheets ga yoziladigan miqdor: butun bo'lsa int (300.0 -> 300), aks holda float (1.5)."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return value
+    return int(v) if v.is_integer() else round(v, 6)
+
+
 def fmt_num(value: float | None) -> str:
     """5.0 -> '5', 2.5 -> '2.5', None -> '0'."""
-    if value is None:
-        return "0"
-    return str(int(value)) if float(value).is_integer() else f"{value:g}"
+    return format_qty(value)
 
 
 def format_uzs(amount: float | int | None) -> str:

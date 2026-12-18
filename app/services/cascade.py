@@ -24,8 +24,8 @@ EPS = 0.5
 
 def _n(x: Any) -> str:
     """Kirim qarz tavsifidagi son ko'rinishi (handlers/warehouse._n bilan bir xil): 12500 -> '12 500'."""
-    s = f"{round(float(x or 0), 2):,.2f}".rstrip("0").rstrip(".")
-    return s.replace(",", " ")
+    from app.utils.formatting import format_qty
+    return format_qty(x or 0, " ", 2)
 
 
 def inflow_piece(name: str, qty: float, unit: str, price: float) -> str:

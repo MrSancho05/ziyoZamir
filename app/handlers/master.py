@@ -86,7 +86,8 @@ def _lang(t: Dict[str, str]) -> str:
 
 
 def _qty(x: float) -> str:
-    return f"{x:g}".replace(".", ",") if x != int(x) else str(int(x))
+    from app.utils.formatting import format_qty
+    return format_qty(x)
 
 
 def _pn(t: Dict[str, str], name: str) -> str:

@@ -23,11 +23,8 @@ def money(x: Any) -> str:
 
 def qty(x: Any) -> str:
     """Miqdor (pul emas): 10 -> '10', 2.5 -> '2.5', 1200 -> '1,200'."""
-    try:
-        v = float(x or 0)
-    except (TypeError, ValueError):
-        return str(x or "0")
-    return f"{int(v):,}" if v.is_integer() else f"{v:,.3f}".rstrip("0").rstrip(".")
+    from app.utils.formatting import format_qty
+    return format_qty(x or 0, ",")
 
 
 def ru_date(iso: Any) -> str:

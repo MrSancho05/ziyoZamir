@@ -121,11 +121,8 @@ def _r(x: Any) -> Any:
 
 
 def _n(x: Any) -> str:
-    try:
-        s = f"{round(float(x or 0), 2):,.2f}".rstrip("0").rstrip(".")
-    except (TypeError, ValueError):
-        return str(x)
-    return s.replace(",", " ")
+    from app.utils.formatting import format_qty
+    return format_qty(x or 0, " ", 2)
 
 
 def _num(value: Any) -> Optional[float]:

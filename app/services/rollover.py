@@ -19,6 +19,7 @@ boshqa varaqlardagi havolalarni o'zi yangilaydi; ≥ 0 tekshiruvlari ishga tushg
 Har bosqich alohida belgilanadi: uzilib qolsa, qayta ishga tushirish xavfsiz (qoldiq ikki marta yozilmaydi)."""
 from __future__ import annotations
 
+from app.utils.formatting import format_qty
 import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -336,7 +337,7 @@ def annual_pdf(t: Dict[str, str], s: Dict[str, Any], tz=None) -> bytes:
     top = outflow.get("top") or []
     if top:
         sections.append((t["yr_sec_top"], [t["st_col_n"], t["col_name"], t["yr_col_qty"], t["yr_col_sum"]],
-                         [[str(i + 1), localize_product_name(x["name"], lang), f"{x['qty']:g}", fmt_money(x["sum"])]
+                         [[str(i + 1), localize_product_name(x["name"], lang), format_qty(x['qty']), fmt_money(x["sum"])]
                           for i, x in enumerate(top)], [24, 290, 90, 110]))
     if s.get("masters"):
         sections.append((t["yr_sec_masters"], [t["st_col_n"], t["yr_col_master"], t["yr_col_ops"], t["yr_col_sum"]],

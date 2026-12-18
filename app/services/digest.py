@@ -29,7 +29,8 @@ def _money(x: float) -> str:
 
 
 def _qty(q: float) -> str:
-    return str(int(q)) if float(q).is_integer() else f"{q:g}"
+    from app.utils.formatting import format_qty
+    return format_qty(q)
 
 
 @dataclass

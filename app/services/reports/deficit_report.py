@@ -86,7 +86,7 @@ def build_xlsx(rows: Sequence[ReportRow], t: Dict[str, str], title: str, tz: Opt
             if i % 2 == 0:
                 cell.fill = zebra
             if c >= 5:
-                cell.number_format = "#,##0.##"
+                cell.number_format = "#,##0" if not isinstance(v, float) or v.is_integer() else "#,##0.##"
                 cell.alignment = Alignment(horizontal="right")
             if c in (1, 4):
                 cell.alignment = Alignment(horizontal="center")

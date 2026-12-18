@@ -11,6 +11,7 @@ qabul qiluvchining o'z yozuvida (uz / кирилл / рус).
 🔕 «Bossga yuborilmasin» (`notify.boss_muted()`) bo'lsa — Admin nusxasi yuborilmaydi, sklad nazoratchisi baribir oladi."""
 from __future__ import annotations
 
+from app.utils.formatting import format_qty
 import asyncio
 import logging
 from datetime import datetime
@@ -136,7 +137,7 @@ class StockAlerts:
                 name=escape(localize_product_name(product.name, lang), quote=False),
                 cat=escape(cat_label(product.category, lang) if product.category else "—", quote=False),
                 unit=escape(localize_unit(product.unit, lang), quote=False),
-                min=f"{float(product.min_stock or 0):g}", who=escape(by or "—", quote=False), time=stamp)[:1000]
+                min=format_qty(product.min_stock or 0), who=escape(by or "—", quote=False), time=stamp)[:1000]
             return _pdf([product], catalog, t, lang, t["sa_new_title"], tz), t["sa_new_file"], caption
         return await self._send(build)
 
