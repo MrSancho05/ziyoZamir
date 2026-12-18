@@ -9,6 +9,7 @@ from aiogram.filters import BaseFilter
 from aiogram.types import CallbackQuery, Message
 
 from app.config import Settings
+from app.utils.dates import future_date_kb, validate_not_future_date
 from app.core.permissions import Permission
 from app.filters.permission import HasPermission
 from app.keyboards.callbacks import ShopCb
@@ -290,6 +291,13 @@ async def choose_day(callback: CallbackQuery, callback_data: ShopCb, t: dict[str
         await callback.answer(t["no_data"], show_alert=True)
         return
     today = _today(settings)
+    ok, warning = validate_not_future_date(day, today, t=t)
+    if not ok:                                              # 📅 kelajak sana: hech narsa yozilmaydi
+        store.clear_awaiting(user.id)
+        await callback.answer()
+        await callback.message.edit_text(warning, reply_markup=future_date_kb(
+            t, today, ShopCb(action="open").pack(), ShopCb(action="cancel").pack()))
+        return
     if (day.year, day.month) != (today.year, today.month):
         try:
             found = await shop.get_day(day)
@@ -345,9 +353,15 @@ async def _save_amount(message: Message, t: dict[str, str], user: User, store: U
         return
 
     day = _from_ymd(ymd)
+    today = _today(settings)
+    ok, warning = validate_not_future_date(day, today, t=t) if day else (False, t["no_data"])
+    if not ok:                                               # 📅 kelajak sana: Sheets ham, SQLite ham yozilmaydi
+        store.clear_awaiting(user.id)
+        await message.answer(warning, reply_markup=future_date_kb(
+            t, today, ShopCb(action="open").pack(), ShopCb(action="cancel").pack()) if day else None)
+        return
     if await _ask_reason_if_sent(message, t, user, store, shop, pending, day, "set", amount):
         return
-    today = _today(settings)
     create = (day.year, day.month) == (today.year, today.month)
     try:
         await shop.set_day(day, amount, create)

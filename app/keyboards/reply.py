@@ -10,10 +10,10 @@ from app.core.permissions import Permission, Role, has_permission
 # ---------------- 🧸 oddiy menyular: har bir rol uchun faqat asosiy tugmalar ----------------
 # Asosiy ekran (rol -> tugma kalitlari). Qolgan bo'limlar ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 ichida.
 _MAIN: Dict[Role, Tuple[str, ...]] = {
-    Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_attendance", "btn_shop", "btn_more"),   # 📝 Yo'qlama — 1 bosishda; 📊 Qoldiqlar -> ⚙️ Qo'shimcha
+    Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_attendance", "btn_shop", "btn_workers", "btn_more"),   # 📝 Yo'qlama — 1 bosishda; 📊 Qoldiqlar -> ⚙️ Qo'shimcha
     Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage"),
     # 👔 Boss: 📥 Kirim / 📤 Chiqim / 🥗 Oziq-ovqat — 1 bosishda; 💳 qarzlar (🏪 Do'kon qarzi, ✅ Qarz yopish)
-    Role.BOSS: ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts", "btn_report_ai"),
+    Role.BOSS: ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts", "btn_workers", "btn_report_ai"),
     Role.WORKER: ("btn_my", "btn_my_pay"),
     Role.MASTER: ("btn_m_take", "btn_m_stock", "btn_m_mine"),     # 🧰 Usta: faqat o'z chiqimi
 }
@@ -22,6 +22,7 @@ _SECOND: Tuple[Tuple[Optional[Permission], str], ...] = (
     (Permission.MANAGE_WAREHOUSE, "btn_products"),
     (Permission.MANAGE_WAREHOUSE, "btn_other_exp"),
     (Permission.MARK_ATTENDANCE, "btn_attendance"),
+    (Permission.MANAGE_WORKERS, "btn_workers"),      # 👷 Ishchilar (Admin: 🛠 Boshqaruv ichida)
     (Permission.VIEW_DEBTS, "btn_debts"),
     (Permission.VIEW_ANALYTICS, "btn_check"),
     (Permission.VIEW_ANALYTICS, "btn_shop_check"),

@@ -53,6 +53,7 @@ KIND_PERMISSION = {
     "product_edit": W, "category_rename": W, "category_del": W, "shop_send": E,
     "user_approve": U, "user_reject": U, "user_set_role": U, "user_link_worker": U, "user_link_master": U,
     "user_phone": U, "user_remove": U,
+    "worker_add": Permission.MANAGE_WORKERS, "worker_remove": Permission.MANAGE_WORKERS,
 }
 
 
@@ -81,6 +82,9 @@ def confirm_kb(t: Dict[str, str], draft_id: str, notify_boss: bool = True) -> In
 
 
 def draft_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
+    if draft.payload.get("future_iso"):             # 📅 kelajak sana: faqat «bugun bilan» yoki «bekor»
+        from app.utils.dates import today_tashkent
+        return future_kb(t, draft, today_tashkent())
     return confirm_kb(t, draft.id, draft.payload.get("notify_boss", True) is not False)
 
 
@@ -278,6 +282,35 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
     return out
 
 
+async def _execute_worker(draft: Draft, t: Dict[str, str], attendance, today: date) -> str:
+    from app.locales.texts import month_name
+    from app.services.attendance import LayoutError, TemplateMissingError
+    from app.services.workers import WorkerError
+    from app.utils.formatting import format_uzs
+    p = draft.payload
+    if attendance is None:
+        raise DraftFailed(t["ai_fail_generic"])
+    if (p.get("year"), p.get("month")) != (today.year, today.month):
+        raise DraftFailed(t["wk_expired"])              # oy almashgan — qayta so'rash kerak
+    try:
+        if draft.kind == "worker_add":
+            res = await attendance.add_worker(today, p["name"], int(p["salary"]))
+        else:
+            await attendance.remove_worker(today, p["name"])
+    except WorkerError as e:
+        raise DraftFailed(t["wk_err_last" if e.code == "last" else "wk_err_not_found"].format(name=escape(e.name)))
+    except TemplateMissingError as e:
+        raise DraftFailed(t["wk_err_template"].format(tab=escape(e.tab)))
+    except LayoutError:
+        raise DraftFailed(t["wk_err_layout"])
+    cache_bus.invalidate_all()
+    if draft.kind == "worker_remove":
+        return t["wk_removed"].format(worker_name=escape(p["name"]))
+    lang = t.get("lang_code", "uz")
+    return t["wk_added"].format(name=escape(res.name), month=month_name(lang, res.month), year=res.year,
+                                row=res.row, salary=format_uzs(res.salary))
+
+
 async def _execute_store_crud(draft: Draft, t: Dict[str, str], debts, shop=None) -> str:
     """🏪 Do'kon va qarz yozuvlari CRUD (Долги магазинам + Баланс магазинов + Справочник + Приход + SQLite)."""
     p, kind = draft.payload, draft.kind
@@ -384,6 +417,31 @@ async def _execute_user(draft: Draft, t: Dict[str, str], user: User, repo: Optio
     raise DraftFailed(t["ai_fail_generic"])
 
 
+# 📅 kelajak sanaga yozilmasligi kerak bo'lgan yangi yozuv turlari (payload["iso"])
+FUTURE_GUARDED_KINDS = frozenset({"inflow", "outflow", "shop", "other", "attendance", "debt_purchase", "debt_pay"})
+
+
+def _guard_future(draft: Draft, t: Dict[str, str], today: date) -> None:
+    """Kelajak sanali qoralama faqat «📅 Bugungi sana bilan kiritish» orqali (future_iso olib tashlanadi) bajariladi."""
+    from app.utils.dates import future_date_text
+    p = draft.payload
+    fut = p.get("future_iso")
+    if not fut and draft.kind in FUTURE_GUARDED_KINDS and p.get("iso"):
+        try:
+            if date.fromisoformat(str(p["iso"])[:10]) > today:
+                fut = p["iso"]
+        except ValueError:
+            pass
+    if fut:
+        raise DraftFailed(future_date_text(date.fromisoformat(str(fut)[:10]), today, t))
+
+
+def future_kb(t: Dict[str, str], draft: Draft, today: date) -> InlineKeyboardMarkup:
+    """📅 kelajak sana: [📅 Bugungi sana (...) bilan kiritish] / [❌ Bekor qilish]."""
+    from app.utils.dates import future_date_kb
+    return future_date_kb(t, today, AiCb(a="td", d=draft.id).pack(), AiCb(a="no", d=draft.id).pack())
+
+
 async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows, shop, pending,
                   settings: Settings, bot: Optional[Bot], repo: Optional[UserRepository], attendance=None,
                   att_store=None, debts=None) -> str:
@@ -391,10 +449,13 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
     p = draft.payload
     kind = draft.kind
     today = datetime.now(settings.timezone).date()
+    _guard_future(draft, t, today)                  # 📅 kelajak sana — Sheets ham, SQLite ham yozilmaydi
     if kind == "attendance":
         if attendance is None:
             raise DraftFailed(t["ai_fail_generic"])
         return await _execute_attendance(draft, t, user, attendance, att_store, settings, bot, repo)
+    if kind in ("worker_add", "worker_remove"):     # 👷 faqat JORIY oy bloki (eski oylar o'zgarmaydi)
+        return await _execute_worker(draft, t, attendance, today)
     if kind == "debt_sync":                         # 🔄 Admin: SQLite <-> Google Sheets qarz solishtirish
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])
@@ -833,7 +894,15 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
         except Exception:
             pass
         return
-    if callback_data.a != "ok":
+    if callback_data.a == "td" and draft.payload.get("future_iso"):
+        if not allowed(user, draft):
+            await callback.answer(t["ai_draft_denied"], show_alert=True)
+            return
+        # 📅 aniq bosildi: qoralama allaqachon BUGUNGI sana bilan tuzilgan — ogohlantirish olib tashlanadi
+        draft.payload.pop("future_iso", None)
+        card = card.split("\n\n", 1)[-1]
+        draft.card = card
+    elif callback_data.a != "ok":
         store.take(draft.id)
         await callback.answer()
         await callback.message.edit_text(f"{card}\n\n{t['ai_cancelled']}")
@@ -942,6 +1011,9 @@ async def on_batch(callback: CallbackQuery, callback_data: AiBatchCb, t: Dict[st
                 store.take(draft_id)
                 await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{t['ai_cancelled']}")
                 done += 1
+                continue
+            if draft.payload.get("future_iso"):     # 📅 kelajak sana — faqat o'z kartasidagi tugma bilan
+                skipped += 1
                 continue
             if not allowed(user, draft):
                 failed += 1

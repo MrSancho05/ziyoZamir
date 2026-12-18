@@ -773,6 +773,7 @@ class T6NewTools(unittest.TestCase):
 # Har bir tugma (asosiy + ichki inline) -> shu amalni bajaradigan AI vositalari (kamida bittasi rolga ruxsatli)
 BUTTON_TOOLS = {
     "btn_inflow": ["draft_inflow"],
+    "btn_workers": ["draft_worker"],
     "btn_outflow": ["draft_outflow"],
     "btn_shop": ["draft_shop_expense"],
     "shop_btn_past": ["draft_shop_expense"],

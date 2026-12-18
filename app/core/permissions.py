@@ -25,6 +25,7 @@ class Permission(str, Enum):
     VIEW_DEBTS = "view_debts"                 # 💳 do'konlarga qarzlar: ko'rish
     MANAGE_DEBTS = "manage_debts"             # 💳 qarzni to'lash / yopish
     RECORD_OPS = "record_ops"                 # 📥 Kirim / 📤 Chiqim / 🏪 Do'kon qarzi yozish (Boss ham)
+    MANAGE_WORKERS = "manage_workers"         # 👷 Ishchilar: yo'qlama jadvaliga qo'shish / o'chirish (Admin, Boss, Sklad)
 
 
 # Rollar tartibi (ro'yxatlarda shu tartibda ko'rsatiladi)
@@ -47,6 +48,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.VIEW_DEBTS,
         Permission.MANAGE_DEBTS,
         Permission.RECORD_OPS,
+        Permission.MANAGE_WORKERS,
     }),
     # 👔 Boss: tahlil + 📥 Kirim, 📤 Chiqim, 🥗 Oziq-ovqat, 🏪 Do'kon qarzi, ✅ Qarz yopish (tugma va AI orqali)
     Role.BOSS: frozenset({
@@ -61,6 +63,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.MARK_EXPENSES,
         Permission.MAKE_OUTFLOW,
         Permission.RECORD_OPS,
+        Permission.MANAGE_WORKERS,
     }),
     Role.STOREKEEPER: frozenset({
         Permission.VIEW_DEFICIT,
@@ -71,6 +74,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.MAKE_OUTFLOW,
         Permission.RECORD_OPS,
         Permission.USE_AI,                    # 🤖 ovoz / matn — faqat sklad tugmalaridagi amallar
+        Permission.MANAGE_WORKERS,
     }),
     # 👷 Usta: qoldiq va tanqislarni ko'radi (narxsiz), 📤 Chiqim qiladi. Kirim, narxlar, katalog, xarajatlar,
     # tahrirlash / o'chirish va Boss hisobotlari — YOPIQ

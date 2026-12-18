@@ -25,7 +25,17 @@ from app.services.payroll import (
     parse_money,
     working_days_in_month,
 )
-from app.services.sheets import SheetsClient
+from app.services.sheets import MONEY_PATTERN, SheetsClient
+from app.services.workers import (
+    AddResult,
+    RemoveResult,
+    Roster,
+    WorkerError,
+    clean_worker_name,
+    extend_range_end,
+    is_summary_name,
+    shift_formula,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +116,109 @@ class AttendanceService:
     async def period_stats(self, start: date, end: date) -> PeriodStats:
         grids = await self._sheets.run(self._read_grids, months_in_range(start, end))
         return compute_stats(grids, start, end)
+
+    # ---------------- 👷 ishchilar ro'yxati: FAQAT joriy oy bloki ----------------
+    async def roster(self, today: date) -> Roster:
+        """Joriy oy (today — Asia/Tashkent bugun) blokidagi ishchilar (kerak bo'lsa blok yaratiladi)."""
+        return await self._sheets.run(self._roster, today)
+
+    async def add_worker(self, today: date, name: str, salary: int) -> AddResult:
+        return await self._sheets.run(self._add_worker, today, name, salary)
+
+    async def remove_worker(self, today: date, name: str) -> RemoveResult:
+        return await self._sheets.run(self._remove_worker, today, name)
+
+    @staticmethod
+    def _workers(block: Block) -> list:
+        return [r for r in block.grid.rows if not is_summary_name(r.name)]
+
+    def _roster(self, today: date) -> Roster:
+        ws, values, block = self._get_block(today.year, today.month, create=True)
+        workers = self._workers(block)
+        salary_col, _ = self._money_cols(values, block)
+        salaries = self._salaries(values, block.grid, salary_col) if salary_col is not None else {}
+        return Roster(today.year, today.month, [r.name for r in workers],
+                      [salaries.get(r.row) for r in workers])
+
+    def _add_worker(self, today: date, name: str, salary: int) -> AddResult:
+        name = clean_worker_name(name)
+        if not name or not 0 < int(salary) < 10**12:
+            raise WorkerError("bad_input", name)
+        ws, values, block = self._get_block(today.year, today.month, create=True)
+        workers = self._workers(block)
+        if not workers:
+            raise LayoutError()                      # format/formula olinadigan namuna qator yo'q
+        salary_col, payable_col = self._money_cols(values, block)
+        if salary_col is None:
+            raise LayoutError()
+        anchor = workers[-1].row                     # joriy oy blokidagi oxirgi ishchi (1 dan)
+        new_row = anchor + 1
+        template = list(ws.row_values(anchor, value_render_option="FORMULA"))
+        width = max(int(getattr(ws, "col_count", 0) or 0), len(template), salary_col + 1,
+                    (payable_col or 0) + 1)
+        day_cols = set(block.grid.day_cols.values())
+        sid = ws.id
+        self._sheets.spreadsheet.batch_update({"requests": [
+            # 1) bitta bo'sh qator: pastdagi qatorlar (jami, keyingi bloklar) suriladi, ustiga yozilmaydi
+            {"insertDimension": {"range": {"sheetId": sid, "dimension": "ROWS",
+                                           "startIndex": anchor, "endIndex": anchor + 1},
+                                 "inheritFromBefore": True}},
+            # 2) oxirgi ishchi qatorining formati: chegaralar, tekislash, shanba/yakshanba ranglari, pul formati
+            {"copyPaste": {"source": {"sheetId": sid, "startRowIndex": anchor - 1, "endRowIndex": anchor,
+                                      "startColumnIndex": 0, "endColumnIndex": width},
+                           "destination": {"sheetId": sid, "startRowIndex": anchor, "endRowIndex": anchor + 1,
+                                           "startColumnIndex": 0, "endColumnIndex": width},
+                           "pasteType": "PASTE_FORMAT"}},
+            # 3) Oylik maosh — raqam, `#,##0" uzs"`
+            {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": anchor, "endRowIndex": anchor + 1,
+                                      "startColumnIndex": salary_col, "endColumnIndex": salary_col + 1},
+                            "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER",
+                                                                            "pattern": MONEY_PATTERN}}},
+                            "fields": "userEnteredFormat.numberFormat"}},
+        ]})
+        row: list = [""] * width
+        row[0] = name
+        row[salary_col] = int(salary)
+        payable_formula = False
+        for ci, v in enumerate(template):
+            if ci in (0, salary_col) or ci in day_cols:
+                continue                             # kunlar 1..31 bo'sh qoladi
+            if isinstance(v, str) and v.startswith("="):
+                row[ci] = shift_formula(v, new_row - anchor)
+                payable_formula = payable_formula or ci == payable_col
+        ws.update(range_name=f"{cell_ref(new_row, 0)}:{cell_ref(new_row, width - 1)}", values=[row],
+                  value_input_option="USER_ENTERED")
+        # «Жами» qatorlari: SUM(AH10:AH12) kabi oraliq oxirgi ishchida tugasa — yangi qatorgacha kengaytiriladi
+        # (Sheets oraliq oxiridan keyin qo'yilgan qatorni o'zi qo'shmaydi)
+        first = workers[0].row
+        for r in block.grid.rows:
+            if r.row > anchor and is_summary_name(r.name):
+                srow = r.row + 1
+                cur = list(ws.row_values(srow, value_render_option="FORMULA"))
+                fixed = [extend_range_end(v, first, anchor, new_row) for v in cur]
+                for ci, (a, b) in enumerate(zip(cur, fixed)):
+                    if a != b:
+                        ws.update(range_name=cell_ref(srow, ci), values=[[b]], value_input_option="USER_ENTERED")
+        if payable_col is not None and not payable_formula:
+            self._safe_write_payable(ws, today.year, today.month)    # formula yo'q — qiymat hisoblanadi
+        logger.info("Ishchi qo'shildi: %s, %s-oy, %s-qator", self.tab_name(today.year), today.month, new_row)
+        return AddResult(name, new_row, int(salary), today.year, today.month)
+
+    def _remove_worker(self, today: date, name: str) -> RemoveResult:
+        found = self._get_block(today.year, today.month, create=False)
+        if found is None:
+            raise WorkerError("not_found", name)
+        ws, values, block = found
+        workers = self._workers(block)
+        hit = next((r for r in workers if r.name == name), None)
+        if hit is None:
+            raise WorkerError("not_found", name)
+        if len(workers) <= 1:
+            raise WorkerError("last", name)          # namuna qator qolishi kerak (keyingi oylar shundan oladi)
+        self._sheets.spreadsheet.batch_update({"requests": [{"deleteDimension": {"range": {
+            "sheetId": ws.id, "dimension": "ROWS", "startIndex": hit.row - 1, "endIndex": hit.row}}}]})
+        logger.info("Ishchi o'chirildi: %s, %s-oy, %s-qator", self.tab_name(today.year), today.month, hit.row)
+        return RemoveResult(name, hit.row, today.year, today.month)
 
     # ---------------- varaq va bloklar (sinxron) ----------------
     def tab_name(self, year: int) -> str:

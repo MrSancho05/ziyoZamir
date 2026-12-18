@@ -3030,6 +3030,95 @@ _V38_TEXTS = {
 for _lang, _texts in _V38_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# v39: 👷 Ishchilar (qo'shish / o'chirish — faqat joriy oy bloki) va 📅 kelajak sanadan himoya
+_V39_TEXTS = {
+    "uz": {
+        "btn_workers": "👷 Ishchilar (qo'shish/o'chirish)",
+        "wk_menu": ("👷 <b>Ishchilar</b> — {month} {year}\n\nJoriy oy ro'yxati ({n} ta):\n{list}\n\n"
+                    "<i>O'zgarishlar faqat joriy oy blokiga yoziladi; eski oylar tarixi saqlanadi.</i>"),
+        "wk_btn_add": "➕ Yangi ishchi qo'shish",
+        "wk_btn_remove": "🗑 Ishchini o'chirish / bo'shatish",
+        "wk_btn_cancel": "❌ Bekor qilish",
+        "wk_ask_name": "Yangi ishchining ismini kiriting:",
+        "wk_name_bad": "⚠️ Ism juda qisqa. Yangi ishchining ismini kiriting:",
+        "wk_similar": "⚠️ Jadvalda o'xshash ishchi topildi: «{existing_name}».\nEski ishchini nazarda tutyapsizmi?",
+        "wk_btn_same": "✅ Ha, bu eski ishchi",
+        "wk_btn_force": "➕ Yo'q, baribir yangi qator qo'shish",
+        "wk_same_done": "👌 Yangi qator qo'shilmadi: «{name}» jadvalda allaqachon bor.",
+        "wk_ask_salary": "💰 «{name}» uchun <b>Oylik maosh</b>ni kiriting (masalan: 2 000 000):",
+        "wk_ask_salary_default": ("💰 «{name}» uchun <b>Oylik maosh</b>ni kiriting.\n"
+                                  "Odatiy oylik: <b>{salary}</b> — tugmani bosing yoki boshqa summa yozing."),
+        "wk_btn_default": "✅ {salary}",
+        "wk_salary_bad": "⚠️ Summani tushunmadim. Oylik maoshni raqam bilan kiriting (masalan: 2 000 000):",
+        "wk_confirm": ("👷 <b>Yangi ishchi</b>\n\nIsm: <b>{name}</b>\nOylik maosh: <b>{salary}</b>\n"
+                       "Oy: <b>{month} {year}</b>\n\nJadvalga qo'shilsinmi?"),
+        "wk_btn_confirm_add": "✅ Qo'shish",
+        "wk_added": ("✅ Ishchi qo'shildi!\n\nIsm: <b>{name}</b>\nOy: <b>{month} {year}</b>\n"
+                     "Qator: <b>{row}</b>\nOylik maosh: <b>{salary}</b>"),
+        "wk_remove_title": "🗑 Qaysi ishchini o'chirasiz? ({month} {year})",
+        "wk_remove_confirm": ("⚠️ «{worker_name}» ni ishchilar ro'yxatidan o'chirish (bo'shatish)ni tasdiqlaysizmi?\n"
+                              "Faqat joriy oydagi qatori o'chiriladi (eski oylar tarixi saqlanadi)."),
+        "wk_btn_confirm_remove": "🗑 Ha, o'chirish",
+        "wk_removed": "✅ «{worker_name}» joriy oy ro'yxatidan o'chirildi.",
+        "wk_cancelled": "❌ Bekor qilindi.",
+        "wk_empty": "Joriy oy ro'yxatida ishchi yo'q.",
+        "wk_err_last": "⚠️ «{name}» — ro'yxatdagi oxirgi ishchi. Jadval namunasi saqlanishi uchun uni o'chirib bo'lmaydi.",
+        "wk_err_not_found": "⚠️ «{name}» joriy oy ro'yxatida topilmadi (jadval o'zgargan bo'lishi mumkin).",
+        "wk_err_layout": ("⚠️ Yo'qlama jadvali tuzilishi kutilganga mos emas (ishchi qatori yoki «Oylik maosh» "
+                          "ustuni topilmadi)."),
+        "wk_err_template": "⚠️ «{tab}» varag'i topilmadi va nusxa olinadigan oldingi yil varag'i ham yo'q.",
+        "wk_expired": "⌛ Bu oyna eskirgan. 👷 Ishchilar tugmasini qayta bosing.",
+        "wk_denied": "⛔ Ishchilarni faqat Boss, Admin va Sklad nazoratchisi qo'shishi / o'chirishi mumkin.",
+        "future_date_block": ("⚠️ Bu sana hali kirib kelmagan: {target}\n"
+                              "Bugungi sana: {today}. Kelajakdagi sanaga ma'lumot kiritib bo'lmaydi."),
+        "future_btn_today": "📅 Bugungi sana ({today}) bilan kiritish",
+        "future_btn_cancel": "❌ Bekor qilish",
+    },
+    "ru": {
+        "btn_workers": "👷 Рабочие (добавить/удалить)",
+        "wk_menu": ("👷 <b>Рабочие</b> — {month} {year}\n\nСписок текущего месяца ({n}):\n{list}\n\n"
+                    "<i>Изменения вносятся только в блок текущего месяца; история прошлых месяцев сохраняется.</i>"),
+        "wk_btn_add": "➕ Добавить рабочего",
+        "wk_btn_remove": "🗑 Удалить / уволить рабочего",
+        "wk_btn_cancel": "❌ Отмена",
+        "wk_ask_name": "Введите имя нового рабочего:",
+        "wk_name_bad": "⚠️ Слишком короткое имя. Введите имя нового рабочего:",
+        "wk_similar": "⚠️ В таблице найден похожий рабочий: «{existing_name}».\nВы имеете в виду его?",
+        "wk_btn_same": "✅ Да, это он",
+        "wk_btn_force": "➕ Нет, всё равно добавить строку",
+        "wk_same_done": "👌 Новая строка не добавлена: «{name}» уже есть в таблице.",
+        "wk_ask_salary": "💰 Введите <b>месячный оклад</b> для «{name}» (например: 2 000 000):",
+        "wk_ask_salary_default": ("💰 Введите <b>месячный оклад</b> для «{name}».\n"
+                                  "Обычный оклад: <b>{salary}</b> — нажмите кнопку или введите другую сумму."),
+        "wk_btn_default": "✅ {salary}",
+        "wk_salary_bad": "⚠️ Не понял сумму. Введите оклад числом (например: 2 000 000):",
+        "wk_confirm": ("👷 <b>Новый рабочий</b>\n\nИмя: <b>{name}</b>\nОклад: <b>{salary}</b>\n"
+                       "Месяц: <b>{month} {year}</b>\n\nДобавить в таблицу?"),
+        "wk_btn_confirm_add": "✅ Добавить",
+        "wk_added": ("✅ Рабочий добавлен!\n\nИмя: <b>{name}</b>\nМесяц: <b>{month} {year}</b>\n"
+                     "Строка: <b>{row}</b>\nОклад: <b>{salary}</b>"),
+        "wk_remove_title": "🗑 Кого удалить? ({month} {year})",
+        "wk_remove_confirm": ("⚠️ Подтвердите удаление (увольнение) «{worker_name}» из списка рабочих.\n"
+                              "Удаляется только строка текущего месяца (история прошлых месяцев сохраняется)."),
+        "wk_btn_confirm_remove": "🗑 Да, удалить",
+        "wk_removed": "✅ «{worker_name}» удалён из списка текущего месяца.",
+        "wk_cancelled": "❌ Отменено.",
+        "wk_empty": "В списке текущего месяца нет рабочих.",
+        "wk_err_last": "⚠️ «{name}» — последний рабочий в списке. Его нельзя удалить: строка нужна как образец.",
+        "wk_err_not_found": "⚠️ «{name}» не найден в списке текущего месяца (таблица могла измениться).",
+        "wk_err_layout": "⚠️ Структура табеля не распознана (нет строки рабочего или столбца «Oylik maosh»).",
+        "wk_err_template": "⚠️ Лист «{tab}» не найден, и нет листа прошлого года для копирования.",
+        "wk_expired": "⌛ Это окно устарело. Нажмите 👷 Рабочие ещё раз.",
+        "wk_denied": "⛔ Добавлять / удалять рабочих могут только Boss, Admin и кладовщик.",
+        "future_date_block": ("⚠️ Эта дата ещё не наступила: {target}\n"
+                              "Сегодня: {today}. Вносить данные на будущую дату нельзя."),
+        "future_btn_today": "📅 Внести сегодняшней датой ({today})",
+        "future_btn_cancel": "❌ Отмена",
+    },
+}
+for _lang, _texts in _V39_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus
 # matni va kodlar o'zgarmaydi). Shu fayl OXIRIDA — barcha bloklar (TEXTS["uz"].update) qo'llanganidan keyin.
 from app.locales.translit import latin_to_cyrillic as _to_cyrl  # noqa: E402

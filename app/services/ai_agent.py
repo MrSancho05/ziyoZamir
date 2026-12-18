@@ -862,6 +862,15 @@ class AIAgent:
                   "excused": {"type": S, "description": "Sababli kelmaganlar (vergul bilan)"},
                   "send_to_boss": {"type": S, "description": "yes — saqlangach Bossga yuborish (kuniga 1 marta)"}},
                  [], _writer(Permission.MARK_ATTENDANCE), self._w_attendance, True),
+            Tool("draft_worker", "👷 Ishchini yo'qlama jadvaliga qo'shish / o'chirish (👷 Ishchilar tugmasi bilan bir xil; "
+                 "faqat JORIY oy bloki, eski oylar o'zgarmaydi). «Yangi ishchi Behruz, oyligi 2 mln» -> action=add; "
+                 "«Sardorni bo'shatdik / ro'yxatdan o'chir» -> action=remove.",
+                 {"action": {"type": S, "description": "add yoki remove"},
+                  "name": {"type": S, "description": "Ishchi ismi"},
+                  "salary": {"type": S, "description": "Oylik maosh (add; bo'sh bo'lsa — odatiy oylik)"},
+                  "force": {"type": S, "description": "yes — o'xshash ism bor, lekin foydalanuvchi bu YANGI ishchi "
+                                                      "ekanini tasdiqladi"}},
+                 ["action", "name"], _writer(Permission.MANAGE_WORKERS), self._w_worker, True),
             Tool("create_product_category", "🏷 Yangi mahsulot kategoriyasi qoralamasi (menyular, avto-kategoriya, "
                  "hisobotlar va dashboardda darhol ko'rinadi).", {"name": {"type": S, "description": "Kategoriya nomi"}},
                  ["name"], _writer(Permission.MANAGE_WAREHOUSE), self._w_category, True),
@@ -1263,9 +1272,16 @@ class AIAgent:
         return {"status": "awaiting_user_choice", "options": options,
                 "note": "The user picks with one tap on the buttons. Do NOT ask in text and do not call again."}
 
-    def _draft(self, ctx: Ctx, kind: str, payload: Dict[str, Any], card: str) -> Dict[str, Any]:
+    def _draft(self, ctx: Ctx, kind: str, payload: Dict[str, Any], card: str,
+               future: Optional[date] = None) -> Dict[str, Any]:
         if len(ctx.drafts) >= MAX_DRAFTS_PER_ASK:
             return {"error": "too many drafts in one message"}
+        if future is not None:
+            # 📅 Kelajak sana: HECH NARSA yozilmaydi. Karta ogohlantirish bilan; faqat
+            # [📅 Bugungi sana (...) bilan kiritish] aniq bosilsa — bugungi sana bilan saqlanadi.
+            from app.utils.dates import future_date_text
+            payload["future_iso"] = future.isoformat()
+            card = future_date_text(future, self.today(), get_texts(ctx.lang)) + "\n\n" + card
         from app.services.boss_ledger import DEFERRED_KINDS
         source = "menu" if ctx.trusted else "ai"
         if source == "ai" and kind in DEFERRED_KINDS and "notify_boss" not in payload:
@@ -1274,6 +1290,11 @@ class AIAgent:
             payload["deferred"] = True
         d = self.drafts.add(ctx.user_id, kind, payload, card, source=source)
         ctx.drafts.append(d)
+        if future is not None:
+            return {"status": "blocked_future_date", "draft_id": d.id, "requested_date": future.isoformat(),
+                    "today": self.today().isoformat(),
+                    "note": ("NOT saved: the date is in the future. The card asks the user to save it with "
+                             "today's date (📅 button) or cancel. Do not retry with another date.")}
         return {"status": "awaiting_user_confirmation", "draft_id": d.id,
                 "note": "Saved NOT yet. The user must press ✅ Tasdiqlash on the card."}
 
@@ -1326,8 +1347,9 @@ class AIAgent:
             return {"error": "ambiguous store — ask which one", "candidates": similar}
         boxes = f" ({_n(q)} {t['wh_unit_box']} × {_n(p.pack)})" if box else ""
         day = _parse_day(date, None) if date else None
-        if day is not None and day > self.today():
-            return {"error": "date in the future — not allowed"}
+        future = None
+        if day is not None and day > self.today():          # 📅 kelajak sana: yozilmaydi, bugun bilan taklif
+            future, day = day, None
         cur = t["es_cur"]
         price_text = (f"{format_uzs(price)} · {t['ai_total_word']} {_n(price * qty)}"
                       + (" (🔁)" if last_used else "")) if price else t["wh_price_later_mark"]
@@ -1339,7 +1361,7 @@ class AIAgent:
             card += "\n" + t["ai_d_past_date"].format(date=day.strftime("%d.%m.%Y"))
         res = self._draft(ctx, "inflow", {"name": p.name, "unit": p.unit, "qty": qty, "price": price,
                                           "supplier": supplier, "boxes": q if box else 0.0, "pack": p.pack,
-                                          "iso": day.isoformat() if day else None}, card)
+                                          "iso": day.isoformat() if day else None}, card, future=future)
         if last_used:
             res["price_used"] = {"last_price": _r(price)}
         return res
@@ -1386,8 +1408,9 @@ class AIAgent:
             new_party = True
         purpose = _clean(purpose, 100)
         day = _parse_day(date, None) if date else None
-        if day is not None and day > self.today():
-            return {"error": "date in the future — not allowed"}
+        future = None
+        if day is not None and day > self.today():          # 📅 kelajak sana: yozilmaydi, bugun bilan taklif
+            future, day = day, None
         card = t["ai_d_outflow"].format(name=pn(ctx.lang, p.name), qty=_n(qty), unit=pu(ctx.lang, p.unit),
                                         stock=_n(available), after=_n(available - qty), who=_esc(recipient),
                                         purpose=_esc(purpose) or "—")
@@ -1396,7 +1419,8 @@ class AIAgent:
         if day is not None and day < self.today():
             card += "\n" + t["ai_d_past_date"].format(date=day.strftime("%d.%m.%Y"))
         return self._draft(ctx, "outflow", {"name": p.name, "unit": p.unit, "qty": qty, "recipient": recipient,
-                                            "purpose": purpose, "iso": day.isoformat() if day else None}, card)
+                                            "purpose": purpose, "iso": day.isoformat() if day else None}, card,
+                           future=future)
 
     async def _t_my_outflows(self, ctx: Ctx, recipient: str = "", limit: Any = None) -> Any:
         """📋 Mening olganlarim (🧰 Usta: faqat o'zi) / ustaning chiqimlari."""
@@ -1702,8 +1726,9 @@ class AIAgent:
             return {"error": "amount not understood"}
         today = self.today()
         day = _parse_day(date, today)
-        if day > today:
-            return {"error": "future date"}
+        future = None
+        if day > today:                                      # 📅 kelajak sana: yozilmaydi, bugun bilan taklif
+            future, day = day, today
         found = await self._shop.get_day(day)
         old = found[1] if found and found[0] and found[1] is not None else None
         added = 0
@@ -1724,7 +1749,7 @@ class AIAgent:
             card += t["ai_d_shop_audit"].format(reason=_esc(reason))
         return self._draft(ctx, "shop", {"iso": day.isoformat(), "amount": value, "old": old or 0,
                                          "audit": sent and set_mode, "reason": reason, "add": added,
-                                         "description": desc}, card)
+                                         "description": desc}, card, future=future)
 
     async def _w_other(self, ctx: Ctx, amount: Any = None, category: str = "", description: str = "",
                        date: str = "") -> Any:
@@ -1747,12 +1772,13 @@ class AIAgent:
             desc = f"{_plain(other_label(cat, ctx.lang)).split(' ', 1)[-1]}: {desc}"
         today = self.today()
         day = _parse_day(date, today)
-        if day > today:
-            return {"error": "future date"}
+        future = None
+        if day > today:                                      # 📅 kelajak sana: yozilmaydi, bugun bilan taklif
+            future, day = day, today
         card = t["ai_d_other"].format(date=day.strftime("%d.%m.%Y"), cat=_esc(other_label(cat, ctx.lang)),
                                       desc=_esc(desc), amount=_n(value))
         return self._draft(ctx, "other", {"iso": day.isoformat(), "category": cat, "description": desc,
-                                          "amount": value}, card)
+                                          "amount": value}, card, future=future)
 
     async def _w_directory(self, ctx: Ctx, kind: str = "", action: str = "", value: str = "") -> Any:
         from app.services.warehouse import MASTER, UNIT_KIND
@@ -2008,6 +2034,44 @@ class AIAgent:
     def _split_names(text: str) -> List[str]:
         return [x.strip() for x in re.split(r"[,;\n]| va | и ", str(text or "")) if x.strip()]
 
+    async def _w_worker(self, ctx: Ctx, action: str = "", name: str = "", salary: Any = None, force: str = "") -> Any:
+        """👷 Ishchilar: qo'shish / o'chirish qoralamasi — faqat joriy oy bloki (Asia/Tashkent)."""
+        from app.locales.texts import month_name
+        from app.services.workers import clean_worker_name, similar_workers
+        if self._att is None:
+            return {"error": "attendance not configured"}
+        t = get_texts(ctx.lang)
+        today = self.today()
+        act = str(action or "").strip().lower()
+        add = act.startswith(("add", "qo", "доб", "new", "yang"))
+        remove = act.startswith(("rem", "del", "o'ch", "och", "уда", "bo'sh", "bosh", "увол"))
+        if not (add or remove):
+            return {"error": "action must be add or remove"}
+        roster = await self._att.roster(today)
+        names = list(roster.names)
+        month = month_name(ctx.lang, roster.month)
+        if remove:
+            i = self._match_worker(_clean(name, 60), names)
+            if i is None:
+                return {"error": "worker not found in the current month", "workers": names}
+            hit = names[i]
+            card = t["wk_remove_confirm"].format(worker_name=_esc(hit))
+            return self._draft(ctx, "worker_remove", {"name": hit, "year": roster.year, "month": roster.month}, card)
+        nm = clean_worker_name(name)
+        if len(nm) < 2:
+            return {"error": "worker name required"}
+        similar = similar_workers(nm, names)
+        if similar and not _yes(force):
+            return {"error": "similar worker already in the sheet", "existing": similar[0],
+                    "question": _plain(t["wk_similar"].format(existing_name=similar[0])),
+                    "note": "Ask the user this exact question. Only if it is a NEW person, call again with force=yes."}
+        value = _money(salary) if str(salary or "").strip() else roster.default_salary
+        if not value or value <= 0:
+            return {"error": "salary required (Oylik maosh)"}
+        card = t["wk_confirm"].format(name=_esc(nm), salary=format_uzs(int(value)), month=month, year=roster.year)
+        return self._draft(ctx, "worker_add", {"name": nm, "salary": int(value), "year": roster.year,
+                                               "month": roster.month}, card)
+
     @staticmethod
     def _match_worker(name: str, names: Sequence[str]) -> Optional[int]:
         q = normalize(name).replace(" ", "")
@@ -2032,8 +2096,9 @@ class AIAgent:
         t = get_texts(ctx.lang)
         today = self.today()
         day = _parse_day(date, today)
-        if day > today:
-            return {"error": "future date"}
+        future = None
+        if day > today:                                      # 📅 kelajak sana: yozilmaydi, bugun bilan taklif
+            future, day = day, today
         if not is_markable_day(day):
             return {"error": "Sunday is a day off — attendance is not marked"}
         data = await self._att.load_day(day) if day == today else await self._att.peek_day(day)
@@ -2070,7 +2135,7 @@ class AIAgent:
         elif send:
             card += "\n" + t["ai_att_will_send"]
         return self._draft(ctx, "attendance", {"iso": day.isoformat(), "names": names, "marks": new,
-                                               "send": send and not sent}, card)
+                                               "send": send and not sent}, card, future=future)
 
     # ---- 💳 do'kon qarzlari ----
     async def _t_debts(self, ctx: Ctx, store: str = "", period: str = "", offset: Any = 0, season: Any = None) -> Any:
@@ -2421,6 +2486,9 @@ class AIAgent:
         if not store:
             return {"error": "store name required"}
         day = _parse_day(date, self.today())
+        future = None
+        if day > self.today():                               # 📅 kelajak sana: yozilmaydi, bugun bilan taklif
+            future, day = day, self.today()
         desc = _clean(description, 200) or t["ai_debt_default_desc"]
         from app.services.resolve import FOOD_STORE, is_food
         if (is_food(store) or is_food(description)) and self._shop is not None:
@@ -2444,7 +2512,7 @@ class AIAgent:
         payload = {"store": canon, "amount": value, "description": desc, "iso": day.isoformat()}
         if hasattr(self._debts, "match_store") and not any(_key_eq(canon, s) for s in await self._debts.stores()):
             payload["new_store"] = True                     # 🆕 tasdiqlangach reyestr + Sheets ga yoziladi
-        return self._draft(ctx, "debt_purchase", payload, card)
+        return self._draft(ctx, "debt_purchase", payload, card, future=future)
 
     async def _w_debt_payment(self, ctx: Ctx, store: str = "", amount: Any = None, date: str = "") -> Any:
         if self._debts is None:
@@ -2465,9 +2533,13 @@ class AIAgent:
         if value > cur.debt + 0.01:
             return {"error": "payment is larger than the debt", "debt": _r(cur.debt)}
         day = _parse_day(date, self.today())
+        future = None
+        if day > self.today():                               # 📅 kelajak sana: yozilmaydi, bugun bilan taklif
+            future, day = day, self.today()
         card = t["ai_d_debt_pay"].format(store=_esc(canon), amount=_n(value), old=_n(cur.debt),
                                          new=_n(cur.debt - value), date=day.strftime("%d.%m.%Y"))
-        return self._draft(ctx, "debt_pay", {"store": canon, "amount": value, "iso": day.isoformat()}, card)
+        return self._draft(ctx, "debt_pay", {"store": canon, "amount": value, "iso": day.isoformat()}, card,
+                           future=future)
 
     @staticmethod
     def _audit_rows(rows) -> list:
@@ -2950,7 +3022,9 @@ class AIAgent:
                    "(the user taps a master button); «Oziq-ovqat 450» -> draft_shop_expense(amount='450'); «Akfa "
                    "yopildi» -> draft_close_debt(store, mode=all); «Akfaga 2 mln» / «Akfa 2 mln to'landi» -> "
                    "draft_store_payment; «Akfadan 3 mln qarz» -> draft_store_purchase; «Hamma keldi» / «Hamma "
-                   "keldi, Sardor yo'q» -> draft_attendance(everyone_present=yes, absent=...); «Petlya qoldiq» -> "
+                   "keldi, Sardor yo'q» -> draft_attendance(everyone_present=yes, absent=...); «Yangi ishchi Behruz» -> "
+                   "draft_worker(action=add); «Sardorni ro'yxatdan o'chir» -> draft_worker(action=remove); "
+                   "a date in the future is never saved (the card offers today's date); «Petlya qoldiq» -> "
                    "search_products; «Tanqislar» -> low_stock_products; «Qarzlar» -> get_supplier_debts; «Dashboard» -> "
                    "open_live_dashboard; «Benzin 200» -> draft_other_expense. Pass amounts exactly as heard (a string, "
                    "e.g. '450' or '3 mln 200 ming') — the bot itself asks «000 qo'shilsinmi?». A line starting with "

@@ -7,6 +7,7 @@ from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery, Message
 
 from app.config import Settings
+from app.utils.dates import future_date_kb, validate_not_future_date
 from app.core.permissions import Permission
 from app.filters.permission import HasPermission
 from app.keyboards.callbacks import AttCb
@@ -241,11 +242,18 @@ async def open_chosen_day(callback: CallbackQuery, callback_data: AttCb, t: dict
     except ValueError:
         await callback.answer(t["no_data"], show_alert=True)
         return
+    today = _today(settings)
+    ok, warning = validate_not_future_date(day, today, t=t)
+    if not ok:                                         # 📅 kelajak sana: yo'qlama ochilmaydi, hech narsa yozilmaydi
+        await callback.answer()
+        await callback.message.edit_text(warning, reply_markup=future_date_kb(
+            t, today, AttCb(action="open").pack(), AttCb(action="menu").pack()))
+        return
     if not is_markable_day(day):
         await callback.answer(t["no_data"], show_alert=True)
         return
 
-    draft, error = await _build_draft(day, _today(settings), t, attendance)
+    draft, error = await _build_draft(day, today, t, attendance)
     if draft is None:
         await callback.answer(error, show_alert=True)
         return
@@ -260,6 +268,10 @@ async def _persist(callback: CallbackQuery, t: dict[str, str], user: User, draft
                    att_store: AttendanceStore, settings: Settings) -> bool:
     """O'zgargan belgilarni Google Sheets ga va bazaga darhol yozadi, so'ng oynadagi nusxani yangilaydi.
     Jadvalga yozib bo'lmasa, oynadagi belgi ham o'zgarmaydi (False qaytaradi)."""
+    ok, warning = validate_not_future_date(draft.day, _today(settings), t=t)
+    if not ok:                                          # 📅 kelajak sana: Sheets ham, SQLite ham yozilmaydi
+        await callback.answer(warning, show_alert=True)
+        return False
     try:
         await attendance.set_marks(draft.day, draft.names, changes)
     except SheetChangedError:
