@@ -56,6 +56,25 @@ def outflow_value(amount, qty, unit_price: float) -> float:
     return float(qty or 0) * float(unit_price or 0)
 
 HTML_PATH = Path(__file__).resolve().parent.parent / "webapp" / "dashboard.html"
+FRESH_WAIT = 3.0                    # Dashboard javobi Sheets sinxron tekshiruvini ko'pi bilan shuncha kutadi
+_BG_TASKS: set = set()
+
+
+async def _fresh_bounded(wait: float = None) -> None:
+    """`sheet_sync.ensure_fresh()` — sekin Google Sheets o'qishi Dashboard javobini to'xtatmasin: `wait` soniyadan
+    keyin javob qaytadi, tekshiruv fonda tugaydi (natijasi keyingi so'rovda ko'rinadi). Xato — jim."""
+    from app.services import sheet_sync
+    task = asyncio.ensure_future(sheet_sync.ensure_fresh())
+    _BG_TASKS.add(task)
+    task.add_done_callback(_BG_TASKS.discard)
+    try:
+        await asyncio.wait_for(asyncio.shield(task), timeout=FRESH_WAIT if wait is None else wait)
+    except asyncio.TimeoutError:
+        pass
+    except Exception:
+        logger.warning("Sheets sinxron tekshiruvi bajarilmadi", exc_info=True)
+
+
 CACHE_TTL = 20.0                    # yozuvlardan keyin cache_bus darhol tozalaydi; bu — qo'lda tahrir uchun
 INIT_DATA_MAX_AGE = 24 * 3600
 MAX_BACK = 60                       # orqaga eng ko'p 60 davr
@@ -227,6 +246,8 @@ class DashboardService:
         if hit is not None and time.monotonic() - hit.built_at < self._ttl:
             return hit
         lock = self._locks.setdefault(key, asyncio.Lock())
+        if hit is not None and lock.locked():
+            return hit                                     # ⚡ boshqa so'rov qayta qurmoqda — eski nusxa darhol
         async with lock:                                   # bir vaqtdagi bir xil so'rovlar — bitta o'qish
             hit = self._cache.get(key)
             if hit is not None and time.monotonic() - hit.built_at < self._ttl:
@@ -1076,8 +1097,7 @@ def create_app(service: DashboardService, authorize: Authorizer) -> web.Applicat
         offset = max(-MAX_BACK, min(0, offset))
         lang = pick_lang(q.get("lang"), request.get("user_lang"))
         started = time.perf_counter()
-        from app.services import sheet_sync
-        await sheet_sync.ensure_fresh()                  # 🔄 Dashboard so'rovidan oldin (5 s TTL)
+        await _fresh_bounded()                           # 🔄 Sheets tekshiruvi (5 s TTL), lekin javobni ushlab turmaydi
         data = await service.raw(tf, season, offset, days if days in (14, 30) else 0)
         payload = service.render(data, lang, offset)
         caps = capabilities(request.get("user"))

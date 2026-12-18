@@ -109,8 +109,8 @@
   .logo b { color: #E6C47E; font-weight: 800; }
   .brand { min-width: 0; flex: 1; }
   .brand h1 { margin: 0; font-size: 15.5px; letter-spacing: -.01em; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .brand h1 b { display: block; margin-top: 1px; color: var(--muted); font-size: 12px; font-weight: 550; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; }
-  .brand p { margin: 3px 0 0; color: var(--dim); font-size: 11px; letter-spacing: .01em; display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; }
+  .brand { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+  .brand p { margin: 0; color: var(--dim); font-size: 11px; letter-spacing: .01em; display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; }
   .brand p span:last-child { overflow: hidden; text-overflow: ellipsis; }
   .live { width: 8px; height: 8px; border-radius: 50%; background: var(--em); flex: none; box-shadow: 0 0 0 0 rgba(16,185,129,.7); animation: ping 2s infinite; }
   .live.busy { background: var(--gold); animation: blink .8s infinite alternate; }
@@ -644,7 +644,7 @@
 
 <!-- ☰ mobil drawer = desktop sidebar -->
 <aside class="side" id="side" aria-label="menu">
-  <div class="hdr"><div class="logo" aria-hidden="true">Z<b>Z</b></div><div class="brand"><h1>Ziyo Zamir<b id="ttl"></b></h1><p><span class="live" id="dot2"></span><span id="subt"></span></p></div>
+  <div class="hdr"><div class="logo" aria-hidden="true">Z<b>Z</b></div><div class="brand"><h1>Ziyo Zamir</h1><p><span class="live" id="dot2"></span><span id="subt"></span></p></div>
     <button class="x mobile-only" id="sideClose" aria-label="close" data-ico="x"></button>
     <button class="sidetog" id="sideTog" aria-label="sidebar" aria-expanded="true" data-ico="chevronsLeft"></button></div>
   <nav class="snav" id="snav"></nav>
@@ -791,7 +791,8 @@
   }
   const inTelegram = () => !!(INIT() || (tg && tg.platform && tg.platform !== "unknown") || /tgWebApp/.test(location.hash));
   // ⏱ har bir so'rov uchun vaqt chegarasi (Cloudflare tunnel uzilsa — cheksiz «Yangilanmoqda…» emas)
-  const FETCH_MS = 15000;
+  // sovuq mobil tarmoq / Google Sheets yangilanishi uchun yetarli; xato bo'lsa avval jim qayta urinish
+  const FETCH_MS = 30000, RETRY_GAP_MS = 1500, BG_RETRY_MS = 20000;
   function fetchT(url, opts = {}, ms = FETCH_MS) {
     const ctl = new AbortController(), outer = opts.signal;
     let timedOut = false;
@@ -870,7 +871,7 @@
       <div class="val">${o.val}</div>${o.sub ? `<div class="sub">${o.sub}</div>` : ""}${o.after || ""}</div>`;
 
   const I18N = {
-    uz: { ttl: "Ijroiya kokpiti", sub: "Jonli · Asia/Tashkent", tabs: ["Kun", "Hafta", "Oy", "Mavsum", "Yil"],
+    uz: { sub: "Jonli", tabs: ["Kun", "Hafta", "Oy", "Mavsum", "Yil"],
       seasons: ["Qish", "Bahor", "Yoz", "Kuz"], cur: "uzs", last14: "14 kun", last30: "30 kun", period: "Davr",
       views: { home: "Asosiy", wh: "Ombor", debts: "Qarzlar", reports: "Hisobotlar" }, newEntry: "Yangi kiritish", menu: "Menyu",
       prof: "Profil & Rol", lang: "Til", year: "Hisobot yili", theme: "Fon (Mavzu)", themes: { dark: "Tungi", light: "Kunduzgi", system: "Tizim" },
@@ -916,8 +917,8 @@
         need_supplier: "Do'konni kiriting", need_recipient: "Ustani kiriting", no_stock: "Qoldiq yetarli emas", future_date: "Kelajak sanasi mumkin emas",
         bad_date: "Sana noto'g'ri", need_note: "Izoh kiriting", need_store: "Do'konni tanlang", no_debt: "Bu do'konda qarz yo'q", over_debt: "To'lov qarzdan katta",
         bad_category: "Kategoriyani tanlang", denied: "Rolingizga ruxsat yo'q", not_configured: "Server sozlanmagan", server: "Server xatosi. Qayta urinib ko'ring" },
-      netT: "Server bilan aloqa yo'q", netS: "Internet yoki Dashboard manzili eskirgan bo'lishi mumkin. Oxirgi ma'lumotlar ko'rsatilmoqda.",
-      netTimeout: "Server javob bermadi (vaqt tugadi).", retry: "Qayta urinish", noInitT: "Telegram ma'lumoti kelmadi",
+      netT: "Internet aloqasi uzildi", netS: "Iltimos, internetingizni tekshirib ko'ring va qayta urinib ko'ring.",
+      retry: "Qayta urinish", noInitT: "Telegram ma'lumoti kelmadi",
       noInitS: "Qayta urinib ko'ring yoki botdagi «Jonli Dashboard» tugmasini qayta bosing.",
       sprT: "Do'konlar bo'yicha xarajatlar", sprAll: "Barcha do'konlar", sprBought: "Xarid (qarzga)", sprPaid: "To'langan",
       sprOps: "Amallar", sprDebtEnd: "Davr oxiridagi qarz", sprItems: "Amallar tarixi", sprNone: "Bu davrda xarid yoki to'lov yo'q",
@@ -926,7 +927,7 @@
       noAccess: "Ruxsat yo'q", forbidden: "Bu bo'lim faqat Boss, Admin va Sklad uchun.", err: "Ma'lumotni olib bo'lmadi. Qayta urinib ko'ring.",
       partialErr: "Ba'zi ma'lumotlarni o'qib bo'lmadi", mln: "mln", mlrd: "mlrd", ming: "ming",
       dIn: "Kirimlar", dOut: "Chiqimlar", dFood: "Oziq-ovqat operatsiyalari", dWh: "Ombor mahsulotlari", dLow: "Tanqis mahsulotlar", dMaster: "Usta:", dOther: "Boshqa xarajatlar" },
-    ru: { ttl: "Командный центр", sub: "Live · Asia/Tashkent", tabs: ["День", "Неделя", "Месяц", "Сезон", "Год"],
+    ru: { sub: "Онлайн", tabs: ["День", "Неделя", "Месяц", "Сезон", "Год"],
       seasons: ["Зима", "Весна", "Лето", "Осень"], cur: "uzs", last14: "14 дн", last30: "30 дн", period: "Период",
       views: { home: "Главная", wh: "Склад", debts: "Долги", reports: "Отчёты" }, newEntry: "Новая запись", menu: "Меню",
       prof: "Профиль и роль", lang: "Язык", year: "Отчётный год", theme: "Тема", themes: { dark: "Тёмная", light: "Светлая", system: "Система" },
@@ -972,8 +973,8 @@
         need_supplier: "Укажите магазин", need_recipient: "Укажите мастера", no_stock: "Недостаточно остатка", future_date: "Дата в будущем недопустима",
         bad_date: "Неверная дата", need_note: "Добавьте комментарий", need_store: "Выберите магазин", no_debt: "У этого магазина нет долга", over_debt: "Оплата больше долга",
         bad_category: "Выберите категорию", denied: "Недоступно для вашей роли", not_configured: "Сервер не настроен", server: "Ошибка сервера. Попробуйте ещё раз" },
-      netT: "Нет связи с сервером", netS: "Возможно, нет интернета или адрес Dashboard устарел. Показаны последние данные.",
-      netTimeout: "Сервер не ответил (время ожидания истекло).", retry: "Повторить", noInitT: "Данные Telegram не получены",
+      netT: "Нет подключения к интернету", netS: "Пожалуйста, проверьте интернет-соединение и попробуйте снова.",
+      retry: "Повторить", noInitT: "Данные Telegram не получены",
       noInitS: "Повторите попытку или снова нажмите кнопку «Jonli Dashboard» в боте.",
       sprT: "Расходы по магазинам", sprAll: "Все магазины", sprBought: "Закуплено (в долг)", sprPaid: "Оплачено",
       sprOps: "Операции", sprDebtEnd: "Долг на конец периода", sprItems: "История операций", sprNone: "За период нет закупок и оплат",
@@ -1017,6 +1018,8 @@
   const deepCyrl = v => typeof v === "string" ? toCyrlSafe(v) : Array.isArray(v) ? v.map(deepCyrl)
     : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deepCyrl(x)])) : v;
   I18N.cyrl = deepCyrl(I18N.uz);
+  Object.assign(I18N.cyrl, { netT: "Интернет алоқаси узилди", netS: "Илтимос, интернетингизни текшириб кўринг ва қайта уриниб кўринг.",
+    retry: "Қайта уриниш", sub: "Жонли" });
   I18N.cyrl.kindsSub = I18N.uz.kindsSub; I18N.cyrl.mIn = I18N.uz.mIn; I18N.cyrl.mOut = I18N.uz.mOut;   // varaq nomlari — asl holida
   let L = I18N[LANG] || I18N.uz;
 
@@ -1225,7 +1228,7 @@
     [...tabs.querySelectorAll("button")].forEach((b, i) => { b.textContent = L.tabs[i]; });
     [...seasonsEl.children].forEach((b, i) => { b.textContent = L.seasons[i]; });
     const ts = $("tseg").children; ts[0].textContent = L.period; ts[1].textContent = L.last14; ts[2].textContent = L.last30;
-    $("ttl").textContent = L.ttl; $("subt").textContent = L.sub;
+    $("subt").textContent = L.sub;
     document.querySelectorAll("#bnav [data-v] span, #snav [data-v] span").forEach(s => { s.textContent = L.views[s.parentNode.dataset.v]; });
     $("sideNewTxt").textContent = L.newEntry; $("plus").setAttribute("aria-label", L.newEntry); $("menuBtn").setAttribute("aria-label", L.menu);
     $("lProf").innerHTML = ddi("user", L.prof); $("lLang").innerHTML = ddi("globe", L.lang); $("lYear").innerHTML = ddi("calendar", L.year);
@@ -2069,6 +2072,19 @@
     const data = await res.json().catch(() => ({ ok: false }));
     return { res, data };
   }
+  // 🔁 bitta tasodifiy uzilish (tarmoq / 5xx tunnel / vaqt) — foydalanuvchiga ko'rsatilmaydi: avtomatik 1 marta qayta
+  async function fetchPeriodRetry(q, signal) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await fetchPeriod(q, signal);
+        if (r.res.status < 500 || attempt > 0) return r;
+      } catch (e) {
+        if ((e && e.name === "AbortError") || attempt > 0) throw e;
+      }
+      await new Promise(r => setTimeout(r, RETRY_GAP_MS));
+      if (signal && signal.aborted) { const e = new Error("aborted"); e.name = "AbortError"; throw e; }
+    }
+  }
   function prewarm() {               // boshqa davrlar jim, ketma-ket (tarmoqni band qilmaydi)
     if (warmed) return; warmed = true;
     const base = { tf: state.tf, season: state.season, offset: 0, days: 0 };
@@ -2117,12 +2133,12 @@
     }
     $("pbar").classList.add("on");
     try {
-      const { res, data } = await fetchPeriod(q, ctl.signal);
+      const { res, data } = await fetchPeriodRetry(q, ctl.signal);
       if (id !== state.reqId) return;
       if (res.status === 403) { gate("ban", L.noAccess, L.forbidden); return; }
       if (res.status === 401) { netBanner(true, L.noInitT, L.noInitS); setSync("err"); return; }
       if (!data.ok) throw new Error(data.error || res.status);
-      netBanner(false);
+      netBanner(false); clearTimeout(load.bg);
       pcache.set(key, { data, at: Date.now() }); if (pcache.size > 80) pcache.delete(pcache.keys().next().value);
       if (data.lang && data.lang !== LANG) setLang(data.lang);
       render(data); setSync("ok");
@@ -2131,8 +2147,15 @@
     } catch (e) {
       if (e && e.name === "AbortError") return;
       if (id === state.reqId) {
-        setSync(hit ? "ok" : "err");
-        netBanner(true, L.netT, (e && e.name === "TimeoutError" ? L.netTimeout + " " : "") + L.netS);
+        // Ekranda ma'lumot bor (kesh / oldingi yuklash) va foydalanuvchi o'zi bosmagan — banner YO'Q:
+        // jim holat nuqtasi + fonda keyinroq qayta urinish. Banner — faqat haqiqiy uzilishda.
+        if ((state.data || hit) && !opts.manual) {
+          setSync(hit ? "ok" : "err");
+          clearTimeout(load.bg); load.bg = setTimeout(() => load(), BG_RETRY_MS);
+        } else {
+          setSync("err");
+          netBanner(true, L.netT, L.netS);
+        }
       }
       console.error(e);
     } finally {
@@ -2159,7 +2182,7 @@
     syncControls();
     renderHome(d); renderCharts(d); renderWarehouse(d); renderDebtTab(); renderReports(d);
     Towers.build(d.capital_categories || []);
-    const foot = `${L.updated}: ${d.generated_at} · ${d.ms} ${L.ms} · Asia/Tashkent`;
+    const foot = `${L.updated}: ${d.generated_at} · ${d.ms} ${L.ms}`;
     $("foot").textContent = foot; $("foot1").textContent = foot;
   }
   addEventListener("resize", () => { Object.values(charts).forEach(c => c.resize()); syncControls(); Towers.resize(); if (isDesk()) closeDrawer(); });
