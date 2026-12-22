@@ -4,6 +4,7 @@ from app.services.textfix import esc as escape
 from app.locales.texts import month_name
 from app.services.attendance_grid import PeriodStats
 from app.services.payroll import MonthReport, fmt_money
+from app.services.worker_ops import show_name
 
 
 def format_daily(t: dict[str, str], day: date, came: list[str], unexcused: list[str],
@@ -88,30 +89,30 @@ def format_period(t: dict[str, str], lang: str, title: str, stats: PeriodStats,
 
         if unexcused:
             lines.append(t["rep_unexcused_list"])
-            lines += [t["rep_person_days"].format(name=escape(w.name), n=w.absent,
+            lines += [t["rep_person_days"].format(name=escape(show_name(t, w)), n=w.absent,
                                                   dates=_dates(w.absent_days, max_dates)) for w in unexcused]
             lines.append("")
         if excused:
             lines.append(t["rep_excused_list"])
-            lines += [t["rep_person_days"].format(name=escape(w.name), n=w.excused,
+            lines += [t["rep_person_days"].format(name=escape(show_name(t, w)), n=w.excused,
                                                   dates=_dates(w.excused_days, max_dates)) for w in excused]
             lines.append("")
         if unmarked:
             lines.append(t["rep_unmarked_title"])
-            lines += [t["rep_unmarked_line"].format(name=escape(w.name), n=w.unmarked)
+            lines += [t["rep_unmarked_line"].format(name=escape(show_name(t, w)), n=w.unmarked)
                       for w in unmarked]
             lines.append("")
         saturday = [w for w in stats.workers if w.saturday_days]
         if saturday:
             lines.append(t["rep_saturday_title"])
-            lines += [t["rep_person_days"].format(name=escape(w.name), n=len(w.saturday_days),
+            lines += [t["rep_person_days"].format(name=escape(show_name(t, w)), n=len(w.saturday_days),
                                                   dates=_dates(w.saturday_days, max_dates)) for w in saturday]
             lines.append("")
         if not unexcused and not excused:
             lines += [t["rep_all_came"], ""]
         if always:
             lines.append(t["rep_always_came"].format(n=len(always)))
-            lines.append(", ".join(escape(w.name) for w in always))
+            lines.append(", ".join(escape(show_name(t, w)) for w in always))
 
     for year, month in stats.missing:
         lines += ["", t["rep_missing_tab"].format(tab=f"{month_name(lang, month)} {year}")]
@@ -124,7 +125,7 @@ def _payroll_block(t: dict[str, str], report: MonthReport) -> str:
              t["pay_sat_rule"], ""]
     total_salary = total_deduction = total_payable = 0
     for p in report.pays or []:
-        name = escape(p.name)
+        name = escape(show_name(t, p))
         if p.salary is None:
             lines.append(t["pay_line_nosalary"].format(name=name))
             continue

@@ -99,6 +99,14 @@ class AiPickCb(CallbackData, prefix="ak"):   # ❗ "ap" — AiPg (ro'yxat sahifa
     i: int
 
 
+class WkCb(CallbackData, prefix="wk"):
+    """👷 Ishchilar: i — ishchining jadvaldagi QATOR raqami (ism emas), sana (YYYYMMDD) yoki ro'yxat indeksi.
+    a = add | same | force | def | ok | rm | rmpick | rmok | sal | salp | mk | mkp | mkd | mkon | mkoff |
+    hol | holadd | holx | menu | cancel."""
+    a: str
+    i: int = 0
+
+
 class HiCb(CallbackData, prefix="hi"):
     """🗂 Yozuvlarni tahrirlash (menyu): a = menu | kind | row | ed | del, k = in | out | other | shop / maydon."""
     a: str
@@ -112,7 +120,3 @@ class AiPg(CallbackData, prefix="ap"):
     a: str
     p: int = 0
     k: str = ""
-
-
-class MoneyCb(CallbackData, prefix="mi"):
-    a: str  # y (x1000) | n (o'zi) | b (qayta kiritish) | c (bekor)

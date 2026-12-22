@@ -112,8 +112,8 @@ async def back_main(message: Message, t: Dict[str, str], user: User, state: FSMC
     await message.answer(t["menu_main_title"], reply_markup=main_menu_kb(t, user.role, user.real_role))
 
 
-# ---------------- 📈 Hisobot va AI maslahat ----------------
-@router.message(F.text.in_(all_texts("btn_report_ai")))
+# ---------------- 📈 Hisobot (Admin) / 📈 Hisobot va AI maslahat (Boss) ----------------
+@router.message(F.text.in_(all_texts("btn_report_ai") | all_texts("btn_report")))
 async def report_ai(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse=None,
                     flows=None, shop=None, debts=None, settings=None) -> None:
     if not has_permission(user.role, Permission.VIEW_EXPENSES):          # 📈 moliyaviy maslahat: Admin va Boss
@@ -121,15 +121,16 @@ async def report_ai(message: Message, t: Dict[str, str], user: User, state: FSMC
         return
     await state.clear()
     from app.services.advisor import advice_text, snapshot
+    advice = user.role == Role.BOSS                  # 🤖 maslahatlar — faqat Boss; Admin — ko'rsatkichlar
     tz = getattr(settings, "timezone", None)
     today = datetime.now(tz).date() if tz else datetime.now().date()
     try:
         snap = await snapshot(warehouse, flows, shop, debts, today)
-        text = advice_text(t, snap)
+        text = advice_text(t, snap, tips=advice)
     except Exception:
         logger.exception("Biznes maslahat tayyorlanmadi")
         text = t["error"]
-    await message.answer(text + "\n\n" + t["adv_more"], reply_markup=second_menu_kb(t, user.role, user.real_role))
+    await message.answer(text + "\n\n" + t["adv_more" if advice else "rep_state_more"], reply_markup=second_menu_kb(t, user.role, user.real_role))
 
 
 # ---------------- 💳 Do'konlar qarzi ----------------
@@ -187,7 +188,6 @@ async def _send_drafts(message: Message, t: Dict[str, str], user: User, ai_agent
         await message.answer(t["error"])
         return
     ctx = Ctx(user.id, user.role, t.get("lang_code", "uz"), user.full_name)
-    ctx.money_ok = True
     res = await ai_agent.run_tool(tool, args, ctx, trusted=True)
     if not ctx.drafts:
         msg = res.get("message") if isinstance(res, dict) else None
@@ -261,9 +261,7 @@ async def debt_ops_amount(message: Message, t: Dict[str, str], user: User, state
         from aiogram.dispatcher.event.bases import SkipHandler
         raise SkipHandler()
     num, desc = split_amount(message.text)
-    handled, p = await money_input.take(message, t, state, "debt_buy", text=num, extra={"desc": desc})
-    if handled:
-        return
+    p = money_input.parse_uzs(num)
     await _debt_buy_save(message, t, user, state, ai_agent, p.amount if p.status == money_input.OK else None, desc)
 
 
@@ -295,18 +293,6 @@ async def _debt_buy_save(message: Message, t: Dict[str, str], user: User, state:
     await _send_drafts(message, t, user, ai_agent, "draft_store_purchase",
                        {"store": store, "amount": str(int(amount)),
                         "description": (desc or "").strip()[:120] or t["dm_desc_default"]})
-
-
-async def _resume_debt_buy(message, t, state, amount, user=None, ai_agent=None, extra=None, **kw):
-    await _debt_buy_save(message, t, user, state, ai_agent, amount, (extra or {}).get("desc", ""))
-
-
-def _register_money() -> None:
-    from app.services import money_input
-    money_input.register("debt_buy", _resume_debt_buy)
-
-
-_register_money()
 
 
 @router.callback_query(MnCb.filter(F.a == "st"))
@@ -406,6 +392,8 @@ async def debt_sync_card(t: Dict[str, str], debts):
 
 @router.message(F.text.in_(all_texts("btn_debt_sync")))
 async def debt_sync_menu(message: Message, t: Dict[str, str], user: User, debts=None) -> None:
+    """🔄 Menyudan olib tashlangan (qarz har yozuvda va har ishga tushishda o'zi sinxronlanadi); eski klaviaturada
+    qolgan tugma va 🎙 «qarzlarni sinxronla» uchun saqlanadi."""
     if not has_permission(user.role, Permission.MANAGE_USERS) or debts is None:
         await message.answer(t["no_permission"])
         return

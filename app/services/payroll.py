@@ -10,7 +10,7 @@ import calendar
 import re
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, Collection
 
 from app.services.attendance_grid import (
     EXCUSED,
@@ -20,6 +20,7 @@ from app.services.attendance_grid import (
     PeriodStats,
     is_saturday,
     is_workday,
+    mark_duplicates,
 )
 
 
@@ -87,6 +88,8 @@ class WorkerPay:
     payable: int | None
     saturdays: int = 0      # shu oyda ishlagan shanbalar soni
     compensated: int = 0    # shanba hisobiga kamaytirilgan kelmagan kunlar
+    row: int = 0            # jadvaldagi qator — ishchining yagona kaliti (ism emas)
+    dup: bool = False       # shu ism (transliteratsiyada ham) boshqa qatorda ham bor
 
 
 @dataclass(slots=True)
@@ -99,7 +102,8 @@ class MonthReport:
 
 
 def compute_pay(rows: list[GridRow], salaries: dict[int, int | None], year: int, month: int,
-                deduct_excused: bool) -> list[WorkerPay]:
+                deduct_excused: bool, holidays: Collection[date] = ()) -> list[WorkerPay]:
+    """Har bir QATOR uchun alohida hisob (bir xil ismlar ham). `holidays` — rasmiy dam kunlari: ushlanma yo'q."""
     work_days = working_days_in_month(year, month)
     days_in_month = calendar.monthrange(year, month)[1]
     result: list[WorkerPay] = []
@@ -109,6 +113,8 @@ def compute_pay(rows: list[GridRow], salaries: dict[int, int | None], year: int,
             if day > days_in_month:
                 continue
             d = date(year, month, day)
+            if d in holidays:
+                continue
             if is_workday(d):
                 if mark == MINUS or (mark == EXCUSED and deduct_excused):
                     absences += 1
@@ -118,9 +124,9 @@ def compute_pay(rows: list[GridRow], salaries: dict[int, int | None], year: int,
         days = absences - compensated
         salary = salaries.get(r.row)
         if salary is None:
-            result.append(WorkerPay(r.name, None, days, 0, None, saturdays, compensated))
+            result.append(WorkerPay(r.name, None, days, 0, None, saturdays, compensated, r.row))
             continue
         deduction = min(salary, int(salary * days / work_days + 0.5)) if work_days else 0
         result.append(WorkerPay(r.name, salary, days, deduction, salary - deduction,
-                                saturdays, compensated))
-    return result
+                                saturdays, compensated, r.row))
+    return mark_duplicates(result)

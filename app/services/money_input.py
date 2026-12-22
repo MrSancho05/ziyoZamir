@@ -2,30 +2,18 @@
 Qarz yopish, narxsiz tovarlar, AI ovoz/matn) summani faqat shu yerdan o'tkazadi.
 
 Qoidalar (`parse_uzs`):
-  • aniq qo'shimcha: `30k`, `30 ming`, `30м` -> 30 000; `3.5 mln`, `3,5млн` -> 3 500 000  -> OK;
-  • to'liq summa: abs >= 10 000 va 100 ga bo'linadi (`30000`, `212 500`, `1 250 000`)          -> OK;
-  • 0 < abs < 10 000 yoki 100 000 dan kichik, lekin 100 ga bo'linmaydigan son (`8`, `450`, `3480`, `12345`)
-    -> ASK: «oxiriga 000 qo'shilsinmi?» (ha = x1000, yo'q = o'zi);
-  • 100 000 va undan katta, 100 ga bo'linmaydigan son (`123456`) aniq summa deb olinadi;
+  • yozilgan / aytilgan son AYNAN o'zi: `50` -> 50, `150` -> 150, `50 000` -> 50 000. Kattaligiga qarab hech
+    qachon ko'paytirilmaydi va qayta so'ralmaydi (50 / 100 / 150 so'mlik tovarlar bor);
+  • faqat aniq birlik so'zi ko'paytiradi: `30k`, `30 ming`, `30 тыс` -> 30 000; `3.5 mln` -> 3 500 000;
   • 0 / son emas / manfiy (signed=False) -> INVALID.
 """
 from __future__ import annotations
 
-import logging
 import re
 from dataclasses import dataclass
-from html import escape
-from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
+from typing import Any, Optional
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-
-from app.keyboards.callbacks import MoneyCb
-from app.utils.formatting import format_uzs
-
-logger = logging.getLogger(__name__)
-
-OK, ASK, INVALID = "ok", "ask", "invalid"
-MIN_FULL = 10_000
+OK, INVALID = "ok", "invalid"
 _THOUSAND = {"k", "к", "ming", "минг", "минг.", "тыс", "тыс.", "тысяч", "м", "m", "ming'"}
 _MILLION = {"mln", "млн", "million", "миллион", "млн."}
 _BILLION = {"mlrd", "млрд", "milliard", "миллиард"}
@@ -35,15 +23,10 @@ _RE = re.compile(r"^(?P<num>\d[\d\s.,]*)\s*(?P<suf>[a-zа-яёўқғҳ'.]*?)\s*"
 
 @dataclass(frozen=True)
 class MoneyParse:
-    status: str                  # ok | ask | invalid
-    amount: Optional[int]        # ok: yakuniy; ask: kiritilgan xom son; invalid: None
+    status: str                  # ok | invalid
+    amount: Optional[int]        # ok: yakuniy summa; invalid: None
     raw: str = ""
     reason: str = ""             # invalid sababi: nan | zero | negative | big
-
-    @property
-    def options(self) -> Optional[Tuple[int, int]]:
-        """ask uchun (x1000, o'zi)."""
-        return (self.amount * 1000, self.amount) if self.status == ASK and self.amount else None
 
 
 def _plain_int(num: str) -> Optional[int]:
@@ -191,11 +174,7 @@ def parse_uzs(text: Any, signed: bool = False) -> MoneyParse:
         return MoneyParse(INVALID, None, raw, "zero")
     if n > 10**13:
         return MoneyParse(INVALID, None, raw, "big")
-    if n >= MIN_FULL and n % 100 == 0:
-        return MoneyParse(OK, sign * n, raw)
-    if n < 100_000:
-        return MoneyParse(ASK, sign * n, raw)          # 8, 450, 3480, 12345 ...
-    return MoneyParse(OK, sign * n, raw)               # 123456 — aniq summa
+    return MoneyParse(OK, sign * n, raw)               # aynan yozilgan son: 50 -> 50, 12345 -> 12345
 
 
 def normalize_ai_amount(value: Any, signed: bool = False) -> MoneyParse:
@@ -207,85 +186,6 @@ def normalize_ai_amount(value: Any, signed: bool = False) -> MoneyParse:
         text = str(int(v)) if v.is_integer() else str(v).replace(".", ",")
         return parse_uzs(text, signed=signed)
     return parse_uzs(value, signed=signed)
-
-
-# ---------------- 🌐 matnlar (uz / cyrl / ru) ----------------
-_TXT = {
-    "uz": {"q": "💵 Kiritilgan son: <b>{raw}</b> — oxiriga <b>000</b> qo‘shilsinmi?",
-           "yes": "✅ Ha, {a}", "no": "🔹 Yo‘q, {a}", "back": "⬅️ Orqaga", "cancel": "❌ Bekor qilish",
-           "retry": "✍️ Summani qaytadan kiriting.", "gone": "⌛ So‘rov eskirgan, qaytadan boshlang."},
-    "cyrl": {"q": "💵 Киритилган сон: <b>{raw}</b> — охирига <b>000</b> қўшилсинми?",
-             "yes": "✅ Ҳа, {a}", "no": "🔹 Йўқ, {a}", "back": "⬅️ Орқага", "cancel": "❌ Бекор қилиш",
-             "retry": "✍️ Суммани қайтадан киритинг.", "gone": "⌛ Сўров эскирган, қайтадан бошланг."},
-    "ru": {"q": "💵 Введено число: <b>{raw}</b> — добавить <b>000</b> в конец?",
-           "yes": "✅ Да, {a}", "no": "🔹 Нет, {a}", "back": "⬅️ Назад", "cancel": "❌ Отмена",
-           "retry": "✍️ Введите сумму заново.", "gone": "⌛ Запрос устарел, начните заново."},
-}
-
-
-def _lang(lang: Any) -> str:
-    if isinstance(lang, dict):
-        lang = lang.get("lang_code", "uz")
-    return lang if lang in _TXT else "uz"
-
-
-def confirm_text(lang: Any, raw: str) -> str:
-    return _TXT[_lang(lang)]["q"].format(raw=escape(str(raw)[:30]))
-
-
-def confirm_kb(lang: Any, amount: int) -> InlineKeyboardMarkup:
-    x = _TXT[_lang(lang)]
-    b = lambda text, a: InlineKeyboardButton(text=text, callback_data=MoneyCb(a=a).pack())  # noqa: E731
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [b(x["yes"].format(a=format_uzs(amount * 1000)), "y")],
-        [b(x["no"].format(a=format_uzs(amount)), "n")],
-        [b(x["back"], "b"), b(x["cancel"], "c")],
-    ])
-
-
-# ---------------- 🔁 oqimni davom ettirish ----------------
-Resume = Callable[..., Awaitable[None]]       # (message, t, state, amount, kw)
-_RESUME: Dict[str, Resume] = {}
-PENDING_KEY = "mi_pending"
-_MEM: Dict[int, Dict[str, Any]] = {}
-
-
-def pop_mem(uid: int) -> Optional[Dict[str, Any]]:
-    return _MEM.pop(uid, None)
-
-
-def register(flow: str, fn: Resume) -> None:
-    _RESUME[flow] = fn
-
-
-def resume_for(flow: str) -> Optional[Resume]:
-    return _RESUME.get(flow)
-
-
-async def ask(message: Any, t: Dict[str, str], state: Any, parsed: MoneyParse, flow: str,
-              extra: Optional[Dict[str, Any]] = None, store: Any = None, uid: Optional[int] = None) -> None:
-    """«000 qo'shilsinmi?» so'rovi: holat o'zgarmaydi, tanlov `MoneyCb` orqali `flow` ni davom ettiradi.
-    FSM (`state`) yoki xotira (`store.set_money(uid, ...)`, do'kon oqimi) da saqlanadi."""
-    data = {"flow": flow, "amount": int(parsed.amount or 0), "raw": parsed.raw, "extra": extra or {}}
-    if state is not None:
-        await state.update_data(**{PENDING_KEY: data})
-    elif store is not None and uid is not None:
-        store.set_money(uid, data)
-    elif uid is not None:
-        _MEM[uid] = data                       # AI (ovoz/matn): FSM ham, store ham yo'q
-    await message.answer(confirm_text(t, parsed.raw), reply_markup=confirm_kb(t, int(parsed.amount or 0)))
-
-
-async def take(message: Any, t: Dict[str, str], state: Any, flow: str, signed: bool = False,
-               text: Optional[str] = None, extra: Optional[Dict[str, Any]] = None,
-               store: Any = None, uid: Optional[int] = None) -> Tuple[bool, MoneyParse]:
-    """Handlerning birinchi qatori. `(handled, parsed)`: handled=True — «000?» so'rovi yuborildi, handler
-    to'xtaydi. Aks holda `parsed.amount` (ok) yoki None (invalid -> handler o'z xatosini ko'rsatadi)."""
-    parsed = parse_uzs(message.text if text is None else text, signed=signed)
-    if parsed.status == ASK:
-        await ask(message, t, state, parsed, flow, extra, store=store, uid=uid)
-        return True, parsed
-    return False, parsed
 
 
 def legacy_value(p: MoneyParse) -> Optional[float]:

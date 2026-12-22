@@ -13,7 +13,7 @@ import asyncio
 import re
 import sys
 import unittest
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -78,6 +78,7 @@ class FakeWs:
         self.cells = [list(r) + [""] * (width - len(r)) for r in rows]
         self.fmt = [[None] * width for _ in rows]           # (r, c) -> format nomi
         self.updates = []
+        self.bg = {}                                         # (r, c) 0 dan -> backgroundColor
 
     @property
     def col_count(self):
@@ -95,6 +96,16 @@ class FakeWs:
         while out and not any(out[-1]):
             out.pop()
         return [list(r) for r in out]
+
+    def col_values(self, col, value_render_option=None):
+        vals = [r[col - 1] if value_render_option == "FORMULA" else self._render(r[col - 1]) for r in self.cells]
+        while vals and vals[-1] in ("", None):
+            vals.pop()
+        return ["" if v is None else v for v in vals]
+
+    def batch_update(self, data, **kw):
+        for d in data:
+            self.update(range_name=d["range"], values=d["values"])
 
     def row_values(self, row, value_render_option=None):
         line = self.cells[row - 1]
@@ -162,10 +173,13 @@ class FakeBook:
             elif kind == "repeatCell":
                 r = b["range"]
                 pattern = b["cell"]["userEnteredFormat"].get("numberFormat", {}).get("pattern")
+                color = b["cell"]["userEnteredFormat"].get("backgroundColor")
                 for i in range(r["startRowIndex"], r["endRowIndex"]):
                     for c in range(r["startColumnIndex"], r["endColumnIndex"]):
                         if pattern:
                             ws.fmt[i][c] = pattern
+                        if color:
+                            ws.bg[(i, c)] = color
             else:
                 raise AssertionError(kind)
 
@@ -254,8 +268,14 @@ def buttons(kb):
     return [b for row in kb.inline_keyboard for b in row]
 
 
+class _FrozenDateTime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(TODAY.year, TODAY.month, TODAY.day, 12, 0, tzinfo=tz)
+
+
 class FixedToday:
-    """Handlerlardagi Asia/Tashkent bugungi sanasini 18.12.2026 ga qotiradi."""
+    """Handlerlardagi Asia/Tashkent bugungi sanasini 18.12.2026 ga qotiradi (test sanasi kalendarga bog'liq emas)."""
 
     def __enter__(self):
         import app.utils.dates as D
@@ -263,11 +283,14 @@ class FixedToday:
         D.today_tashkent = lambda tz=None: TODAY
         self._shop, self._att = shop_h._today, att_h._today
         shop_h._today = att_h._today = lambda s: TODAY
+        self._dt = ai_confirm.datetime
+        ai_confirm.datetime = _FrozenDateTime
         return self
 
     def __exit__(self, *a):
         self._d.today_tashkent = self._orig
         shop_h._today, att_h._today = self._shop, self._att
+        ai_confirm.datetime = self._dt
 
 
 # ============================== 1. ruxsatlar ==============================
@@ -402,14 +425,14 @@ class AddWorker(unittest.TestCase):
         self.assertEqual(ws.cells[13][0], "Olim")
         self.assertIsNone(run(st.get_state()))
 
-    def test_small_salary_asks_000(self):
+    def test_small_salary_is_not_scaled(self):
         st = fsm()
         run(st.update_data(wk_name="Olim"))
         run(st.set_state(wk.WkSt.salary))
         m = Msg("2000")
         run(wk.take_salary(m, T, user(Role.STOREKEEPER), st, settings=settings(), lang="uz"))
-        self.assertIn("000", m.answers[-1].text)                                 # «000 qo'shilsinmi?»
-        self.assertEqual(run(st.get_state()), wk.WkSt.salary.state)
+        self.assertIn("2,000 uzs", m.answers[-1].text)                           # aynan yozilgani, ×1000 yo'q
+        self.assertEqual(run(st.get_state()), wk.WkSt.confirm.state)
 
 
 # ============================== 3. o'xshash ism ==============================
@@ -464,7 +487,7 @@ class RemoveWorker(unittest.TestCase):
         svc, ws = service()
         nov_before = ws.snapshot(1, 8)
         ali, sanjar = ws.snapshot(11, 11)[0], ws.snapshot(13, 13)[0]
-        res = run(svc.remove_worker(TODAY, "Бехруз"))
+        res = run(svc.remove_worker(TODAY, 12, "Бехруз"))
         self.assertEqual(res.row, 12)
         self.assertEqual(ws.snapshot(1, 8), nov_before)                      # noyabrda Behruz qoldi
         self.assertEqual(run(svc.worker_names(2026, 11))[:3], ["Ali", "Behruz", "Sanjar"])
@@ -477,12 +500,12 @@ class RemoveWorker(unittest.TestCase):
     def test_not_found_and_last_worker(self):
         svc, ws = service()
         with self.assertRaises(WorkerError) as e:
-            run(svc.remove_worker(TODAY, "Behruz"))                         # lotincha — faqat noyabrda bor
-        self.assertEqual(e.exception.code, "not_found")
-        run(svc.remove_worker(TODAY, "Ali"))
-        run(svc.remove_worker(TODAY, "Бехруз"))
+            run(svc.remove_worker(TODAY, 4, "Behruz"))                      # noyabr bloki qatori — tegilmaydi
+        self.assertEqual(e.exception.code, "moved")
+        run(svc.remove_worker(TODAY, 11, "Ali"))
+        run(svc.remove_worker(TODAY, 11, "Бехруз"))
         with self.assertRaises(WorkerError) as e:
-            run(svc.remove_worker(TODAY, "Санжар"))
+            run(svc.remove_worker(TODAY, 11, "Санжар"))
         self.assertEqual(e.exception.code, "last")
 
     def test_button_flow(self):
@@ -492,15 +515,18 @@ class RemoveWorker(unittest.TestCase):
             cb = Cb()
             run(wk.start_remove(cb, T, boss, st, attendance=svc, settings=settings(), lang="uz"))
             names = [b.text for b in buttons(cb.message.answers[-1].kb)]
-            self.assertEqual(names, ["👤 Ali", "👤 Бехруз", "👤 Санжар", T["wk_btn_cancel"]])
+            self.assertEqual(names, ["👤 Ali · 2,000,000 uzs (11-qator)", "👤 Бехруз · 2,000,000 uzs (12-qator)",
+                                     "👤 Санжар · 2,500,000 uzs (13-qator)", T["wk_btn_cancel"]])
             cb = Cb()
-            run(wk.pick_remove(cb, wk.WkCb(a="rmpick", i=1), T, boss, st))
-            self.assertEqual(cb.message.answers[-1].text, T["wk_remove_confirm"].format(worker_name="Бехруз"))
+            run(wk.pick_remove(cb, wk.WkCb(a="rmpick", i=12), T, boss, st))
+            self.assertEqual(cb.message.answers[-1].text, T["wk_remove_confirm"].format(
+                worker_name="Бехруз · 2,000,000 uzs (12-qator)"))
             self.assertEqual([b.text for b in buttons(cb.message.answers[-1].kb)],
                              [T["wk_btn_confirm_remove"], T["wk_btn_cancel"]])
             cb = Cb()
-            run(wk.do_remove(cb, wk.WkCb(a="rmok", i=1), T, boss, st, attendance=svc, settings=settings()))
-        self.assertEqual(cb.message.answers[-1].text, "✅ «Бехруз» joriy oy ro'yxatidan o'chirildi.")
+            run(wk.do_remove(cb, wk.WkCb(a="rmok", i=12), T, boss, st, attendance=svc, settings=settings()))
+        self.assertEqual(cb.message.answers[-1].text, 
+                         "✅ «Бехруз · 2,000,000 uzs (12-qator)» joriy oy ro'yxatidan o'chirildi.")
         self.assertEqual([ws.cells[r][0] for r in range(10, 12)], ["Ali", "Санжар"])
 
 
@@ -533,6 +559,11 @@ class Recorder:
 
 
 class FutureDates(unittest.TestCase):
+    def setUp(self):
+        clock = FixedToday()
+        clock.__enter__()
+        self.addCleanup(clock.__exit__)
+
     def test_validator(self):
         self.assertEqual(validate_not_future_date(TODAY, TODAY), (True, None))
         self.assertEqual(validate_not_future_date(date(2026, 12, 1), TODAY), (True, None))

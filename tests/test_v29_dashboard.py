@@ -73,12 +73,9 @@ class T1Amount(unittest.TestCase):
         self.assertEqual(WS.parse_amount("30k"), 30000)
         self.assertEqual(WS.parse_amount("3,5 mln"), 3500000)
 
-    def test_ask_000(self):
-        with self.assertRaises(WS.EntryError) as cm:
-            WS.parse_amount("8")
-        self.assertEqual(cm.exception.code, "ask000")
-        self.assertEqual(cm.exception.extra["options"], [8000, 8])
-        self.assertEqual(WS.parse_amount("8 000", confirmed=True), 8000)    # chip tanlangandan keyin
+    def test_small_amounts_are_exact(self):
+        for raw, want in (("8", 8), ("50", 50), ("150", 150), ("8 000", 8000)):
+            self.assertEqual(WS.parse_amount(raw), want)
 
     def test_invalid(self):
         for bad in ("", "abc", "-5", "0"):
@@ -213,7 +210,7 @@ class FakeOps:
     async def submit(self, u, body, lang):
         self.calls.append(body)
         if body.get("amount") == "8":
-            raise WS.EntryError("ask000", options=[8000, 8])
+            raise WS.EntryError("badAmount")
         return {"ok": True, "kind": body["kind"], "message": "ok"}
 
     async def report(self, u, kind, fmt, lang, rng):
@@ -283,7 +280,7 @@ class T4Routes(unittest.TestCase):
             return a.status, await a.json(), b.status, await b.json(), bad.status
         sa, ja, sb, jb, sbad = self.go(f)
         self.assertEqual((sa, ja["ok"]), (200, True))
-        self.assertEqual((sb, jb["error"], jb["options"]), (422, "ask000", [8000, 8]))
+        self.assertEqual((sb, jb["error"]), (422, "badAmount"))
         self.assertEqual(sbad, 400)
 
     def test_report_file_and_chat(self):
@@ -364,8 +361,10 @@ class T5Html(unittest.TestCase):
     def test_api_contract(self):
         for path in ("api/dashboard?", "api/options?", '"api/entry"', "api/report?"):
             self.assertIn(path, self.html)
-        for f in ("Barchasi", "Qoldig'i bor", "Tugagan", "Narxi kiritilmagan", "confirmed_000"):
+        for f in ("Barchasi", "Qoldig'i bor", "Tugagan", "Narxi kiritilmagan"):
             self.assertIn(f, self.html)
+        for f in ("confirmed_000", "ask000", "chips000"):               # «000 qo'shilsinmi?» olib tashlangan
+            self.assertNotIn(f, self.html)
 
     def test_no_class_collision_with_body_lock(self):
         self.assertIsNone(re.search(r"^\s*\.lock\s*\{", self.html, re.M))   # body.lock — faqat scroll qulfi

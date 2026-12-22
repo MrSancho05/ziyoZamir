@@ -14,7 +14,6 @@ from app.handlers import (
     history,
     language,
     master,
-    money,
     my_attendance,
     other_expenses,
     profile,
@@ -30,7 +29,6 @@ from app.handlers import (
 router = Router(name="root")
 router.include_routers(
     voice.router,       # 🎙 ovoz / audio — har qanday holatda AI agentga (FSM bekor qilinadi)
-    money.router,       # 💵 «000 qo'shilsinmi?» (barcha oqimlar uchun yagona)
     roles.router,       # ❓ Yordam
     workers.router,     # 👷 Ishchilar: qo'shish / o'chirish (Boss, Admin, Sklad) — joriy oy bloki
     profile.router,     # 📱 telefonni tasdiqlash (request_contact) / Admin: telefonni tahrirlash

@@ -64,6 +64,20 @@ RESET_FLAG = ".spravochnik_cleaned_v1"
 RESET_MARKER = "zz_spravochnik_cleaned_v1"      # jadval darajasidagi ko'rinmas belgi (developerMetadata)
 
 SUPPLIER = "supplier"
+DEBT_TAG = " · Долг #"           # Приход «Поставщик / Примечание»: «Mobaks · Долг #75» — qarzga xariddan avtomatik
+
+
+def party_store(party: Any) -> str:
+    """«Mobaks · Долг #75» -> «Mobaks»."""
+    return str(party or "").split(DEBT_TAG)[0].strip()
+
+
+def party_debt_id(party: Any) -> Optional[int]:
+    """«Mobaks · Долг #75» -> 75; oddiy do'kon nomi -> None."""
+    tail = str(party or "").partition(DEBT_TAG)[2].strip()
+    return int(tail) if tail.isdigit() else None
+
+
 RECIPIENT = "recipient"
 # ⚖️ Qoldiqni to'g'rilash (inventarizatsiya) qatorlari: do'kon / oluvchi tavsiyalariga kirmaydi
 ADJ_IN_NOTE = "Корректировка остатка (+)"
@@ -523,7 +537,7 @@ class WarehouseService:
                 price = parse_number(_cell(row, c_price))
                 if price:
                     cache.last_price[_key(name)] = price        # pastdagi qator = eng oxirgi
-                sup = str(_cell(row, c_sup)).strip()
+                sup = party_store(_cell(row, c_sup))
                 if sup and not is_system_adjustment(sup):
                     cache.counts[SUPPLIER][sup] += 1
                     cache.last_supplier[_key(name)] = sup        # pastdagi qator = eng oxirgi
@@ -837,8 +851,9 @@ class WarehouseService:
             h = _header_index(values, "Наименование товара", "наименование")
             col = self._inflow_cols(values[h] if values else [])["sup"]
             if col is not None:
-                data = [{"range": rowcol_to_a1(i + 1, col + 1), "values": [[new]]}
-                        for i, row in enumerate(values) if i > h and _key(_cell(row, col)) == _key(old)]
+                data = [{"range": rowcol_to_a1(i + 1, col + 1),
+                         "values": [[new + str(_cell(row, col))[len(party_store(_cell(row, col))):]]]}
+                        for i, row in enumerate(values) if i > h and _key(party_store(_cell(row, col))) == _key(old)]
                 if data:
                     ws.batch_update(data, value_input_option=ValueInputOption.raw)
                 out["inflow"] = len(data)

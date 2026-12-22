@@ -15,6 +15,7 @@ from app.services.attendance_grid import PeriodStats
 from app.services.attendance_report import _payroll_block, format_daily, format_period, format_saturday
 from app.services.payroll import MonthReport, fmt_money
 from app.services.shop_grid import ShopStats
+from app.services.worker_ops import show_name
 from app.utils.periods import (
     TF_DAILY,
     TF_MONTHLY,
@@ -200,7 +201,7 @@ def _att_daily(t: dict[str, str], lang: str, rng: Range, stats: PeriodStats) -> 
     day = rng.start
     title = _att_title(t, lang, rng)
     if day.weekday() == 5:                                        # shanba: faqat ishlaganlar
-        came_names = [w.name for w in stats.workers if w.saturday_days]
+        came_names = [show_name(t, w) for w in stats.workers if w.saturday_days]
         if not came_names:
             return Rendered(empty=t["view_sat_none"].format(date=day.strftime("%d.%m.%Y")))
         brief = "\n".join([title, "", t["an_att_sat_brief"].format(n=len(came_names))])
@@ -211,10 +212,10 @@ def _att_daily(t: dict[str, str], lang: str, rng: Range, stats: PeriodStats) -> 
     if stats.recorded_days == 0:
         return Rendered(empty=t["view_today_none"].format(date=day.strftime("%d.%m.%Y")))
 
-    came = [w.name for w in stats.workers if w.came]
-    unexcused = [w.name for w in stats.workers if w.absent]
-    excused = [w.name for w in stats.workers if w.excused]
-    unmarked = [w.name for w in stats.workers if w.unmarked]
+    came = [show_name(t, w) for w in stats.workers if w.came]
+    unexcused = [show_name(t, w) for w in stats.workers if w.absent]
+    excused = [show_name(t, w) for w in stats.workers if w.excused]
+    unmarked = [show_name(t, w) for w in stats.workers if w.unmarked]
 
     # --- qisqacha ---
     brief_lines = [title, ""]
@@ -244,7 +245,7 @@ def _att_brief_period(t: dict[str, str], lang: str, rng: Range, stats: PeriodSta
         lines.append(t["an_att_brief_absent"].format(total=unexcused + excused, unexcused=unexcused, excused=excused))
         offenders = sorted((w for w in stats.workers if w.absent), key=lambda w: (-w.absent, -w.excused, w.name))
         if offenders:
-            top = ", ".join(f"{escape(w.name)} ({w.absent})" for w in offenders[:TOP_NAMES])
+            top = ", ".join(f"{escape(show_name(t, w))} ({w.absent})" for w in offenders[:TOP_NAMES])
             if len(offenders) > TOP_NAMES:
                 top += f" … +{len(offenders) - TOP_NAMES}"
             lines.append(t["an_att_brief_top"].format(names=top))

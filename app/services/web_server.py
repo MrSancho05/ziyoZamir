@@ -776,18 +776,14 @@ def _plain_html(text: str) -> str:
     return _html.unescape(re.sub(r"<[^>]+>", "", str(text or ""))).strip()
 
 
-def parse_amount(value: Any, confirmed: bool = False) -> int:
-    """💵 Botdagi yagona qoida (`money_input.parse_uzs`): «8» / «450» -> «000 qo'shilsinmi?» chipi."""
-    from app.services.money_input import ASK, OK, parse_uzs
+def parse_amount(value: Any) -> int:
+    """💵 Botdagi yagona qoida (`money_input.parse_uzs`): kiritilgan son aynan o'zi, faqat «ming» / «mln» ko'paytiradi."""
+    from app.services.money_input import OK, parse_uzs
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         value = str(int(value)) if float(value).is_integer() else str(value)
     p = parse_uzs(value)
     if p.status == OK and p.amount and p.amount > 0:
         return int(p.amount)
-    if p.status == ASK and p.amount and p.amount > 0:
-        if confirmed:
-            return int(p.amount)
-        raise EntryError("ask000", options=[int(p.amount) * 1000, int(p.amount)])
     raise EntryError("bad_amount")
 
 
@@ -891,7 +887,6 @@ class EntryService:
         if kind not in ENTRY_KINDS:
             raise EntryError("bad_kind")
         day = self._day(body.get("date"))
-        confirmed = bool(body.get("confirmed_000"))
         wh = self.warehouse
 
         def draft(k: str, payload: Dict[str, Any]):
@@ -921,7 +916,7 @@ class EntryService:
                     raise EntryError("ambiguous_party", candidates=list(similar)[:6])
                 price = None
                 if str(body.get("price") or "").strip():
-                    price = float(parse_amount(body.get("price"), confirmed))
+                    price = float(parse_amount(body.get("price")))
                 return draft("inflow", {"name": p.name, "unit": p.unit, "qty": qty, "price": price,
                                         "supplier": supplier, "boxes": 0.0, "pack": p.pack or 1.0,
                                         "iso": day.isoformat()})
@@ -955,13 +950,13 @@ class EntryService:
                                   "audit": False, "reason": "", "add": add, "description": description[:150]})
 
         if kind == "food":
-            return await food(parse_amount(amount_raw, confirmed), desc)
+            return await food(parse_amount(amount_raw), desc)
         if kind == "other":
             from app.services.other_expenses import DEFAULT_CATEGORIES
             cat = str(body.get("category") or "")
             if cat not in [c for c, _u, _r in DEFAULT_CATEGORIES]:
                 raise EntryError("bad_category")
-            value = parse_amount(amount_raw, confirmed)
+            value = parse_amount(amount_raw)
             if is_food_label(cat):
                 return await food(value, desc)
             if not desc:
@@ -973,7 +968,7 @@ class EntryService:
         if not store:
             raise EntryError("need_store")
         if kind == "debt_purchase":
-            value = parse_amount(amount_raw, confirmed)
+            value = parse_amount(amount_raw)
             if is_food(store) and self.shop is not None:
                 return await food(value, desc)
             fresh = bool(body.get("new_party"))
@@ -995,7 +990,7 @@ class EntryService:
         if cur.debt <= 0.5:
             raise EntryError("no_debt")
         raw = str(amount_raw or "").strip().lower()
-        value = float(cur.debt) if raw in ("", "full", "all") else float(parse_amount(amount_raw, confirmed))
+        value = float(cur.debt) if raw in ("", "full", "all") else float(parse_amount(amount_raw))
         if value > cur.debt + 0.01:
             raise EntryError("over_debt", debt=round(cur.debt))
         return draft("debt_pay", {"store": canon, "amount": value, "iso": day.isoformat()})
@@ -1056,15 +1051,14 @@ class EntryService:
         stamp = self.today().strftime("%Y-%m-%d")
         ctype = "application/pdf" if fmt == "pdf" else "text/csv; charset=utf-8"
         if kind == "attendance":
-            from app.services.reports.attendance_pdf import WorkerRow, build_attendance_pdf, status_from_mark
+            from app.services.reports.attendance_pdf import WorkerRow, build_attendance_pdf
+            from app.services.worker_ops import day_status, show_name
             st = await self.attendance.period_stats(rng.start, rng.end)
-            workers = [WorkerRow(w.name, int(w.came), int(w.absent), int(w.excused or 0)) for w in st.workers]
+            workers = [WorkerRow(show_name(t, w), int(w.came), int(w.absent), int(w.excused or 0)) for w in st.workers]
             today = None
             if rng.start <= self.today() <= rng.end:
                 try:
-                    peek = await self.attendance.peek_day(self.today())
-                    if peek is not None:
-                        today = {n: status_from_mark(m) for n, m in zip(*peek)}
+                    today = await day_status(t, self.attendance, self.today())
                 except Exception:
                     logger.warning("Dashboard: bugungi davomat o'qilmadi", exc_info=True)
             period = (rng.start.strftime("%d.%m.%Y") if rng.start == rng.end else

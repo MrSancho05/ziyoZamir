@@ -339,9 +339,7 @@ async def receive_amount(message: Message, t: dict[str, str], user: User, store:
     if re.fullmatch(r"0+", message.text.strip()):
         amount = 0                                           # «0» — shu kuni xarajat yo'q
     else:
-        handled, p = await money_input.take(message, t, None, "shop_set", store=store, uid=user.id)
-        if handled:
-            return                                           # «000 qo'shilsinmi?» — javobdan keyin davom etadi
+        p = money_input.parse_uzs(message.text)
         amount = p.amount if p.status == money_input.OK else None
     await _save_amount(message, t, user, store, shop, pending, settings, ymd, amount)
 
@@ -396,9 +394,7 @@ async def _receive_adjustment(message: Message, t: dict[str, str], user: User, s
                               shop: ShopService, pending: PendingReports, settings: Settings,
                               ymd: int) -> None:
     """Bugungi xarajatga ishorali son: musbat -> qo'shiladi, manfiy -> ayiriladi."""
-    handled, p = await money_input.take(message, t, None, "shop_adj", signed=True, store=store, uid=user.id)
-    if handled:
-        return
+    p = money_input.parse_uzs(message.text, signed=True)
     await _apply_adjustment(message, t, user, store, shop, pending, settings, ymd,
                             p.amount if p.status == money_input.OK else None)
 
@@ -589,24 +585,3 @@ async def _apply_audited(message: Message, t: dict[str, str], user: User, store:
     await message.answer(t["shop_audit_saved"].format(date=day.strftime("%d.%m.%Y"), old=fmt_money(old),
                                                       new=fmt_money(new), count=delivered),
                          reply_markup=shop_edit_kb(t, _ymd(day)))
-
-
-# ---------------- 💵 «000 qo'shilsinmi?» javobidan keyin ----------------
-async def _resume_set(message, t, state, amount, user=None, store=None, shop=None, pending=None, settings=None, **kw):
-    got = store.get_awaiting(user.id)
-    if got is None or got[0] in ("shop_adj", "shop_reason"):
-        await message.answer(t["shop_adj_expired"])
-        return
-    await _save_amount(message, t, user, store, shop, pending, settings, got[1], int(amount))
-
-
-async def _resume_adj(message, t, state, amount, user=None, store=None, shop=None, pending=None, settings=None, **kw):
-    got = store.get_awaiting(user.id)
-    if got is None or got[0] != "shop_adj":
-        await message.answer(t["shop_adj_expired"])
-        return
-    await _apply_adjustment(message, t, user, store, shop, pending, settings, got[1], int(amount))
-
-
-money_input.register("shop_set", _resume_set)
-money_input.register("shop_adj", _resume_adj)

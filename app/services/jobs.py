@@ -262,7 +262,8 @@ class OpsScheduler:
     async def _attendance_deadline(self, now: datetime) -> None:
         async def job() -> bool:
             today = now.date()
-            if today.weekday() >= 5 or await self._attendance.is_day_recorded(today):   # shanba ixtiyoriy
+            if (today.weekday() >= 5 or await self._attendance.is_holiday(today)       # shanba ixtiyoriy, 📅 dam kuni
+                    or await self._attendance.is_day_recorded(today)):
                 return True
             key = today.isoformat()
             if not await self._log.was_sent("att_deadline_boss", key):

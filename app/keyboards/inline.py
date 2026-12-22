@@ -15,6 +15,7 @@ from app.keyboards.callbacks import (
     PageCb,
     ProductCb,
     ShopCb,
+    WkCb,
 )
 from app.models import AttendanceDraft, User
 from app.services.attendance_grid import EXCUSED, MINUS, PLUS
@@ -208,7 +209,8 @@ def analytics_result_kb(t: dict[str, str], kind: str, tf: str, season: int, ymd:
 
 def attendance_menu_kb(t: dict[str, str]) -> InlineKeyboardMarkup:
     return _grid([_btn(t["att_btn_today"], AttCb(action="open")),
-                  _btn(t["att_btn_past"], AttCb(action="past", idx=0))])
+                  _btn(t["att_btn_past"], AttCb(action="past", idx=0)),
+                  _btn(t["wk_btn_mark"], WkCb(a="mk")), _btn(t["wk_btn_holidays"], WkCb(a="hol"))])
 
 
 def attendance_calendar_kb(t: dict[str, str], month_label: str, weekday_labels: list[str],

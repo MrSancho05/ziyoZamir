@@ -448,19 +448,13 @@ class T2ButtonCrud(unittest.TestCase):
         for key in ("dg_btn_amount", "dg_btn_note", "dg_btn_settle", "dg_btn_del"):
             self.assertIn(T[key], labels)
 
-    def test_edit_amount_with_000_confirmation(self):
+    def test_edit_amount_words_scale(self):
         self.cb(dm.amount_ask, a="ea", e=1)
-        msg = Msg("600")                                            # qisqa son -> «000 qo'shilsinmi?»
+        msg = Msg("600 ming")
         run(dm.amount_take(msg, T, self.boss, self.state, debts=self.debts))
-        self.assertEqual(DRAFTS._items, {})
-        ask_text, ask_kb = msg.msgs[-1]
-        self.assertIn("000", ask_text)
-        self.assertIn("600,000 uzs", buttons(ask_kb)[0].text)
-        out = Out()                                                 # ✅ «8 000» tanlandi (MoneyCb davomi)
-        run(dm._resume_amount(out, T, self.state, 600_000, user=self.boss, debts=self.debts, extra={"eid": 1}))
         d = self.draft()
         self.assertEqual((d.kind, d.payload["amount"], d.payload["id"]), ("debt_edit", 600_000.0, 1))
-        self.assertIn("600,000 uzs", out.msgs[-1][0])
+        self.assertIn("600,000 uzs", msg.msgs[-1][0])
         self.confirm(d.id)
         self.assertEqual(self.debts.rows[0].purchase, 600_000.0)
         self.assertEqual(self.debts._debt("Akfa Plust"), 100_000.0)
@@ -500,11 +494,8 @@ class T2ButtonCrud(unittest.TestCase):
         self.debts.rows = [r for r in self.debts.rows if r.id != 99]
         self.debts.rows[0].purchase = 2_000_000.0
         self.cb(dm.settle_partial_ask, a="epp", e=1)
-        msg = Msg("500")                                            # «000?» so'rovi
+        msg = Msg("500 ming")
         run(dm.settle_partial_take(msg, T, self.boss, self.state, debts=self.debts, settings=SETTINGS))
-        self.assertEqual(DRAFTS._items, {})
-        out2 = Out()
-        run(dm._resume_pay(out2, T, self.state, 500_000, user=self.boss, debts=self.debts, settings=SETTINGS))
         d2 = self.draft()
         self.assertEqual(d2.payload["amount"], 500_000.0)
         self.confirm(d2.id)

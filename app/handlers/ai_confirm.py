@@ -28,7 +28,7 @@ from app.models import User
 from app.services import cache_bus
 from app.services.drafts import DRAFTS, Draft
 from app.services.warehouse import (ADJ_IN_NOTE, ADJ_OUT_NOTE, RECIPIENT, DuplicateError, InflowItem,
-                                    LanguageLockError, LastProductError, NotFoundError, OutflowItem)
+                                    LanguageLockError, LastProductError, NotFoundError, OutflowItem, party_store)
 from app.storage.users import UserRepository
 
 from app.services.notify import boss_muted, explicitly_muted, mute_boss, report_scope
@@ -54,6 +54,8 @@ KIND_PERMISSION = {
     "user_approve": U, "user_reject": U, "user_set_role": U, "user_link_worker": U, "user_link_master": U,
     "user_phone": U, "user_remove": U,
     "worker_add": Permission.MANAGE_WORKERS, "worker_remove": Permission.MANAGE_WORKERS,
+    "worker_salary": Permission.MANAGE_WORKERS,
+    "worker_mark": Permission.MARK_ATTENDANCE, "holidays": Permission.MARK_ATTENDANCE,   # Admin va Sklad
 }
 
 
@@ -125,7 +127,7 @@ async def record_ledger(user: User, draft: Draft, settings: Optional[Settings], 
 NOTICE_KINDS = {"inflow", "outflow", "adjust", "price", "other", "del_in", "del_out", "edit_in", "edit_out",
                 "del_other", "edit_other", "rename", "del_product", "product", "dir_del", "store_add",
                 "store_rename", "store_del", "debt_edit", "debt_del", "category_add", "product_edit",
-                "category_rename", "category_del"}
+                "category_rename", "category_del", "worker_salary"}
 
 
 async def _boss_notice(bot, repo, user: User, draft: Draft) -> int:
@@ -229,10 +231,33 @@ async def _debt_alert(bot, repo, key: str, user: User, store: str, desc: str, am
         logger.exception("Qarz xabarini yuborib bo'lmadi")
 
 
+async def _credit_inflow(t: Dict[str, str], user: User, debts, warehouse, flows, settings, bot, repo, tx: str,
+                         day: date, store: str, p: Dict[str, Any]) -> str:
+    """📥 Qarzga olingan tovar katalogda bo'lsa — «Приход» ga ham (bir marta). Natija qatori ('' — oziq-ovqat)."""
+    from app.services import credit_inflow as CI
+    from app.services.resolve import is_food
+    if warehouse is None or p.get("no_inflow") or is_food(store) or is_food(p["description"]):
+        return ""
+    entry = await debts.entry_by_tx(tx) if hasattr(debts, "entry_by_tx") else None
+    if entry is None:
+        return ""
+    res = await CI.record(debts._db, warehouse, entry.id, day, store, p["description"], float(p["amount"]))
+    if res.status == "added":
+        await _track_inflow(warehouse, res.items, res.rows)
+        if day < datetime.now(settings.timezone).date():     # qatorlar surildi: narxsiz kirimlar qayta moslanadi
+            try:
+                await _reconcile_unpriced(warehouse, await warehouse.unpriced())
+            except Exception:
+                logger.exception("Narxsiz kirimlarni moslab bo'lmadi")
+        await _sync_days([day], flows, settings)
+        await _low_alert([i.name for i in res.items], warehouse, bot, repo, user)
+    return CI.result_text(t, res)
+
+
 async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, attendance, att_store, settings,
                               bot, repo) -> str:
     """Yo'qlama: Google Sheets + SQLite, yuborilgan kun — ishchilarga xabar; Bossga kuniga faqat 1 marta."""
-    from app.services.attendance import SheetChangedError
+    from app.services.attendance import HolidayError, SheetChangedError
     from app.services.attendance_grid import is_saturday
     from app.services.boss_reports import attendance_day_text, send_to_bosses
     from app.services.worker_notify import notify_workers
@@ -249,6 +274,8 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
             await attendance.set_marks(day, names, changes)
         except SheetChangedError:
             raise DraftFailed(t["att_sheet_changed"])
+        except HolidayError:
+            raise DraftFailed(t["wk_day_holiday"].format(date=day.strftime("%d.%m.%Y")))
         if att_store is not None:
             try:
                 await att_store.record_marks(day, [(names[i], m) for i, m in changes.items()], user.id,
@@ -282,6 +309,34 @@ async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, atten
     return out
 
 
+def _worker_error(t: Dict[str, str], e) -> str:
+    key = {"last": "wk_err_last", "moved": "wk_err_moved", "bad_input": "wk_salary_bad"}.get(e.code, "wk_err_not_found")
+    return t[key].format(name=escape(e.name))
+
+
+async def _execute_day_op(draft: Draft, t: Dict[str, str], user: User, attendance, att_store, bot, repo) -> str:
+    """✏️ Bitta ishchi — bitta kun, 📅 rasmiy dam kunlari (e'lon qilish / bekor qilish)."""
+    from app.services import worker_ops
+    from app.services.attendance import HolidayError, LayoutError
+    from app.services.workers import WorkerError
+    p = draft.payload
+    if attendance is None:
+        raise DraftFailed(t["ai_fail_generic"])
+    if draft.kind == "holidays":
+        return await worker_ops.apply_holidays(t, attendance, att_store, date.fromisoformat(p["start"]),
+                                               date.fromisoformat(p["end"]), user.id, remove=bool(p.get("remove")))
+    day = date.fromisoformat(p["iso"])
+    try:
+        return await worker_ops.apply_mark(t, attendance, att_store, day, int(p["row"]), p["name"], p["mark"],
+                                           user.id, bot, repo)
+    except HolidayError:
+        raise DraftFailed(t["wk_day_holiday"].format(date=worker_ops.dmy(day)))
+    except WorkerError as e:
+        raise DraftFailed(_worker_error(t, e))
+    except LayoutError:
+        raise DraftFailed(t["wk_err_layout"])
+
+
 async def _execute_worker(draft: Draft, t: Dict[str, str], attendance, today: date) -> str:
     from app.locales.texts import month_name
     from app.services.attendance import LayoutError, TemplateMissingError
@@ -295,17 +350,22 @@ async def _execute_worker(draft: Draft, t: Dict[str, str], attendance, today: da
     try:
         if draft.kind == "worker_add":
             res = await attendance.add_worker(today, p["name"], int(p["salary"]))
+        elif draft.kind == "worker_salary":
+            res = await attendance.set_salary(today, int(p["row"]), p["name"], int(p["salary"]))
         else:
-            await attendance.remove_worker(today, p["name"])
+            await attendance.remove_worker(today, int(p["row"]), p["name"])
     except WorkerError as e:
-        raise DraftFailed(t["wk_err_last" if e.code == "last" else "wk_err_not_found"].format(name=escape(e.name)))
+        raise DraftFailed(_worker_error(t, e))
     except TemplateMissingError as e:
         raise DraftFailed(t["wk_err_template"].format(tab=escape(e.tab)))
     except LayoutError:
         raise DraftFailed(t["wk_err_layout"])
     cache_bus.invalidate_all()
     if draft.kind == "worker_remove":
-        return t["wk_removed"].format(worker_name=escape(p["name"]))
+        return t["wk_removed"].format(worker_name=escape(t["wk_row_note"].format(name=p["name"], row=p["row"])))
+    if draft.kind == "worker_salary":
+        from app.services.worker_ops import salary_done
+        return salary_done(t, res)
     lang = t.get("lang_code", "uz")
     return t["wk_added"].format(name=escape(res.name), month=month_name(lang, res.month), year=res.year,
                                 row=res.row, salary=format_uzs(res.salary))
@@ -418,7 +478,8 @@ async def _execute_user(draft: Draft, t: Dict[str, str], user: User, repo: Optio
 
 
 # 📅 kelajak sanaga yozilmasligi kerak bo'lgan yangi yozuv turlari (payload["iso"])
-FUTURE_GUARDED_KINDS = frozenset({"inflow", "outflow", "shop", "other", "attendance", "debt_purchase", "debt_pay"})
+FUTURE_GUARDED_KINDS = frozenset({"inflow", "outflow", "shop", "other", "attendance", "debt_purchase", "debt_pay",
+                                  "worker_mark"})
 
 
 def _guard_future(draft: Draft, t: Dict[str, str], today: date) -> None:
@@ -454,8 +515,10 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         if attendance is None:
             raise DraftFailed(t["ai_fail_generic"])
         return await _execute_attendance(draft, t, user, attendance, att_store, settings, bot, repo)
-    if kind in ("worker_add", "worker_remove"):     # 👷 faqat JORIY oy bloki (eski oylar o'zgarmaydi)
+    if kind in ("worker_add", "worker_remove", "worker_salary"):     # 👷 faqat JORIY oy bloki (eski oylar o'zgarmaydi)
         return await _execute_worker(draft, t, attendance, today)
+    if kind in ("worker_mark", "holidays"):         # ✏️ bitta katak / 📅 dam kunlari
+        return await _execute_day_op(draft, t, user, attendance, att_store, bot, repo)
     if kind == "debt_sync":                         # 🔄 Admin: SQLite <-> Google Sheets qarz solishtirish
         if debts is None:
             raise DraftFailed(t["ai_fail_generic"])
@@ -512,10 +575,14 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         day = date.fromisoformat(p["iso"])
         if kind == "debt_purchase":
             extra = {"new_store": True} if p.get("new_store") else {}     # 🆕 o'xshash nomga bog'lanmaydi
-            bal = await debts.purchase(day, p["store"], p["description"], float(p["amount"]), user.full_name, **extra)
+            tx = f"buy:{draft.id}"                                        # aynan shu xaridning qarz yozuvini topish uchun
+            bal = await debts.purchase(day, p["store"], p["description"], float(p["amount"]), user.full_name,
+                                       tx_id=tx, **extra)
             await _debt_alert(bot, repo, "debt_alert_purchase", user, bal.store, p["description"], float(p["amount"]),
                               day, bal.debt)
-            return t["ai_done_debt_purchase"].format(debt=_n(bal.debt))
+            out = t["ai_done_debt_purchase"].format(debt=_n(bal.debt))
+            note = await _credit_inflow(t, user, debts, warehouse, flows, settings, bot, repo, tx, day, bal.store, p)
+            return out + ("\n" + note if note else "")
         if kind == "debt_pay":
             cur = await debts.balance(p["store"])
             amount = min(float(p["amount"]), cur.debt)
@@ -656,9 +723,9 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
                     try:
                         if await reverse_inflow_debt(debts, gone.day, gone.party, gone.name, gone.qty, gone.unit,
                                                      gone.price):
-                            detail += "\n" + t["cx_debt_reversed"].format(store=escape(gone.party))
+                            detail += "\n" + t["cx_debt_reversed"].format(store=escape(party_store(gone.party)))
                     except DebtSyncError:                # kirim o'chdi, qarz esa yo'q — jim qolmaydi
-                        detail += "\n" + t["debt_sync_inflow_failed"].format(store=escape(gone.party))
+                        detail += "\n" + t["debt_sync_inflow_failed"].format(store=escape(party_store(gone.party)))
             else:
                 fields = dict(p["fields"])
                 if kind == "edit_out" and "qty" in fields:
@@ -1051,11 +1118,12 @@ def store_pick_kb(t: Dict[str, str], key: str, pk: Dict[str, Any]) -> InlineKeyb
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def pick_kb(t: Dict[str, str], key: str, options: List[str]) -> InlineKeyboardMarkup:
+def pick_kb(t: Dict[str, str], key: str, options: List[str], cols: int = 2) -> InlineKeyboardMarkup:
     rows, row = [], []
     for i, opt in enumerate(options):
-        row.append(InlineKeyboardButton(text=f"👷 {opt}"[:40], callback_data=AiPickCb(k=key, i=i).pack()))
-        if len(row) == 2:
+        row.append(InlineKeyboardButton(text=f"👷 {opt}"[:40 if cols > 1 else 64],
+                                        callback_data=AiPickCb(k=key, i=i).pack()))
+        if len(row) == cols:
             rows.append(row)
             row = []
     if row:
@@ -1074,6 +1142,9 @@ async def send_picks(message: Message, t: Dict[str, str], user_id: int, picks: L
         if pk.get("kind") == "store":
             await message.answer(t["store_near_q"].format(raw=escape(pk["raw"]), canonical=escape(pk["canon"])),
                                  reply_markup=store_pick_kb(t, key, pk))
+            continue
+        if pk.get("text"):                               # 👷 bir xil / o'xshash ismli ishchilar
+            await message.answer(pk["text"], reply_markup=pick_kb(t, key, pk["options"], cols=1))
             continue
         product = pk["args"].get("product", "")
         await message.answer(t["ai_pick_recipient"].format(product=escape(str(product)),
@@ -1109,7 +1180,6 @@ async def on_pick(callback: CallbackQuery, callback_data: AiPickCb, t: Dict[str,
     from app.services.ai_agent import Ctx
     ctx = Ctx(user.id, user.role, t.get("lang_code", "uz"), user.full_name,
               master_name=getattr(user, "master_name", None) or "")
-    ctx.money_ok = True
     args = dict(pk["args"], **{pk["param"]: choice})
     if pk.get("kind") == "store" and callback_data.i == 1:
         args.update(pk.get("new_args") or {})          # ➕ yangi do'kon: o'xshash nomga bog'lanmaydi

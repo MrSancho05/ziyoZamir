@@ -458,7 +458,6 @@ class T3ShortCommands(unittest.TestCase):
     def test_inflow_defaults_last_supplier(self):
         agent = make_agent()
         ctx = AA.Ctx(1, Role.ADMIN, "uz")
-        ctx.money_ok = True
         res = run(agent.run_tool("draft_inflow", {"product": "Петля Blum", "quantity": 50}, ctx))
         self.assertEqual(res["status"], "awaiting_user_confirmation")
         self.assertEqual(ctx.drafts[0].payload["supplier"], "Akfa Plust")
@@ -495,18 +494,14 @@ class T3ShortCommands(unittest.TestCase):
         for raw, want in cases.items():
             p = money_input.parse_uzs(raw)
             self.assertEqual((p.status, p.amount), (money_input.OK, want), raw)
-        self.assertEqual(money_input.parse_uzs("450").status, money_input.ASK)
+        p = money_input.parse_uzs("450")                                   # aynan 450 — ko'paytirilmaydi
+        self.assertEqual((p.status, p.amount), (money_input.OK, 450))
 
-    def test_money_gate_on_voice_amounts(self):
-        agent = make_agent()
-        ctx = AA.Ctx(1, Role.ADMIN, "uz")
-        args = {"amount": "450"}
-        res = agent._money_gate("draft_shop_expense", args, ctx)
-        self.assertEqual(res["status"], "awaiting_amount_confirmation")      # «000 qo'shilsinmi?»
-        self.assertEqual(ctx.money_asks[0]["amount"], 450)
-        args = {"amount": "3 mln 200 ming"}
-        self.assertIsNone(agent._money_gate("draft_shop_expense", args, AA.Ctx(1, Role.ADMIN, "uz")))
-        self.assertEqual(args["amount"], 3_200_000)
+    def test_voice_amounts_are_exact(self):
+        for raw, want in (("450", 450), ("150", 150), ("50 ming", 50_000), ("3 mln 200 ming", 3_200_000)):
+            args = {"amount": raw}
+            AA.AIAgent._money_args("draft_shop_expense", args)
+            self.assertEqual(args["amount"], want)
 
 
 # ============================== 4) 📦 Hammasini tasdiqlash ==============================
@@ -643,7 +638,6 @@ class T6NewTools(unittest.TestCase):
 
     def tool(self, name, args, role=Role.ADMIN, uid=1):
         ctx = AA.Ctx(uid, role, "uz")
-        ctx.money_ok = True
         return run(self.agent.run_tool(name, args, ctx)), ctx
 
     def execute(self, d, who):
@@ -810,7 +804,7 @@ BUTTON_TOOLS = {
     "btn_attendance": ["draft_attendance"],
     "btn_users": ["draft_manage_user"],
     "btn_rollover": ["draft_year_rollover"],
-    "btn_debt_sync": ["draft_debt_sync"],
+    "btn_report": ["period_report", "get_business_advice"],
     "btn_m_take": ["draft_outflow"],
     "btn_m_stock": ["search_products"],
     "btn_m_mine": ["my_outflows"],

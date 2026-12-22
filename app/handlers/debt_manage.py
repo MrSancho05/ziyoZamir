@@ -2,7 +2,7 @@
 
 Qoralama (Draft) → ✅ Tasdiqlash — AI bilan BIR XIL yo'l (`ai_confirm.execute`): Google Sheets («Долги магазинам»,
 «Баланс магазинов», «Магазин»), SQLite, tx_id kaskadli o'chirish va keshlarni tozalash shu yerda. Bu modul faqat
-tugmalar, ro'yxatlar va summa kiritish («000 qo'shilsinmi?» — `money_input`) bilan shug'ullanadi."""
+tugmalar, ro'yxatlar va summa kiritish (`money_input`) bilan shug'ullanadi."""
 from __future__ import annotations
 
 import logging
@@ -394,14 +394,8 @@ async def amount_take(message: Message, t: Dict[str, str], user: User, state: FS
     if not await _guard(message, t, user, debts):
         return
     eid = (await state.get_data()).get("dg_eid", 0)
-    handled, p = await money_input.take(message, t, state, "dg_amount", extra={"eid": eid})   # «000 qo'shilsinmi?»
-    if handled:
-        return
+    p = money_input.parse_uzs(message.text)
     await _apply_amount(message, t, user, state, debts, eid, p.amount if p.status == money_input.OK else None)
-
-
-async def _resume_amount(message, t, state, amount, user=None, debts=None, extra=None, **kw):
-    await _apply_amount(message, t, user, state, debts, (extra or {}).get("eid", 0), amount)
 
 
 # ---- 📝 izoh ----
@@ -529,14 +523,8 @@ async def settle_partial_take(message: Message, t: Dict[str, str], user: User, s
     _skip_if_menu(message)
     if not await _guard(message, t, user, debts):
         return
-    handled, p = await money_input.take(message, t, state, "dg_pay")
-    if handled:
-        return
+    p = money_input.parse_uzs(message.text)
     await _apply_pay(message, t, user, state, debts, p.amount if p.status == money_input.OK else None, settings)
-
-
-async def _resume_pay(message, t, state, amount, user=None, debts=None, extra=None, settings=None, **kw):
-    await _apply_pay(message, t, user, state, debts, amount, settings)
 
 
 # ---- 🗑 o'chirish (kaskad: Google Sheets 3 varaq + SQLite + keshlar — `ai_confirm.execute` → cascade) ----
@@ -554,7 +542,3 @@ async def entry_delete(callback: CallbackQuery, callback_data: DmCb, t: Dict[str
                                      new=bal.debt + delta)
     await callback.answer()
     await _draft(callback.message, t, user, "debt_del", {"id": e.id, "expect": [e.store, e.purchase, e.paid]}, card)
-
-
-money_input.register("dg_amount", _resume_amount)
-money_input.register("dg_pay", _resume_pay)

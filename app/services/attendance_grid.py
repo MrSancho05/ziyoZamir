@@ -1,7 +1,7 @@
 """Yo'qlama jadvalini tahlil qilish va hisob-kitob. Google Sheets ga bog'liq emas."""
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Collection
 
 PLUS = "+"        # keldi
 MINUS = "-"       # sababsiz kelmadi
@@ -166,6 +166,8 @@ class WorkerStat:
     absent_days: list[date] = field(default_factory=list)   # sababsiz kelmagan sanalar
     excused_days: list[date] = field(default_factory=list)  # sababli kelmagan sanalar
     saturday_days: list[date] = field(default_factory=list)  # ishlagan shanbalar
+    row: int = 0         # jadvaldagi qator (davrdagi oxirgi oy bloki)
+    dup: bool = False    # xuddi shu / transliteratsiyada bir xil ism boshqa qatorda ham bor
 
 
 @dataclass(slots=True)
@@ -186,26 +188,59 @@ def months_in_range(start: date, end: date) -> list[tuple[int, int]]:
     return result
 
 
-def compute_stats(grids: dict[tuple[int, int], Grid | None], start: date, end: date) -> PeriodStats:
+def mark_duplicates(items: list) -> list:
+    """Bir xil yoki yozuvi farqli bir xil ism («Санжар» / «Sanjar») bo'lsa `dup=True` — hisobotda qator raqami
+    ko'rsatiladi. Ishchilar hech qachon ism bo'yicha birlashtirilmaydi."""
+    from collections import Counter
+    from dataclasses import replace
+
+    from app.services.workers import worker_key
+    counts = Counter(worker_key(x.name) for x in items)
+    return [replace(x, dup=True) if counts[worker_key(x.name)] > 1 else x for x in items]
+
+
+def _row_ids(grid: Grid) -> dict[int, tuple[str, int]]:
+    """Qator -> (ism, shu ismning blokdagi tartibi). Bir oydagi ikki qator HAR DOIM alohida ishchi; oylararo
+    esa aynan bir xil yozilgan ism bitta ishchi sifatida davom etadi."""
+    seen: dict[str, int] = {}
+    out: dict[int, tuple[str, int]] = {}
+    for r in grid.rows:
+        k = seen.get(r.name, 0)
+        seen[r.name] = k + 1
+        out[r.row] = (r.name, k)
+    return out
+
+
+def compute_stats(grids: dict[tuple[int, int], Grid | None], start: date, end: date,
+                  holidays: Collection[date] = ()) -> PeriodStats:
     """Davr uchun har bir ishchining kelgan / sababli / sababsiz kelmagan kunlari.
 
     Faqat ish kunlari (dushanba-juma) hisobga olinadi. "Yo'qlama olingan kun" =
-    shu kuni kamida bitta ishchiga belgi qo'yilgan kun.
+    shu kuni kamida bitta ishchiga belgi qo'yilgan kun. Rasmiy dam kunlari (`holidays`) ish kuni emas.
     """
-    stats: dict[str, WorkerStat] = {}
+    stats: dict[tuple[str, int], WorkerStat] = {}
+    ids = {ym: _row_ids(g) for ym, g in grids.items() if g is not None}
+
+    def stat(day: date, r: GridRow) -> WorkerStat:
+        st = stats.setdefault(ids[(day.year, day.month)][r.row], WorkerStat(r.name))
+        st.row = r.row
+        return st
+
     recorded = work_days = 0
     unrecorded: list[date] = []
     missing = [ym for ym in months_in_range(start, end) if grids.get(ym) is None]
 
     d = start
     while d <= end:
-        if is_workday(d):
+        if d in holidays:
+            pass                    # 📅 rasmiy dam kuni
+        elif is_workday(d):
             work_days += 1
             grid = grids.get((d.year, d.month))
             if grid and d.day in grid.day_cols and any(d.day in r.marks for r in grid.rows):
                 recorded += 1
                 for r in grid.rows:
-                    st = stats.setdefault(r.name, WorkerStat(r.name))
+                    st = stat(d, r)
                     mark = r.marks.get(d.day)
                     if mark == PLUS:
                         st.came += 1
@@ -225,8 +260,8 @@ def compute_stats(grids: dict[tuple[int, int], Grid | None], start: date, end: d
             if grid and d.day in grid.day_cols:
                 for r in grid.rows:
                     if r.marks.get(d.day) == PLUS:
-                        stats.setdefault(r.name, WorkerStat(r.name)).saturday_days.append(d)
+                        stat(d, r).saturday_days.append(d)
         d += timedelta(days=1)
 
-    return PeriodStats(workers=list(stats.values()), recorded_days=recorded,
+    return PeriodStats(workers=mark_duplicates(list(stats.values())), recorded_days=recorded,
                        work_days=work_days, missing=missing, unrecorded=unrecorded)

@@ -578,9 +578,8 @@ class T5Reconcile(Base):
     def test_admin_button_and_ai_tool(self):
         run(self.debts.purchase(D1, "Akfa Plust", "Profil", 1000000, "Ali"))
         self._ghost("2026-02-01", "Akfa Plust", "Profil", 1000000, 0)
-        self.assertIn("btn_debt_sync", all_menu_keys(Role.ADMIN))
-        self.assertNotIn("btn_debt_sync", all_menu_keys(Role.BOSS))
-        self.assertNotIn("btn_debt_sync", all_menu_keys(Role.STOREKEEPER))
+        for role in Role:                                                      # menyudan olib tashlangan (avto)
+            self.assertNotIn("btn_debt_sync", all_menu_keys(role))
         msg = Msg(T["btn_debt_sync"])
         run(menus.debt_sync_menu(msg, T, admin(), debts=self.debts))
         self.assertIn("<b>1</b>", msg.answers[-1].text)

@@ -13,9 +13,11 @@ import difflib
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Iterable, List, Optional, Sequence
+from datetime import date
+from typing import Dict, Iterable, List, Optional, Sequence
 
 from app.services.search import normalize
+from app.utils.formatting import format_uzs
 
 SUMMARY_WORDS = ("итого", "жами", "jami", "всего", "total", "umumiy", "умумий")
 
@@ -35,6 +37,16 @@ class Roster:
     month: int
     names: List[str]
     salaries: List[Optional[int]] = field(default_factory=list)
+    rows: List[int] = field(default_factory=list)            # jadval qatori (1 dan) — ishchining yagona kaliti
+
+    def index(self, row: int) -> Optional[int]:
+        return self.rows.index(row) if row in self.rows else None
+
+    def label(self, t: Dict[str, str], i: int) -> str:
+        """«Санжар · 2,000,000 uzs (35-qator)» — tugmalar va aniqlashtirish uchun."""
+        s = self.salaries[i]
+        return t["wk_row_label"].format(name=self.names[i], salary=format_uzs(s) if s is not None else "—",
+                                        row=self.rows[i])
 
     @property
     def default_salary(self) -> Optional[int]:
@@ -58,6 +70,42 @@ class RemoveResult:
     month: int
 
 
+@dataclass(frozen=True, slots=True)
+class SalaryResult:
+    name: str
+    row: int
+    old: Optional[int]
+    new: int
+    payable: Optional[int]       # «Oy uchun berilishi kerak bo'lgan maosh» (yangilangan)
+    year: int
+    month: int
+
+
+@dataclass(frozen=True, slots=True)
+class MarkResult:
+    name: str
+    row: int
+    mark: Optional[str]          # jadvalga yozilgan belgi (shanba «kelmadi» — bo'sh katak)
+    old: Optional[str]
+    salary: Optional[int]
+    payable: Optional[int]
+
+
+@dataclass(frozen=True, slots=True)
+class DayMark:
+    name: str
+    row: int
+    mark: Optional[str]
+    dup: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class HolidayResult:
+    days: List[date]             # rasmiy dam kunlari (yakshanbasiz)
+    cleared: int                 # tozalangan +/-/S belgilar
+    pending: List[tuple]         # jadvalda hali bloki yo'q (yil, oy) lar — blok ochilganda qizil bo'ladi
+
+
 def clean_worker_name(raw: str) -> str:
     s = re.sub(r"\s+", " ", str(raw or "")).strip()
     s = re.sub(r"[<>\"\\]", "", s)
@@ -65,8 +113,9 @@ def clean_worker_name(raw: str) -> str:
 
 
 def is_summary_name(name: str) -> bool:
-    s = str(name or "").strip().lower().rstrip(":")
-    return any(s.startswith(w) for w in SUMMARY_WORDS)
+    """«Жами», «Итого:», «Jami maosh» — jami qatori; «Жамила», «Jamiyat» — ishchi ismi (so'z to'liq mos kelishi kerak)."""
+    words = re.findall(r"[^\W\d_]+", str(name or "").lower())
+    return bool(words) and words[0] in SUMMARY_WORDS
 
 
 def worker_key(name: str) -> str:
@@ -98,6 +147,38 @@ def similar_workers(name: str, names: Iterable[str], threshold: float = 0.84) ->
             scored.append((score, n))
     scored.sort(key=lambda x: -x[0])
     return [n for _s, n in scored]
+
+
+_SUFFIXES = ("ningdan", "ning", "dan", "ga", "ni", "нинг", "дан", "га", "ни", "у", "а")
+
+
+def find_workers(query: str, names: Sequence[str]) -> List[int]:
+    """So'ralgan ismga mos BARCHA ishchilar (ro'yxatdagi indekslar). 2 va undan ko'p bo'lsa foydalanuvchi tanlaydi —
+    bot hech qachon o'zi bittasini tanlab qo'ymaydi. «Sanjar» — «Санжар» ham, «Sanjar aka» ham; «Sanjar aka» — faqat u."""
+    q = normalize(query)
+    if not q.replace(" ", ""):
+        return []
+    keys = [normalize(n) for n in names]
+
+    def match(text: str) -> List[int]:
+        c = text.replace(" ", "")
+        exact = [i for i, k in enumerate(keys) if k.replace(" ", "") == c]
+        if " " in text and exact:
+            return exact
+        part = [i for i, k in enumerate(keys) if text in k.split(" ")] if " " not in text else []
+        return sorted(set(exact) | set(part))
+    hits = match(q)
+    if not hits:                                    # «Behruzning» -> «Behruz»
+        for suf in _SUFFIXES:
+            sfx = normalize(suf)
+            if sfx and q.endswith(sfx) and len(q) - len(sfx) >= 3:
+                hits = match(q[:-len(sfx)].strip())
+                if hits:
+                    break
+    if not hits:
+        near = set(similar_workers(query, names, threshold=0.8))
+        hits = [i for i, n in enumerate(names) if n in near]
+    return hits
 
 
 def suggest_salary(salaries: Sequence[Optional[int]]) -> Optional[int]:

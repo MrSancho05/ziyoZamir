@@ -20,6 +20,7 @@ from app.locales.texts import all_texts, month_name, weekday_name, weekday_short
 from app.models import AttendanceDraft, User
 from app.services.attendance import (
     AttendanceService,
+    HolidayError,
     LayoutError,
     SheetChangedError,
     TemplateMissingError,
@@ -92,6 +93,8 @@ async def _build_draft(day: date, today: date, t: dict[str, str],
                        attendance: AttendanceService) -> tuple[AttendanceDraft | None, str | None]:
     """Berilgan kun uchun qoralama. Xato bo'lsa (None, xabar matni).
     Bugun: kerak bo'lsa oy bloki yaratiladi. Boshqa kun: faqat mavjud blok o'qiladi."""
+    if await attendance.is_holiday(day):
+        return None, t["wk_day_holiday"].format(date=day.strftime("%d.%m.%Y"))
     try:
         data = await attendance.load_day(day) if day == today else await attendance.peek_day(day)
     except TemplateMissingError as exc:
@@ -204,7 +207,9 @@ async def _show_calendar(callback: CallbackQuery, t: dict[str, str], lang: str, 
                 row.append(("·", "noop", 0))
                 continue
             status = statuses[dt]
-            if status == "nosheet":
+            if status == "holiday":
+                label = f"🔴{d}"
+            elif status == "nosheet":
                 label = f"🚫{d}"
             elif status == "rec":
                 label = f"✅{d}"
@@ -276,6 +281,9 @@ async def _persist(callback: CallbackQuery, t: dict[str, str], user: User, draft
         await attendance.set_marks(draft.day, draft.names, changes)
     except SheetChangedError:
         await callback.answer(t["att_sheet_changed"], show_alert=True)
+        return False
+    except HolidayError:                                # 📅 shu orada dam kuni deb e'lon qilingan
+        await callback.answer(t["wk_day_holiday"].format(date=draft.day.strftime("%d.%m.%Y")), show_alert=True)
         return False
     except Exception:
         logger.exception("Yo'qlamani jadvalga yozishda xatolik")

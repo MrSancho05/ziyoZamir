@@ -28,6 +28,7 @@ from app.services.web_server import DashboardService, EntryService, WebServer, c
 from app.keyboards.webapp import set_webapp_url
 from app.services.webapp_menu import watch_webapp_url
 from app.storage.attendance_store import AttendanceStore
+from app.storage.holidays import HolidayStore
 from app.storage.categories import CategoryStore
 from app.storage.norms import NormMemory
 from app.storage.tracking import ProductLog, UnpricedStore
@@ -55,7 +56,8 @@ async def main() -> None:
 
     sheets = SheetsClient(settings)
     store = UserStore()
-    attendance = AttendanceService(sheets, settings.attendance_tab_format, settings.deduct_excused)
+    attendance = AttendanceService(sheets, settings.attendance_tab_format, settings.deduct_excused,
+                                   holidays=HolidayStore(db))
     report_log = ReportLog(db)
     pending = PendingReports(db)
     att_store = AttendanceStore(db)

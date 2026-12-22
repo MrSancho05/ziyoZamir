@@ -566,10 +566,6 @@
   .inp.bad { border-color: rgba(239,68,68,.7); }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .preview { font-size: 12px; color: var(--em2); font-weight: 700; min-height: 16px; }
-  .chips000 { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chips000 button { padding: 7px 11px; border-radius: 999px; font-size: 12px; font-weight: 650; border: 1px solid rgba(212,168,83,.45); background: rgba(212,168,83,.12); color: var(--gold-text); }
-  :root[data-theme="light"] .chips000 button { color: var(--gold-text); }
-  .chips000 button.alt { border-color: var(--line2); background: none; color: var(--muted); }
   .sugg { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin-top: 4px; max-height: 230px; overflow-y: auto; border-radius: 14px; border: 1px solid var(--line2);
     background: var(--bg2); box-shadow: 0 20px 40px -16px rgba(0,0,0,.6); }
   .sugg button { display: flex; width: 100%; justify-content: space-between; gap: 10px; padding: 10px 12px; text-align: left; font-size: 13.5px; border-bottom: 1px solid var(--line); }
@@ -909,7 +905,7 @@
       eTitle: "Yangi kiritish", fProduct: "Mahsulot", fQty: "Miqdor", fPrice: "Narx (1 birlik uchun)", fPriceHint: "bo'sh — narx keyin", fSupplier: "Do'kon / yetkazib beruvchi",
       fRecipient: "Kim oldi (usta)", fPurpose: "Maqsad / izoh", fAmount: "Summa", fNote: "Izoh", fNoteReq: "Izoh (majburiy)", fStore: "Do'kon", fCategory: "Kategoriya", fDate: "Sana",
       fPayAmount: "To'lov summasi", fFull: "bo'sh — to'liq yopiladi", notify: "Bossga xabar yuborilsin", save: "Saqlash", saving: "Saqlanmoqda…",
-      add000: "000 qo'shilsinmi?", asIs: "o'zi", stockNow: "Qoldiq", lastPrice: "o'rtacha narx", newParty: "Yangi nom", yes: "Ha", no: "Yo'q",
+      stockNow: "Qoldiq", lastPrice: "o'rtacha narx", newParty: "Yangi nom", yes: "Ha", no: "Yo'q",
       newPartyQ: "Bu nom ro'yxatda yo'q. Yangi qo'shilsinmi?", ambQ: "Qaysi biri? Ro'yxatdan tanlang",
       stKnown: "Saqlangan do'kon", stNew: "Yangi do'kon — saqlansa ro'yxatga qo'shiladi", stNearQ: "«{r}» topilmadi. Balki «{c}» do'konini nazarda tutdingizmi?",
       stYes: "Ha, {c}", stAddNew: "Yangi do'kon sifatida qo'shish", saved: "Saqlandi", noKinds: "Rolingiz uchun kiritish ochiq emas",
@@ -965,7 +961,7 @@
       eTitle: "Новая запись", fProduct: "Товар", fQty: "Количество", fPrice: "Цена (за 1 ед.)", fPriceHint: "пусто — цена позже", fSupplier: "Магазин / поставщик",
       fRecipient: "Кто получил (мастер)", fPurpose: "Назначение / комментарий", fAmount: "Сумма", fNote: "Комментарий", fNoteReq: "Комментарий (обязательно)", fStore: "Магазин", fCategory: "Категория", fDate: "Дата",
       fPayAmount: "Сумма оплаты", fFull: "пусто — закрыть полностью", notify: "Уведомить Босса", save: "Сохранить", saving: "Сохранение…",
-      add000: "Добавить 000?", asIs: "как есть", stockNow: "Остаток", lastPrice: "средняя цена", newParty: "Новое имя", yes: "Да", no: "Нет",
+      stockNow: "Остаток", lastPrice: "средняя цена", newParty: "Новое имя", yes: "Да", no: "Нет",
       newPartyQ: "Этого имени нет в справочнике. Добавить новое?", ambQ: "Какой именно? Выберите из списка",
       stKnown: "Сохранённый магазин", stNew: "Новый магазин — будет добавлен в список", stNearQ: "«{r}» не найден. Возможно, вы имели в виду магазин «{c}»?",
       stYes: "Да, {c}", stAddNew: "Добавить как новый магазин", saved: "Сохранено", noKinds: "Для вашей роли ввод недоступен",
@@ -1850,7 +1846,7 @@
 
   // ---------- ➕ Tezkor kiritish (modal) ----------
   const KIND_ORDER = ["inflow", "outflow", "food", "debt_purchase", "other", "debt_pay"];
-  const form = { kind: null, sel: {}, confirmed: false, busy: false, newParty: false };
+  const form = { kind: null, sel: {}, busy: false, newParty: false };
   async function ensureOpts() {
     if (state.opts && Date.now() - state.opts._at < 60000) return state.opts;
     const res = await fetchT("api/options?lang=" + encodeURIComponent(LANG), { headers: { "X-Telegram-Init-Data": INIT() } });
@@ -1878,10 +1874,10 @@
 
   const fld = (id, label, input, hint = "") => `<div class="fld"><label for="${id}">${esc(label)}${hint ? `<em>${esc(hint)}</em>` : ""}</label>${input}</div>`;
   const inp = (id, attrs = "") => `<input class="inp" id="${id}" ${attrs}>`;
-  const moneyFld = (id, label, hint = "") => fld(id, label, inp(id, `inputmode="decimal" placeholder="500 000"`) + `<div class="preview" id="${id}-pv"></div><div class="chips000" id="${id}-000"></div>`, hint);
+  const moneyFld = (id, label, hint = "") => fld(id, label, inp(id, `inputmode="decimal" placeholder="500 000"`) + `<div class="preview" id="${id}-pv"></div>`, hint);
   function drawForm() {
     const o = state.opts || {}, k = form.kind, isBoss = (state.data && state.data.me && state.data.me.role) === "boss";
-    form.sel = {}; form.confirmed = false; form.newParty = false;
+    form.sel = {}; form.newParty = false;
     [...$("kinds").children].forEach(b => b.classList.toggle("on", b.dataset.k === k));
     const date = fld("f-date", L.fDate, inp("f-date", `type="date" max="${o.today}" value="${o.today}"`));
     let h = "";
@@ -1920,7 +1916,7 @@
       $("f-store-chips").onclick = e => { const b = e.target.closest("button"); if (!b) return; haptic(); sel.value = list[Number(b.dataset.i)].store; draw(); };
       sel.addEventListener("change", draw); draw();
     }
-    ["f-price", "f-amount"].forEach(id => { if ($(id)) $(id).addEventListener("input", () => { form.confirmed = false; moneyPreview(id); }); });
+    ["f-price", "f-amount"].forEach(id => { if ($(id)) $(id).addEventListener("input", () => moneyPreview(id)); });
     if ($("f-prod")) $("f-prod").addEventListener("input", () => { form.sel.product = null; showProd(); });
     const nb = $("f-nb"); if (nb) { const t = () => { const on = !nb.querySelector(".sw").classList.contains("on"); nb.querySelector(".sw").classList.toggle("on", on); nb.setAttribute("aria-checked", on); haptic(); };
       nb.onclick = t; nb.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); t(); } }; }
@@ -1983,7 +1979,7 @@
     info.hidden = false; info.innerHTML = `${ico("box")}${esc(L.stockNow)}: <b>${esc(p.stock)} ${esc(p.unit)}</b>${p.price ? ` · ${esc(L.lastPrice)}: <b class="money">${uzs(p.price)}</b>` : ""}`;
     if (form.kind === "inflow" && $("f-price") && p.price) $("f-price").placeholder = fmt(p.price);
   }
-  // 💵 botdagi qoida (money_input.parse_uzs) — jonli ko'rinish + «000 qo'shilsinmi?» chipi
+  // 💵 botdagi qoida (money_input.parse_uzs) — jonli ko'rinish; son aynan o'zi, faqat ming / mln ko'paytiradi
   function parseMoney(raw) {
     const s = String(raw || "").trim().toLowerCase().replace(/ /g, " ");
     if (!s) return { st: "empty" };
@@ -1998,17 +1994,13 @@
     else if (/^\d+[.,]\d+$/.test(num)) n = Math.round(parseFloat(num.replace(",", ".")));
     else n = Number(num.replace(/[.,]/g, ""));
     if (!isFinite(n) || n <= 0) return { st: "bad" };
-    if (mult > 1 || (n >= 10000 && n % 100 === 0) || n >= 100000) return { st: "ok", n };
-    return { st: "ask", n };
+    return { st: "ok", n };
   }
   function moneyPreview(id) {
-    const el = $(id), pv = $(id + "-pv"), ch = $(id + "-000"); if (!el) return;
+    const el = $(id), pv = $(id + "-pv"); if (!el) return;
     const p = parseMoney(el.value);
     el.classList.toggle("bad", p.st === "bad");
-    pv.textContent = p.st === "ok" || (p.st === "ask" && form.confirmed) ? `= ${uzs(p.n)}` : "";
-    ch.innerHTML = p.st === "ask" && !form.confirmed ? `<span class="ct" style="align-self:center">${esc(L.add000)}</span>
-      <button type="button" data-v="${p.n * 1000}">+000 → ${uzs(p.n * 1000)}</button><button type="button" class="alt" data-v="${p.n}" data-keep="1">${uzs(p.n)} (${esc(L.asIs)})</button>` : "";
-    ch.querySelectorAll("button").forEach(b => b.onclick = () => { haptic(); el.value = fmt(Number(b.dataset.v)).replace(/,/g, " "); form.confirmed = true; moneyPreview(id); });
+    pv.textContent = p.st === "ok" ? `= ${uzs(p.n)}` : "";
   }
   function combo(id, source, onPick) {
     const el = $(id), box = $(id + "-s"); let hl = -1, items = [];
@@ -2039,7 +2031,7 @@
     if (form.busy) return;
     const k = form.kind, val = id => ($(id) ? $(id).value.trim() : ""), err = $("f-err");
     err.textContent = "";
-    const body = { kind: k, date: val("f-date"), note: val("f-note"), lang: LANG, confirmed_000: form.confirmed, new_party: form.newParty,
+    const body = { kind: k, date: val("f-date"), note: val("f-note"), lang: LANG, new_party: form.newParty,
       notify_boss: $("f-nb") ? $("f-nb").querySelector(".sw").classList.contains("on") : true };
     if (k === "inflow" || k === "outflow") {
       const p = form.sel.product || ((state.opts || {}).products || []).find(x => x.name.toLowerCase() === val("f-prod").toLowerCase());
@@ -2048,11 +2040,10 @@
     } else {
       Object.assign(body, { amount: val("f-amount"), store: val("f-store"), category: val("f-cat") });
     }
-    for (const id of ["f-price", "f-amount"]) {                             // 000 — avval foydalanuvchi tanlaydi
+    for (const id of ["f-price", "f-amount"]) {
       if (!$(id) || !val(id)) continue;
       const p = parseMoney(val(id));
       if (p.st === "bad") { err.textContent = L.errs.bad_amount; $(id).focus(); return; }
-      if (p.st === "ask" && !form.confirmed) { moneyPreview(id); err.textContent = L.add000; notifyH("warning"); return; }
     }
     form.busy = true; $("eSubmit").disabled = true; $("eSubmit").textContent = L.saving;
     try {
@@ -2062,7 +2053,6 @@
         notifyH("success"); closeModal(); toast(`${L.saved} · ${j.message || ""}`.trim()); state.opts = null; pcache.clear(); load(); return;
       }
       notifyH("error");
-      if (j.error === "ask000") { const id = $("f-price") && val("f-price") ? "f-price" : "f-amount"; moneyPreview(id); err.textContent = L.add000; return; }
       if (j.error === "near_store") {                                  // 🔍 «Balki «Мобах»?» — ✅ Ha / ➕ Yangi
         const id = k === "inflow" ? "f-party" : "f-store";
         if (nearHint(id, j.raw || val(id), j.canonical, true)) { err.textContent = ""; return; }

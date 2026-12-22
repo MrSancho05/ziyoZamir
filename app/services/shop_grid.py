@@ -91,8 +91,7 @@ def find_shop_block(values: list[list[Any]], month: int) -> ShopBlock | None:
 
 
 def parse_shop_amount(text: str, signed: bool = False) -> int | None:
-    """Faqat ANIQ summa (money_input qoidalari): `30k`, `30000`, `1 250 000`. Qisqa / noaniq son (`450`) -> None:
-    bunday summa uchun bot «000 qo'shilsinmi?» deb so'raydi (`money_input.take`)."""
+    """Summa (money_input qoidalari): `450` -> 450, `30k` -> 30 000, `1 250 000`. Tushunarsiz -> None."""
     from app.services.money_input import OK, parse_uzs
     p = parse_uzs(text, signed=signed)
     return p.amount if p.status == OK else None

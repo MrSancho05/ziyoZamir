@@ -20,6 +20,7 @@ from app.services.inspect_reports import fit_message, span
 from app.services.payroll import fmt_money
 from app.services.shop_grid import ShopStats
 from app.services.warehouse import Product, UnpricedRow
+from app.services.worker_ops import show_name
 
 WEEKLY, MONTHLY = "w", "m"
 
@@ -195,11 +196,11 @@ def _att_detail(t: Dict[str, str], lang: str, d: DigestData) -> str:
         lines += ["", t["dg_att_off_title"]]
         for w in offenders[:15]:
             days = ", ".join(x.strftime("%d.%m") for x in w.absent_days[:6])
-            lines.append(t["dg_att_off_line"].format(name=escape(w.name), n=w.absent, days=days))
+            lines.append(t["dg_att_off_line"].format(name=escape(show_name(t, w)), n=w.absent, days=days))
     excused_w = sorted((w for w in stats.workers if w.excused), key=lambda w: (-w.excused, w.name))
     if excused_w:
         lines += ["", t["dg_att_exc_title"]]
-        lines += [t["dg_att_exc_line"].format(name=escape(w.name), n=w.excused) for w in excused_w[:15]]
+        lines += [t["dg_att_exc_line"].format(name=escape(show_name(t, w)), n=w.excused) for w in excused_w[:15]]
     if stats.unrecorded:
         lines += ["", t["dg_att_unrec"].format(days=", ".join(x.strftime("%d.%m") for x in stats.unrecorded[:15]))]
     return fit_message("\n".join(lines), t["an_truncated"])

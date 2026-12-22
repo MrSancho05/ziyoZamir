@@ -91,7 +91,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "att_menu_prompt": "📝 <b>Yo'qlama</b>\n\nNima qilamiz?",
         "att_btn_today": "📝 Bugungi yo'qlama",
         "att_btn_past": "✏️ Boshqa kun",
-        "att_past_title": "📆 <b>Istalgan kun yo'qlamasini o'zgartirish</b>\n\nSanani tanlang:\n✅ olingan · ⚠️ olinmagan · 🛠 shanba (ixtiyoriy) · 🚫 oy bloki yo'q",
+        "att_past_title": "📆 <b>Istalgan kun yo'qlamasini o'zgartirish</b>\n\nSanani tanlang:\n✅ olingan · ⚠️ olinmagan · 🛠 shanba (ixtiyoriy) · 🔴 dam kuni · 🚫 oy bloki yo'q",
         "att_no_block": "⚠️ {date} sanasi uchun jadvalda oy bloki topilmadi.",
         "att_title_sat": "🛠 <b>Shanba (ixtiyoriy ish kuni) — {date}</b>\n\nKelgan xodimlarni belgilang: ⬜ kelmadi → ✅ keldi.\nKelmaganlarga ushlanma yo'q. Kelgan har bir xodimning kelmagan kunlaridan 1 tasi kamayadi.\n💾 Har bir belgi darhol jadvalga saqlanadi.\n\n✅ {came}   ⬜ {absent}{note}",
         "rep_sat_title": "🛠 <b>Shanba (ixtiyoriy ish kuni) — {date}</b>",
@@ -107,7 +107,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "shop_btn_today": "📝 Bugungi xarajat",
         "shop_btn_past": "✏️ Boshqa kun",
         "shop_cal_title": "📆 <b>Istalgan kun xarajatini o'zgartirish</b>\n\nSanani tanlang:\n✅ kiritilgan · ⚠️ kiritilmagan · 🚫 oy bloki yo'q",
-        "shop_prompt": "🥗 <b>Oziq-ovqat xarajati — {date}</b>\n\nHozirgi qiymat: <b>{current}</b>\n\nSummani yozib yuboring (masalan <code>450000</code>). Qisqa son (<code>450</code>) yozsangiz, bot «oxiriga 000 qo'shilsinmi?» deb so'raydi; <code>30k</code>, <code>3.5 mln</code> ham mumkin. Xarajat bo'lmasa <code>0</code> yozing.",
+        "shop_prompt": "🥗 <b>Oziq-ovqat xarajati — {date}</b>\n\nHozirgi qiymat: <b>{current}</b>\n\nSummani yozib yuboring (masalan <code>450000</code>). Son aynan yozilganidek saqlanadi; <code>450 ming</code>, <code>30k</code>, <code>3.5 mln</code> ham mumkin. Xarajat bo'lmasa <code>0</code> yozing.",
         "shop_current_none": "kiritilmagan",
         "shop_saved": "✅ <b>Oziq-ovqat xarajati saqlandi — {date}</b>\n\n💰 Summa: <b>{amount:uzs}</b>\n🗓 Oy boshidan jami: <b>{month_total:uzs}</b>\n\nBossga yuboring:",
         "shop_btn_send": "📤 Bossga yuborish",
@@ -126,7 +126,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "shop_btn_adjust_today": "✏️ Bugungini tuzatish",
         "shop_btn_add_sub": "➕➖ Qo'shish/ayirish",
         "shop_adjust_menu": "🥗 <b>Oziq-ovqat xarajati — {date}</b>\n\nBugungi xarajat allaqachon kiritilgan: <b>{current:uzs}</b>\n\nO'zgartirish uchun tugmani bosing:",
-        "shop_adj_prompt": "🥗 <b>Oziq-ovqat xarajati — {date}</b>\n\nHozirgi xarajat: <b>{current:uzs}</b>\n\nQo'shish uchun musbat, ayirish uchun manfiy son yozing:\n• <code>30000</code> → +30,000 uzs qo'shiladi\n• <code>-30000</code> → 30,000 uzs ayiriladi\n• <code>30k</code>, <code>3.5 mln</code> ham mumkin\n\n10 000 dan kichik songa bot «000 qo'shilsinmi?» deb so'raydi.",
+        "shop_adj_prompt": "🥗 <b>Oziq-ovqat xarajati — {date}</b>\n\nHozirgi xarajat: <b>{current:uzs}</b>\n\nQo'shish uchun musbat, ayirish uchun manfiy son yozing:\n• <code>30000</code> → +30,000 uzs qo'shiladi\n• <code>-30000</code> → 30,000 uzs ayiriladi\n• <code>30k</code>, <code>3.5 mln</code> ham mumkin\n\nSon aynan yozilganidek saqlanadi.",
         "shop_adj_bad": "⚠️ Iltimos, son yozing: qo'shish uchun <code>30000</code>, ayirish uchun <code>-30000</code>.",
         "shop_adj_zero": "⚠️ 0 xarajatni o'zgartirmaydi. Boshqa son yozing.",
         "shop_adj_negative": "⚠️ Ayirib bo'lmaydi: bugungi xarajat {current:uzs}, natija manfiy bo'lib qoladi. Boshqa son yozing.",
@@ -410,7 +410,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "att_menu_prompt": "📝 <b>Посещаемость</b>\n\nЧто делаем?",
         "att_btn_today": "📝 Отметка сегодня",
         "att_btn_past": "✏️ Другой день",
-        "att_past_title": "📆 <b>Изменение отметки за любой день</b>\n\nВыберите дату:\n✅ отмечено · ⚠️ не отмечено · 🛠 суббота (по желанию) · 🚫 нет блока месяца",
+        "att_past_title": "📆 <b>Изменение отметки за любой день</b>\n\nВыберите дату:\n✅ отмечено · ⚠️ не отмечено · 🛠 суббота (по желанию) · 🔴 выходной · 🚫 нет блока месяца",
         "att_no_block": "⚠️ Для даты {date} в таблице не найден блок месяца.",
         "att_title_sat": "🛠 <b>Суббота (необязательный рабочий день) — {date}</b>\n\nОтметьте пришедших: ⬜ не пришёл → ✅ пришёл.\nЗа неявку удержаний нет. Каждый пришедший сокращает свои прогулы на 1 день.\n💾 Каждая отметка сразу сохраняется в таблицу.\n\n✅ {came}   ⬜ {absent}{note}",
         "rep_sat_title": "🛠 <b>Суббота (необязательный рабочий день) — {date}</b>",
@@ -426,7 +426,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "shop_btn_today": "📝 Расход сегодня",
         "shop_btn_past": "✏️ Другой день",
         "shop_cal_title": "📆 <b>Изменение расхода за любой день</b>\n\nВыберите дату:\n✅ введено · ⚠️ не введено · 🚫 нет блока месяца",
-        "shop_prompt": "🥗 <b>Расход на питание — {date}</b>\n\nТекущее значение: <b>{current}</b>\n\nОтправьте сумму (например <code>450000</code>). Короткое число (<code>450</code>) — бот спросит «добавить 000 в конец?»; можно и <code>30k</code>, <code>3.5 mln</code>. Если расходов не было, напишите <code>0</code>.",
+        "shop_prompt": "🥗 <b>Расход на питание — {date}</b>\n\nТекущее значение: <b>{current}</b>\n\nОтправьте сумму (например <code>450000</code>). Число сохраняется ровно как написано; можно и <code>450 тыс</code>, <code>30k</code>, <code>3.5 mln</code>. Если расходов не было, напишите <code>0</code>.",
         "shop_current_none": "не введено",
         "shop_saved": "✅ <b>Расход на питание сохранён — {date}</b>\n\n💰 Сумма: <b>{amount:uzs}</b>\n🗓 Итого с начала месяца: <b>{month_total:uzs}</b>\n\nОтправьте боссу:",
         "shop_btn_send": "📤 Отправить боссу",
@@ -445,7 +445,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "shop_btn_adjust_today": "✏️ Исправить сегодня",
         "shop_btn_add_sub": "➕➖ Плюс/минус",
         "shop_adjust_menu": "🥗 <b>Расход на питание — {date}</b>\n\nРасход за сегодня уже введён: <b>{current:uzs}</b>\n\nНажмите кнопку, чтобы изменить:",
-        "shop_adj_prompt": "🥗 <b>Расход на питание — {date}</b>\n\nТекущий расход: <b>{current:uzs}</b>\n\nОтправьте положительное число, чтобы прибавить, или отрицательное, чтобы вычесть:\n• <code>30000</code> → прибавится 30,000 uzs\n• <code>-30000</code> → вычтется 30,000 uzs\n• можно <code>30k</code>, <code>3.5 mln</code>\n\nДля числа меньше 10 000 бот спросит «добавить 000 в конец?».",
+        "shop_adj_prompt": "🥗 <b>Расход на питание — {date}</b>\n\nТекущий расход: <b>{current:uzs}</b>\n\nОтправьте положительное число, чтобы прибавить, или отрицательное, чтобы вычесть:\n• <code>30000</code> → прибавится 30,000 uzs\n• <code>-30000</code> → вычтется 30,000 uzs\n• можно <code>30k</code>, <code>3.5 mln</code>\n\nЧисло сохраняется ровно как написано.",
         "shop_adj_bad": "⚠️ Пожалуйста, отправьте число: <code>30000</code> — прибавить, <code>-30000</code> — вычесть.",
         "shop_adj_zero": "⚠️ 0 не меняет расход. Отправьте другое число.",
         "shop_adj_negative": "⚠️ Вычесть нельзя: расход за сегодня {current:uzs}, результат станет отрицательным. Отправьте другое число.",
@@ -3033,11 +3033,11 @@ for _lang, _texts in _V38_TEXTS.items():
 # v39: 👷 Ishchilar (qo'shish / o'chirish — faqat joriy oy bloki) va 📅 kelajak sanadan himoya
 _V39_TEXTS = {
     "uz": {
-        "btn_workers": "👷 Ishchilar (qo'shish/o'chirish)",
+        "btn_workers": "👷 Ishchilar",
         "wk_menu": ("👷 <b>Ishchilar</b> — {month} {year}\n\nJoriy oy ro'yxati ({n} ta):\n{list}\n\n"
                     "<i>O'zgarishlar faqat joriy oy blokiga yoziladi; eski oylar tarixi saqlanadi.</i>"),
         "wk_btn_add": "➕ Yangi ishchi qo'shish",
-        "wk_btn_remove": "🗑 Ishchini o'chirish / bo'shatish",
+        "wk_btn_remove": "🗑 Ishchini o'chirish",
         "wk_btn_cancel": "❌ Bekor qilish",
         "wk_ask_name": "Yangi ishchining ismini kiriting:",
         "wk_name_bad": "⚠️ Ism juda qisqa. Yangi ishchining ismini kiriting:",
@@ -3075,11 +3075,11 @@ _V39_TEXTS = {
         "future_btn_cancel": "❌ Bekor qilish",
     },
     "ru": {
-        "btn_workers": "👷 Рабочие (добавить/удалить)",
+        "btn_workers": "👷 Рабочие",
         "wk_menu": ("👷 <b>Рабочие</b> — {month} {year}\n\nСписок текущего месяца ({n}):\n{list}\n\n"
                     "<i>Изменения вносятся только в блок текущего месяца; история прошлых месяцев сохраняется.</i>"),
         "wk_btn_add": "➕ Добавить рабочего",
-        "wk_btn_remove": "🗑 Удалить / уволить рабочего",
+        "wk_btn_remove": "🗑 Удалить рабочего",
         "wk_btn_cancel": "❌ Отмена",
         "wk_ask_name": "Введите имя нового рабочего:",
         "wk_name_bad": "⚠️ Слишком короткое имя. Введите имя нового рабочего:",
@@ -3117,6 +3117,146 @@ _V39_TEXTS = {
     },
 }
 for _lang, _texts in _V39_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+LEGACY_TEXTS.setdefault("btn_workers", set()).update({          # eski klaviaturadagi uzun nomlar ishlayveradi
+    "👷 Ishchilar (qo'shish/o'chirish)", "👷 Ишчилар (қўшиш/ўчириш)", "👷 Рабочие (добавить/удалить)"})
+
+# v42: 📈 Hisobot (Admin); 👷 qator raqami, ✏️ bitta ishchi davomati, 📅 dam kunlari, 💰 oylik; 📥 qarzga xarid -> Kirim
+_V42_TEXTS = {
+    "uz": {
+        "wk_row_label": "{name} · {salary} ({row}-qator)",
+        "wk_row_note": "{name} ({row}-qator)",
+        "wk_err_moved": ("⚠️ Jadval o'zgargan: «{name}» endi shu qatorda emas. Hech narsa o'zgartirilmadi — "
+                         "ro'yxatni qayta ochib, ishchini qaytadan tanlang."),
+        "wk_pick_worker": "👷 «{name}» — bir nechta o'xshash ishchi bor. Qaysi biri?",
+        "wk_btn_mark": "✏️ Bitta ishchi davomati",
+        "wk_btn_holidays": "📅 Dam kunlari",
+        "wk_btn_salary": "💰 Oylikni o'zgartirish",
+        "wk_btn_back": "⬅️ Orqaga",
+        "wk_att_denied": "⛔ Davomat va dam kunlarini faqat Admin va Sklad nazoratchisi o'zgartirishi mumkin.",
+        "wk_mark_pick": "✏️ <b>Bitta ishchi davomati</b>\n\nIshchini tanlang ({month} {year}):",
+        "wk_mark_day": ("👤 <b>{name}</b> ({row}-qator)\n\nKunni tanlang yoki sanani yozing "
+                        "(masalan <code>21.12.2026</code> yoki «21-dekabr»). Faqat bugun va o'tgan kunlar."),
+        "wk_mark_status": "👤 <b>{name}</b> ({row}-qator)\n📅 {date}\nHozir: <b>{status}</b>\n\nBelgini tanlang:",
+        "wk_btn_came": "✅ Keldi (+)",
+        "wk_btn_absent": "❌ Kelmadi (-)",
+        "wk_day_bad": "⚠️ Sanani tushunmadim. Masalan: <code>21.12.2026</code> yoki «21-dekabr».",
+        "wk_day_sunday": "⚠️ {date} — yakshanba, dam olish kuni. Yo'qlama belgilanmaydi.",
+        "wk_day_holiday": "📅 {date} — rasmiy dam kuni. Belgi qo'yish uchun avval «📅 Dam kunlari» dan olib tashlang.",
+        "wk_day_noblock": "⚠️ {date} uchun yo'qlama jadvalida oy bloki topilmadi.",
+        "wk_st_came": "✅ Keldi (+)",
+        "wk_st_absent": "❌ Kelmadi (-)",
+        "wk_st_excused": "🟡 Sababli (S)",
+        "wk_st_none": "⬜ Belgilanmagan",
+        "wk_mark_card": ("✏️ <b>Davomatni o'zgartirish</b>\n\nIshchi: <b>{name}</b> ({row}-qator)\nSana: <b>{date}</b>\n"
+                         "Yangi holat: <b>{status}</b>\n\nFaqat shu bitta katak o'zgaradi."),
+        "wk_mark_done": ("✏️ <b>{name}</b> ({row}-qator) — {date}: <b>{status}</b>\n"
+                         "Oylik: {salary}\nTo'lanadigan maosh: <b>{payable}</b>"),
+        "wk_hol_menu": "📅 <b>Dam kunlari</b>\n\n{list}\n\nYangi dam kuni qo'shish yoki mavjudini olib tashlash:",
+        "wk_hol_none": "Hozircha e'lon qilingan dam kuni yo'q.",
+        "wk_btn_hol_add": "➕ Dam kuni qo'shish",
+        "wk_hol_ask": ("📅 Sana yoki oraliqni yozing:\n• <code>28.12.2026</code>\n• <code>28.12.2026 - 31.12.2026</code>\n"
+                       "• «28-dekabrdan 31-dekabrgacha»"),
+        "wk_hol_bad": ("⚠️ Sanani tushunmadim. Masalan: <code>28.12.2026</code> yoki "
+                       "<code>28.12.2026 - 31.12.2026</code> (ko'pi bilan {max} kun)."),
+        "wk_hol_sunday": "⚠️ {range} — faqat yakshanba, u shundoq ham dam olish kuni.",
+        "wk_hol_card": ("📅 <b>Rasmiy dam kunlari</b>\n\nSana: <b>{range}</b> ({n} kun)\n\n"
+                        "• jadvaldagi shu kun ustunlari qizil bo'ladi\n• shu kunlardagi + / - / S belgilar tozalanadi\n"
+                        "• hech kimning oyligidan ushlanmaydi"),
+        "wk_hol_card_rm": ("📅 <b>Dam kunini bekor qilish</b>\n\nSana: <b>{range}</b>\n\nBu kunlar yana ish kuni bo'ladi. "
+                           "Oldin tozalangan belgilar qaytmaydi — yo'qlamani qayta belgilang."),
+        "wk_hol_done": ("📅 Dam kunlari belgilandi: <b>{range}</b>\n🧹 Tozalangan belgilar: {cleared} ta. "
+                        "Bu kunlar uchun oylikdan ushlanmaydi."),
+        "wk_hol_pending": "🗓 {months} jadvali hali ochilmagan — ochilganda bu kunlar o'zi qizil bo'ladi.",
+        "wk_hol_removed": "📅 Dam kunlari bekor qilindi: <b>{range}</b> ({n} kun).",
+        "wk_sal_pick": "💰 <b>Oylikni o'zgartirish</b> ({month} {year})\n\nIshchini tanlang:",
+        "wk_sal_ask": ("💰 <b>{name}</b> ({row}-qator)\nHozirgi oylik: <b>{old}</b>\n\nYangi oylik maoshni yozing "
+                       "(masalan <code>2 500 000</code> yoki <code>2.5 mln</code>):"),
+        "wk_sal_card": ("💰 <b>Oylik maoshni o'zgartirish</b>\n\nIshchi: <b>{name}</b> ({row}-qator)\nOy: <b>{month} {year}</b>\n"
+                        "Eski oylik: <b>{old}</b>\nYangi oylik: <b>{new}</b>\n\nFaqat shu oy o'zgaradi, eski oylar saqlanadi."),
+        "wk_sal_done": ("💰 <b>{name}</b> ({row}-qator) — {month} {year}\nEski oylik: {old}\nYangi oylik: <b>{new}</b>\n"
+                        "To'lanadigan maosh: <b>{payable}</b>"),
+        "ci_added": "✅ Приход ga ham qo'shildi: {items}",
+        "ci_card": "📥 Приход ga ham yoziladi: {items}",
+        "ci_skipped": "ℹ️ Omborda topilmadi, faqat qarzga yozildi: {names}",
+        "ci_exists": "ℹ️ Приход da allaqachon bor, takror yozilmadi: {items}",
+        "ci_failed": "⚠️ Qarz yozildi, lekin Приход ga yozib bo'lmadi — kirimni 📥 Kirim orqali kiriting.",
+        "ci_unknown": "ℹ️ Приход ga yozilmadi: «{names}» omborda (shu nom va birlik bilan) topilmadi.",
+        "ci_no_qty": "ℹ️ Приход ga yozilmadi: tovar nomi va miqdori aytilmagan (masalan «Petlya 10 dona»).",
+        "wk_sal_same": "ℹ️ «{name}» oyligi allaqachon {salary}.",
+        "nt_worker_salary": "💰 <b>Oylik maosh o'zgardi</b>\n👷 {name}\n{old} → <b>{new}</b>\n👤 {who}",
+        "btn_report": "📈 Hisobot",
+        "rep_state_title": "📈 <b>Hisobot</b> (oxirgi 30 kun)",
+        "rep_state_more": "👇 Boshqa bo'limlar pastda. Istalgan davr hisobotini matn yoki ovoz bilan so'rang: «noyabr oyi hisoboti».",
+    },
+    "ru": {
+        "wk_row_label": "{name} · {salary} (строка {row})",
+        "wk_row_note": "{name} (строка {row})",
+        "wk_err_moved": ("⚠️ Таблица изменилась: «{name}» больше не в этой строке. Ничего не изменено — "
+                         "откройте список заново и выберите рабочего ещё раз."),
+        "wk_pick_worker": "👷 «{name}» — есть несколько похожих рабочих. Кто именно?",
+        "wk_btn_mark": "✏️ Посещаемость одного",
+        "wk_btn_holidays": "📅 Выходные дни",
+        "wk_btn_salary": "💰 Изменить оклад",
+        "wk_btn_back": "⬅️ Назад",
+        "wk_att_denied": "⛔ Посещаемость и выходные дни могут менять только Админ и кладовщик.",
+        "wk_mark_pick": "✏️ <b>Посещаемость одного рабочего</b>\n\nВыберите рабочего ({month} {year}):",
+        "wk_mark_day": ("👤 <b>{name}</b> (строка {row})\n\nВыберите день или напишите дату "
+                        "(например <code>21.12.2026</code> или «21 декабря»). Только сегодня и прошлые дни."),
+        "wk_mark_status": "👤 <b>{name}</b> (строка {row})\n📅 {date}\nСейчас: <b>{status}</b>\n\nВыберите отметку:",
+        "wk_btn_came": "✅ Пришёл (+)",
+        "wk_btn_absent": "❌ Не пришёл (-)",
+        "wk_day_bad": "⚠️ Не понял дату. Например: <code>21.12.2026</code> или «21 декабря».",
+        "wk_day_sunday": "⚠️ {date} — воскресенье, выходной. Посещаемость не отмечается.",
+        "wk_day_holiday": "📅 {date} — официальный выходной. Чтобы отметить, сначала уберите его в «📅 Выходные дни».",
+        "wk_day_noblock": "⚠️ Для {date} в таблице посещаемости нет блока месяца.",
+        "wk_st_came": "✅ Пришёл (+)",
+        "wk_st_absent": "❌ Не пришёл (-)",
+        "wk_st_excused": "🟡 Уважительная (S)",
+        "wk_st_none": "⬜ Не отмечен",
+        "wk_mark_card": ("✏️ <b>Изменить посещаемость</b>\n\nРабочий: <b>{name}</b> (строка {row})\nДата: <b>{date}</b>\n"
+                         "Новый статус: <b>{status}</b>\n\nИзменится только эта одна ячейка."),
+        "wk_mark_done": ("✏️ <b>{name}</b> (строка {row}) — {date}: <b>{status}</b>\n"
+                         "Оклад: {salary}\nК выплате: <b>{payable}</b>"),
+        "wk_hol_menu": "📅 <b>Выходные дни</b>\n\n{list}\n\nДобавить выходной или убрать существующий:",
+        "wk_hol_none": "Объявленных выходных пока нет.",
+        "wk_btn_hol_add": "➕ Добавить выходной",
+        "wk_hol_ask": ("📅 Напишите дату или период:\n• <code>28.12.2026</code>\n• <code>28.12.2026 - 31.12.2026</code>\n"
+                       "• «с 28 по 31 декабря»"),
+        "wk_hol_bad": ("⚠️ Не понял дату. Например: <code>28.12.2026</code> или "
+                       "<code>28.12.2026 - 31.12.2026</code> (не более {max} дней)."),
+        "wk_hol_sunday": "⚠️ {range} — только воскресенье, это и так выходной.",
+        "wk_hol_card": ("📅 <b>Официальные выходные</b>\n\nДата: <b>{range}</b> ({n} дн.)\n\n"
+                        "• столбцы этих дней станут красными\n• отметки + / - / S за эти дни будут очищены\n"
+                        "• удержаний из оклада не будет"),
+        "wk_hol_card_rm": ("📅 <b>Отменить выходной</b>\n\nДата: <b>{range}</b>\n\nЭти дни снова станут рабочими. "
+                           "Ранее очищенные отметки не вернутся — отметьте посещаемость заново."),
+        "wk_hol_done": ("📅 Выходные отмечены: <b>{range}</b>\n🧹 Очищено отметок: {cleared}. "
+                        "За эти дни удержаний не будет."),
+        "wk_hol_pending": "🗓 {months}: таблица ещё не создана — при создании эти дни станут красными автоматически.",
+        "wk_hol_removed": "📅 Выходные отменены: <b>{range}</b> ({n} дн.).",
+        "wk_sal_pick": "💰 <b>Изменить оклад</b> ({month} {year})\n\nВыберите рабочего:",
+        "wk_sal_ask": ("💰 <b>{name}</b> (строка {row})\nТекущий оклад: <b>{old}</b>\n\nНапишите новый оклад "
+                       "(например <code>2 500 000</code> или <code>2.5 млн</code>):"),
+        "wk_sal_card": ("💰 <b>Изменить оклад</b>\n\nРабочий: <b>{name}</b> (строка {row})\nМесяц: <b>{month} {year}</b>\n"
+                        "Старый оклад: <b>{old}</b>\nНовый оклад: <b>{new}</b>\n\nИзменится только этот месяц, прошлые сохраняются."),
+        "wk_sal_done": ("💰 <b>{name}</b> (строка {row}) — {month} {year}\nСтарый оклад: {old}\nНовый оклад: <b>{new}</b>\n"
+                        "К выплате: <b>{payable}</b>"),
+        "ci_added": "✅ Добавлено и в Приход: {items}",
+        "ci_card": "📥 Будет записано и в Приход: {items}",
+        "ci_skipped": "ℹ️ Нет на складе, записано только в долг: {names}",
+        "ci_exists": "ℹ️ В Приходе уже есть, повторно не записано: {items}",
+        "ci_failed": "⚠️ Долг записан, но в Приход записать не удалось — внесите через 📥 Приход.",
+        "ci_unknown": "ℹ️ В Приход не записано: «{names}» нет на складе (с таким названием и единицей).",
+        "ci_no_qty": "ℹ️ В Приход не записано: не указаны товар и количество (например «Петля 10 шт»).",
+        "wk_sal_same": "ℹ️ У «{name}» оклад уже {salary}.",
+        "nt_worker_salary": "💰 <b>Оклад изменён</b>\n👷 {name}\n{old} → <b>{new}</b>\n👤 {who}",
+        "btn_report": "📈 Отчёт",
+        "rep_state_title": "📈 <b>Отчёт</b> (последние 30 дней)",
+        "rep_state_more": "👇 Другие разделы ниже. Отчёт за любой период можно попросить текстом или голосом: «отчёт за ноябрь».",
+    },
+}
+for _lang, _texts in _V42_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus

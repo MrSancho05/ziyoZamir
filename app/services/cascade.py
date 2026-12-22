@@ -65,6 +65,8 @@ async def reverse_inflow_debt(debts, day: Optional[date], store: str, name: str,
     if debts is None or day is None or not store or not price or not qty:
         return None
     amount = round(float(qty) * float(price), 2)
+    from app.services.warehouse import party_debt_id, party_store
+    debt_id, store = party_debt_id(store), party_store(store)      # «Mobaks · Долг #75» — aynan shu qarz yozuvi
     try:
         entries = [e for e in await debts.entries(store, day=day, kind="purchase", limit=500)
                    if not e.closed_on]
@@ -72,7 +74,11 @@ async def reverse_inflow_debt(debts, day: Optional[date], store: str, name: str,
         logger.exception("Kaskad: «%s» qarz yozuvlarini o'qib bo'lmadi", store)
         return None
     piece = inflow_piece(name, qty, unit, price)
-    hit = next((e for e in entries if piece in e.description and e.purchase >= amount - EPS), None)
+    hit = next((e for e in entries if e.id == debt_id), None) if debt_id is not None else None
+    if hit is not None and hit.purchase < amount - EPS:
+        amount = hit.purchase                           # yaxlitlash / tahrirlangan summa
+    if hit is None:
+        hit = next((e for e in entries if piece in e.description and e.purchase >= amount - EPS), None)
     if hit is None:                                     # zaxira: sana + do'kon + summa
         hit = next((e for e in entries if abs(e.purchase - amount) <= EPS), None)
     if hit is None:

@@ -1,4 +1,4 @@
-"""v27: `500,000 uzs` formati (Sheets / bot / PDF / Dashboard), yagona summa parseri + «000 qo'shilsinmi?»,
+"""v27: `500,000 uzs` formati (Sheets / bot / PDF / Dashboard), yagona summa parseri (son aynan o'zi, «000?» so'rovi yo'q),
 Skladchi menyusi (📝 Yo'qlama asosiy, 📊 Qoldiqlar ⚙️ Qo'shimcha). unittest; `python tests/test_money_uzs.py <repo>`."""
 import asyncio
 import re
@@ -15,12 +15,11 @@ from aiogram.fsm.storage.memory import MemoryStorage  # noqa: E402
 
 import app.handlers  # noqa: E402,F401
 from app.core.permissions import Role  # noqa: E402
-from app.keyboards.callbacks import MoneyCb  # noqa: E402
 from app.keyboards.reply import main_menu_kb, second_menu_kb  # noqa: E402
 from app.locales.texts import TEXTS, get_texts  # noqa: E402
 from app.services import money_input as mi  # noqa: E402
 from app.services import sheet_format as sf  # noqa: E402
-from app.services.ai_agent import AIAgent, Ctx  # noqa: E402
+from app.services.ai_agent import AIAgent  # noqa: E402
 from app.utils.formatting import format_uzs  # noqa: E402
 
 
@@ -175,49 +174,39 @@ class T3Parser(unittest.TestCase):
         p = mi.parse_uzs(text, signed=signed)
         self.assertEqual((p.status, p.amount), (status, amount), text)
 
-    def test_cases(self):
-        self.check("8", mi.ASK, 8)
-        self.check("30", mi.ASK, 30)
-        self.check("450", mi.ASK, 450)
-        self.check("3480", mi.ASK, 3480)
-        self.check("5000", mi.ASK, 5000)
-        self.check("8500", mi.ASK, 8500)
-        self.check("12345", mi.ASK, 12345)
-        self.check("30000", mi.OK, 30000)
-        self.check("30 000", mi.OK, 30000)
-        self.check("212500", mi.OK, 212500)
-        self.check("1 250 000", mi.OK, 1250000)
-        self.check("30k", mi.OK, 30000)
-        self.check("30 ming", mi.OK, 30000)
-        self.check("30м", mi.OK, 30000)
-        self.check("3.5 mln", mi.OK, 3500000)
-        self.check("3,5млн", mi.OK, 3500000)
-        self.check("-30", mi.INVALID, None)
-        self.check("0", mi.INVALID, None)
-        self.check("abc", mi.INVALID, None)
-        self.check("-30", mi.ASK, -30, signed=True)
+    def test_exact_values_are_trusted(self):
+        for text, n in (("8", 8), ("30", 30), ("50", 50), ("100", 100), ("150", 150), ("450", 450), ("3480", 3480),
+                        ("5000", 5000), ("8500", 8500), ("12345", 12345), ("30000", 30000), ("30 000", 30000),
+                        ("50 000", 50000), ("50000", 50000), ("212500", 212500), ("1 250 000", 1250000),
+                        ("150 so'm", 150), ("150 сум", 150)):
+            self.check(text, mi.OK, n)
+        self.check("-30", mi.OK, -30, signed=True)
 
-    def test_options(self):
-        p = mi.parse_uzs("450")
-        self.assertEqual(p.options, (450000, 450))
+    def test_only_explicit_unit_words_scale(self):
+        for text, n in (("30k", 30000), ("30 ming", 30000), ("50 ming", 50000), ("50 тысяч", 50000), ("50 тыс", 50000),
+                        ("3.5 mln", 3500000), ("3,5млн", 3500000), ("2 mln", 2000000), ("2 million", 2000000),
+                        ("ellik ming", 50000)):
+            self.check(text, mi.OK, n)
+
+    def test_invalid(self):
+        for text in ("-30", "0", "abc", ""):
+            self.check(text, mi.INVALID, None)
 
     def test_ai_amounts(self):
-        self.assertEqual(mi.normalize_ai_amount(30000).status, mi.OK)
-        self.assertEqual(mi.normalize_ai_amount(8).status, mi.ASK)
-        self.assertEqual(mi.normalize_ai_amount("30k").amount, 30000)
+        for v, n in ((30000, 30000), (8, 8), (150, 150), ("150", 150), ("30k", 30000), ("50 ming", 50000)):
+            p = mi.normalize_ai_amount(v)
+            self.assertEqual((p.status, p.amount), (mi.OK, n), v)
 
-    def test_prompt_texts_and_buttons(self):
-        txt = {"uz": ("💵 Kiritilgan son: <b>450</b> — oxiriga <b>000</b> qo‘shilsinmi?", "✅ Ha, 450,000 uzs",
-                      "🔹 Yo‘q, 450 uzs", "⬅️ Orqaga", "❌ Bekor qilish"),
-               "ru": ("💵 Введено число: <b>450</b> — добавить <b>000</b> в конец?", "✅ Да, 450,000 uzs",
-                      "🔹 Нет, 450 uzs", "⬅️ Назад", "❌ Отмена")}
-        for lang, (q, yes, no, back, cancel) in txt.items():
-            self.assertEqual(mi.confirm_text(lang, "450"), q)
-            kb = mi.confirm_kb(lang, 450).inline_keyboard
-            self.assertEqual([[b.text for b in r] for r in kb], [[yes], [no], [back, cancel]])
-        kb = mi.confirm_kb("cyrl", 450).inline_keyboard
-        self.assertIn("000", mi.confirm_text("cyrl", "450"))
-        self.assertEqual(len(kb), 3)
+    def test_no_000_prompt_left_anywhere(self):
+        """«yana uchta nol qo'shilsinmi?» — kod, matn va Dashboard da qolmagan."""
+        self.assertFalse(hasattr(mi, "ASK") or hasattr(mi, "ask") or hasattr(mi, "take"))
+        bad = []
+        for f in Path(REPO, "app").rglob("*"):
+            if f.suffix in (".py", ".html"):
+                src = f.read_text(encoding="utf-8")
+                bad += [(f.name, w) for w in ("000 qo'shilsinmi", "000 qo‘shilsinmi", "добавить <b>000", "add000",
+                                              "ask000", "uchta nol") if w in src]
+        self.assertEqual(bad, [])
 
 
 # ---------------------------------------------------------------- 3. flows (FSM) + AI + keyboards
@@ -234,55 +223,11 @@ class FakeMsg:
         self.sent.append((text, reply_markup))
 
 
-class FakeCb:
-    def __init__(self, msg, uid=7):
-        self.message = msg
-        self.from_user = SimpleNamespace(id=uid)
-        self.bot = None
-
-    async def answer(self, *a, **kw):
-        pass
-
-
 def fsm():
     return FSMContext(storage=MemoryStorage(), key=StorageKey(bot_id=1, chat_id=7, user_id=7))
 
 
 class T4Flows(unittest.TestCase):
-    def test_other_expenses_flow_ask_then_resume(self):
-        from app.handlers import money as money_h
-        from app.handlers import other_expenses as ox
-        saved = []
-
-        class Other:
-            tab = "Прочие расходы 2026"
-
-            async def add(self, day, cat, desc, value, who):
-                saved.append(value)
-
-        wh = SimpleNamespace(other=Other(), today=lambda: __import__("datetime").date(2026, 1, 6))
-        t = get_texts("ru")
-        t = dict(t)
-        user = SimpleNamespace(id=7, full_name="Али", role=Role.STOREKEEPER)
-
-        async def go(choice):
-            state = fsm()
-            await state.set_state(ox.ExSt.amount)
-            await state.update_data(ox={"cat": "Транспорт", "desc": "такси до склада"})
-            msg = FakeMsg("450")
-            await ox.type_amount(msg, t, user, state, wh)
-            self.assertEqual(saved, [] if not saved else saved)
-            self.assertIn("добавить <b>000</b>", msg.sent[-1][0])
-            self.assertEqual(await state.get_state(), ox.ExSt.amount.state)          # holat o'zgarmaydi
-            cb = FakeCb(msg)
-            await money_h.on_money(cb, MoneyCb(a=choice), t, state, user=user, warehouse=wh)
-            return saved[-1], msg
-
-        v, _ = run(go("y"))
-        self.assertEqual(v, 450000)
-        v, _ = run(go("n"))
-        self.assertEqual(v, 450)
-
     def test_other_expenses_direct_accept(self):
         from app.handlers import other_expenses as ox
         saved = []
@@ -303,81 +248,48 @@ class T4Flows(unittest.TestCase):
             await state.update_data(ox={"cat": "Транспорт", "desc": "taksi xarajati"})
             await ox.type_amount(FakeMsg(text), t, user, state, wh)
 
-        for text, exp in (("30000", 30000), ("30k", 30000), ("3.5 mln", 3500000)):
+        for text, exp in (("150", 150), ("450", 450), ("30000", 30000), ("30k", 30000), ("3.5 mln", 3500000)):
             run(go(text))
             self.assertEqual(saved[-1], exp)
 
-    def test_cancel_and_back(self):
-        from app.handlers import money as money_h
-        from app.handlers import other_expenses as ox
-        t = get_texts("uz")
-        user = SimpleNamespace(id=7, full_name="Ali", role=Role.STOREKEEPER)
-
-        async def go(choice):
-            state = fsm()
-            await state.set_state(ox.ExSt.amount)
-            msg = FakeMsg("8")
-            await ox.type_amount(msg, t, user, state, SimpleNamespace(other=None))
-            await money_h.on_money(FakeCb(msg), MoneyCb(a=choice), t, state, user=user)
-            return state
-
-        st = run(go("c"))
-        self.assertIsNone(run(st.get_state()))
-        st = run(go("b"))
-        self.assertEqual(run(st.get_state()), ox.ExSt.amount.state)
-
-    def test_all_money_flows_registered(self):
-        import app.handlers.fallback  # noqa: F401
-        import app.handlers.history  # noqa: F401
-        import app.handlers.shop  # noqa: F401
-        import app.handlers.warehouse  # noqa: F401
-        for f in ("wh_price", "wh_unpriced", "wh_seq", "wh_edprice", "ox_amount", "shop_set", "shop_adj",
-                  "hi_value", "ai_tool"):
-            self.assertIsNotNone(mi.resume_for(f), f)
-
-    def test_shop_flow_uses_store_pending(self):
-        from app.handlers import money as money_h
+    def test_shop_flow_saves_exact_amount(self):
         from app.handlers import shop as shop_h
         from app.storage.memory import UserStore
         store = UserStore()
         user = SimpleNamespace(id=7)
         t = get_texts("uz")
-        got = {}
+        got = []
 
         async def fake_save(message, t_, user_, store_, shop_, pending_, settings_, ymd, amount):
-            got["amount"] = amount
+            got.append(amount)
 
         orig = shop_h._save_amount
         shop_h._save_amount = fake_save
         try:
-            async def go():
+            for text in ("450", "450 ming"):
                 store.set_awaiting(7, "shop", 20260106)
-                msg = FakeMsg("450")
-                await shop_h.receive_amount(msg, t, user, store, None, None, None, None, None)
-                self.assertIn("000", msg.sent[-1][0])
-                await money_h.on_money(FakeCb(msg), MoneyCb(a="y"), t, fsm(), user=user, store=store, shop=None,
-                                       pending=None, settings=None)
-            run(go())
+                msg = FakeMsg(text)
+                run(shop_h.receive_amount(msg, t, user, store, None, None, None, None, None))
+                self.assertEqual(msg.sent, [])                    # hech qanday qayta so'rov yo'q
         finally:
             shop_h._save_amount = orig
-        self.assertEqual(got["amount"], 450000)
+        self.assertEqual(got, [450, 450000])
 
-    def test_ai_gate(self):
-        agent = AIAgent.__new__(AIAgent)
-        ctx = Ctx(7, Role.ADMIN, "uz", "Ali")
-        a = {"amount": "30k"}
-        self.assertIsNone(agent._money_gate("draft_shop_expense", a, ctx))
-        self.assertEqual(a["amount"], 30000)
-        a = {"amount": 212500}
-        self.assertIsNone(agent._money_gate("draft_other_expense", a, ctx))
-        res = agent._money_gate("draft_other_expense", {"amount": "450", "category": "x"}, ctx)
-        self.assertEqual(res["status"], "awaiting_amount_confirmation")
-        self.assertEqual(ctx.money_asks[-1]["amount"], 450)
-        self.assertEqual(ctx.money_asks[-1]["tool"], "draft_other_expense")
-        res = agent._money_gate("draft_inflow", {"price_per_unit": 8}, ctx)
-        self.assertEqual(res["status"], "awaiting_amount_confirmation")
-        self.assertIsNone(agent._money_gate("draft_inflow", {"price_per_unit": 0}, ctx))          # narx keyin
-        self.assertIsNone(agent._money_gate("draft_food_entry_change", {"amount": "8"}, ctx))     # qidirish summasi
+    def test_ai_args(self):
+        for name, args, want in (("draft_shop_expense", {"amount": "30k"}, {"amount": 30000}),
+                                 ("draft_other_expense", {"amount": "450"}, {"amount": 450}),
+                                 ("draft_inflow", {"price_per_unit": "150"}, {"price_per_unit": 150}),
+                                 ("draft_inflow", {"price_per_unit": 0}, {"price_per_unit": 0}),      # narx keyin
+                                 ("draft_food_entry_change", {"amount": "8"}, {"amount": "8"})):      # qidirish summasi
+            AIAgent._money_args(name, args)
+            self.assertEqual(args, want, name)
+
+    def test_ai_prompt_forbids_scaling(self):
+        agent = AIAgent("", "m", __import__("zoneinfo").ZoneInfo("Asia/Tashkent"))
+        sys_text = agent._system(Role.ADMIN, "uz")
+        self.assertIn("NEVER append zeros", sys_text)
+        for tool in agent.tools_for(Role.ADMIN):
+            self.assertNotIn("450 = 450", tool.description)
 
 
 class T5Keyboards(unittest.TestCase):

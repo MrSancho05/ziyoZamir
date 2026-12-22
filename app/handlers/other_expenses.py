@@ -193,10 +193,7 @@ async def type_desc(message: Message, t: Dict[str, str], state: FSMContext) -> N
 @router.message(ExSt.amount, F.text)
 async def type_amount(message: Message, t: Dict[str, str], user: User, state: FSMContext,
                       warehouse: WarehouseService, shop=None) -> None:
-    handled, p = await money_input.take(message, t, state, "ox_amount")
-    if handled:
-        return
-    await _save_amount(message, t, user, state, warehouse, p, shop)
+    await _save_amount(message, t, user, state, warehouse, money_input.parse_uzs(message.text), shop)
 
 
 async def _save_amount(message: Message, t: Dict[str, str], user: User, state: FSMContext,
@@ -275,11 +272,3 @@ async def food_pdf(callback: CallbackQuery, t: Dict[str, str], user: User, wareh
 @router.callback_query(ExCb.filter())
 async def expired(callback: CallbackQuery, t: Dict[str, str]) -> None:
     await callback.answer(t["wh_expired"], show_alert=True)
-
-
-async def _resume_amount(message, t, state, amount, user=None, warehouse=None, shop=None, **kw):
-    await _save_amount(message, t, user, state, warehouse,
-                       money_input.MoneyParse(money_input.OK, int(amount), str(amount)), shop)
-
-
-money_input.register("ox_amount", _resume_amount)

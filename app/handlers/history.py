@@ -265,13 +265,11 @@ async def edit_value(message: Message, t: Dict[str, str], user: User, state: FSM
     if not r or kind not in KINDS:
         await message.answer(t["wh_expired"])
         return
-    if field in ("price", "amount"):                      # 💵 pul: yagona parser + «000 qo'shilsinmi?»
+    if field in ("price", "amount"):                      # 💵 pul: yagona parser
         if field == "price" and re.fullmatch(r"0+", message.text.strip()):
             value = 0.0
         else:
-            handled, p = await money_input.take(message, t, state, "hi_value")
-            if handled:
-                return
+            p = money_input.parse_uzs(message.text)
             value = float(p.amount) if p.status == money_input.OK else None
     else:
         value = parse_number(message.text)
@@ -334,11 +332,3 @@ async def shop_reason(message: Message, t: Dict[str, str], user: User, state: FS
     ctx = _ctx(user, t)
     res = await b.run_tool("draft_delete_entry", {"kind": "shop", "date": iso, "reason": message.text[:200]}, ctx, trusted=True)
     await _deliver(message, t, state, ctx, res)
-
-
-async def _resume_value(message, t, state, amount, user=None, warehouse=None, shop=None, pending=None,
-                        settings=None, **kw):
-    await _apply_value(message, t, user, state, warehouse, shop, pending, settings, float(amount))
-
-
-money_input.register("hi_value", _resume_value)

@@ -14,7 +14,6 @@ from app.core.permissions import Role
 from app.keyboards import warehouse as wkb
 from app.keyboards.reply import main_menu_kb
 from app.handlers.ai_confirm import send_drafts, send_picks
-from app.services import money_input
 from app.handlers.ai_lists import dashboard_kb, more_kb
 from app.services import ai_lists
 from app.models import User
@@ -267,12 +266,12 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         await message.answer(t["ai_error"])
         return
     markup = None
-    query = " ".join((message.text or "").split())[:60]
-    if (user.role in ACTION_ROLES and query and not _looks_like_question(query) and len(query.split()) <= 4
-            and state is not None and not reply.drafts):
-        # nom kabi qisqa matn katalogda topilmadi: AI javobi + «➕ ... ni omborga qo'shish»
-        await state.update_data(lookup_q=query)
-        markup = wkb.lookup_add_kb(t, query)
+    missing = getattr(reply, "missing_product", "")
+    if missing and user.role in ACTION_ROLES and state is not None:
+        # 📦 FAQAT ombor so'rovi (qoldiq / kirim / chiqim) bo'lib, tovar katalogda yo'q bo'lsa. Ishchi, maosh,
+        # davomat, dam kuni, hisobot va umumiy savollarda bu tugma hech qachon chiqmaydi
+        await state.update_data(lookup_q=missing)
+        markup = wkb.lookup_add_kb(t, missing)
     if reply.new_lang and reply.new_lang != t.get("lang_code"):
         await _switch_language(message, user, reply.new_lang, repo)          # 🎙 «Tilni rus tiliga o'zgartir»
         t = get_texts(reply.new_lang)
@@ -302,9 +301,6 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         await send_drafts(message, t, reply.drafts)
     if getattr(reply, "picks", None):              # 👆 «Petlya 10 chiqim» — kimga? (1 bosish)
         await send_picks(message, t, user.id, reply.picks)
-    for ask in reply.money_asks[:1]:               # 💵 «000 qo'shilsinmi?» (qisqa / noaniq summa)
-        await money_input.ask(message, t, None, money_input.MoneyParse(money_input.ASK, ask["amount"], ask["raw"]),
-                              "ai_tool", extra=ask, uid=user.id)
 
 
 def ai_dashboard_allowed(role) -> bool:
@@ -353,26 +349,3 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
     logger.info("Handler topilmadi: user_id=%s role=%s text=%r",
                 user.id, user.role.value if user.role else None, message.text)
     await message.answer(t["unknown_command"], reply_markup=main_menu_kb(t, user.role, user.real_role))
-
-
-async def _resume_ai_tool(message, t, state, amount, user=None, ai_agent=None, extra=None, **kw):
-    """✅/🔹 dan keyin: vosita summa tasdiqlangan holda qayta ishga tushadi va qoralama kartasi yuboriladi."""
-    from app.services.ai_agent import Ctx
-    ask = extra or {}
-    if ai_agent is None or not ask.get("tool"):
-        await message.answer(t["ai_error"])
-        return
-    args = dict(ask["args"])
-    args[ask["param"]] = int(amount)
-    ctx = Ctx(user.id, user.role, t.get("lang_code", "uz"), user.full_name)
-    ctx.money_ok = True
-    res = await ai_agent.run_tool(ask["tool"], args, ctx)
-    if ctx.drafts:
-        await send_drafts(message, t, ctx.drafts)
-    elif ctx.picks:
-        await send_picks(message, t, user.id, ctx.picks)
-    else:
-        await message.answer(str(res.get("message") or t["ai_fail_generic"]) if isinstance(res, dict) else t["ai_fail_generic"])
-
-
-money_input.register("ai_tool", _resume_ai_tool)

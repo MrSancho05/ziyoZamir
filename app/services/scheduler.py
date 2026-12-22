@@ -60,6 +60,8 @@ class ReportScheduler:
             return
 
         try:
+            if await self._attendance.is_holiday(now.date()):          # 📅 rasmiy dam kuni
+                return
             recorded = await self._attendance.is_day_recorded(now.date())
         except Exception:
             logger.exception("Eslatma: jadvalni tekshirib bo'lmadi, keyinroq qayta uriniladi")

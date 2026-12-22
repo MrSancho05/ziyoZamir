@@ -134,6 +134,9 @@ def build(t: Dict[str, str], lang: str, kind: str, p: Dict[str, Any], who: str,
         return t["nt_debt_edit"].format(store=esc(ex[0]), old=money(amount),
                                         new=money(p.get("amount")) if p.get("amount") is not None else money(amount),
                                         who=w)
+    if kind == "worker_salary":
+        return t["nt_worker_salary"].format(name=esc(p.get("name")), old=money(p.get("old") or 0),
+                                            new=money(p.get("salary")), who=w)
     if kind == "category_add":
         return t["nt_category"].format(name=esc(p.get("name")), who=w)
     if kind == "dir_del":

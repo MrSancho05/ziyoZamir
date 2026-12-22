@@ -46,6 +46,11 @@ class AttendanceStore:
                 "marked_by = excluded.marked_by, updated_at = excluded.updated_at",
                 (day.isoformat(), name, status, by, ts))
 
+    async def clear_days(self, days: list[date]) -> None:
+        """📅 Rasmiy dam kuni e'lon qilindi: shu kunlar belgilari o'chiriladi."""
+        for d in days:
+            await self._db.execute("DELETE FROM attendance_marks WHERE day = ?", (d.isoformat(),))
+
     # ---------------- bossga yuborilganmi ----------------
     async def is_sent(self, day: date) -> bool:
         row = await self._db.fetchone("SELECT 1 FROM attendance_sent WHERE day = ?", (day.isoformat(),))

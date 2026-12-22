@@ -130,7 +130,13 @@ def recommendations(t: Dict[str, str], s: Dict[str, Any]) -> List[str]:
     return tips or [t["adv_ok"]]
 
 
-def advice_text(t: Dict[str, str], s: Dict[str, Any]) -> str:
+def advice_text(t: Dict[str, str], s: Dict[str, Any], tips: bool = True) -> str:
+    """📈 Ko'rsatkichlar + (Boss) maslahatlar. tips=False — Admin «📈 Hisobot»: faqat ko'rsatkichlar."""
+    if not tips:
+        return "\n".join([t["rep_state_title"], "",
+                          t["adv_kpis"].format(stock=_n(s.get("stock_value", 0)), cons=_n(s.get("consumption_30d", 0)),
+                                               shop=_n(s.get("shop_30d", 0)), other=_n(s.get("other_30d", 0)),
+                                               debt=_n(s.get("debt_total", 0)))])
     lines = [t["adv_title"], "",
              t["adv_kpis"].format(stock=_n(s.get("stock_value", 0)), cons=_n(s.get("consumption_30d", 0)),
                                   shop=_n(s.get("shop_30d", 0)), other=_n(s.get("other_30d", 0)),

@@ -601,10 +601,7 @@ async def _set_price(target: Message, t: Dict[str, str], state: FSMContext, ware
 @router.message(WhSt.price, F.text)
 async def enter_price(message: Message, t: Dict[str, str], state: FSMContext,
                       warehouse: WarehouseService) -> None:
-    handled, p = await money_input.take(message, t, state, "wh_price")
-    if handled:
-        return
-    await _price_in_value(message, t, state, warehouse, p)
+    await _price_in_value(message, t, state, warehouse, money_input.parse_uzs(message.text))
 
 
 async def _price_in_value(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -1366,10 +1363,7 @@ async def _save_unpriced(target: Message, t: Dict[str, str], state: FSMContext, 
 @router.message(WhSt.unp_price, F.text)
 async def unpriced_price_text(message: Message, t: Dict[str, str], state: FSMContext,
                               warehouse: WarehouseService) -> None:
-    handled, p = await money_input.take(message, t, state, "wh_unpriced")
-    if handled:
-        return
-    await _unpriced_value(message, t, state, warehouse, p)
+    await _unpriced_value(message, t, state, warehouse, money_input.parse_uzs(message.text))
 
 
 async def _unpriced_value(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -2177,10 +2171,7 @@ async def _seq_save(target: Message, t: Dict[str, str], state: FSMContext, wareh
 @router.message(WhSt.seq_price, F.text)
 async def seq_price_text(message: Message, t: Dict[str, str], state: FSMContext,
                          warehouse: WarehouseService) -> None:
-    handled, p = await money_input.take(message, t, state, "wh_seq")
-    if handled:
-        return
-    await _seq_value(message, t, state, warehouse, p)
+    await _seq_value(message, t, state, warehouse, money_input.parse_uzs(message.text))
 
 
 async def _seq_value(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -2391,10 +2382,7 @@ async def _ask_edit_price(target: Message, t: Dict[str, str], state: FSMContext,
 @router.message(WhSt.ed_price, F.text)
 async def edit_price_text(message: Message, t: Dict[str, str], state: FSMContext,
                           warehouse: WarehouseService) -> None:
-    handled, p = await money_input.take(message, t, state, "wh_edprice")
-    if handled:
-        return
-    await _edprice_value(message, t, state, warehouse, p)
+    await _edprice_value(message, t, state, warehouse, money_input.parse_uzs(message.text))
 
 
 async def _edprice_value(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -2635,16 +2623,3 @@ async def kromka_new_name(message: Message, t: Dict[str, str], state: FSMContext
 @router.callback_query(WhCb.filter())
 async def expired(callback: CallbackQuery, t: Dict[str, str]) -> None:
     await callback.answer(t["wh_expired"], show_alert=True)
-
-
-# ---------------- 💵 «000 qo'shilsinmi?» dan keyin oqimni davom ettirish ----------------
-def _resume(fn):
-    async def run(message, t, state, amount, warehouse=None, **kw):
-        await fn(message, t, state, warehouse, money_input.MoneyParse(money_input.OK, int(amount), str(amount)))
-    return run
-
-
-money_input.register("wh_price", _resume(_price_in_value))
-money_input.register("wh_unpriced", _resume(_unpriced_value))
-money_input.register("wh_seq", _resume(_seq_value))
-money_input.register("wh_edprice", _resume(_edprice_value))

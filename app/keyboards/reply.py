@@ -27,10 +27,9 @@ _SECOND: Tuple[Tuple[Optional[Permission], str], ...] = (
     (Permission.VIEW_ANALYTICS, "btn_check"),
     (Permission.VIEW_ANALYTICS, "btn_shop_check"),
     (Permission.VIEW_DEFICIT, "btn_deficit"),
-    (Permission.VIEW_EXPENSES, "btn_report_ai"),     # 📈 Hisobot va AI maslahat: Admin va Boss
+    (Permission.MANAGE_USERS, "btn_report"),         # 📈 Hisobot: Admin (AI maslahat — faqat Boss asosiy menyusida)
     (Permission.MANAGE_USERS, "btn_users"),
     (Permission.MANAGE_USERS, "btn_rollover"),
-    (Permission.MANAGE_USERS, "btn_debt_sync"),      # 🔄 Qarzlar: SQLite <-> Google Sheets (Admin)
 )
 # Ikkinchi ekranni ochadigan tugma (rol bo'yicha)
 SECOND_OPENERS = ("btn_more", "btn_manage", "btn_report_ai")
