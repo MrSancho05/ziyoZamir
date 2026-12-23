@@ -442,6 +442,12 @@ class Dates(Base):
         self.assertEqual(self.debt(), 10000)
         Z.assert_sheet_integrity(self, self.book, self.debts)
 
+    def test_unformatted_date_cells_are_still_ordered(self):
+        self.assertEqual(Z.shown(self.book, "Приход", 2, 0), "46371")               # sana formati yo'q katak
+        self.do(self.tool("draft_inflow", product=PETLYA, quantity=1, price_per_unit=1000, supplier="Mobaks",
+                          date="10-dekabrga").drafts[0])
+        self.assertEqual(self.arrivals()[0].row, 3)
+
     def test_outflow_past_date_above_newer(self):
         for when in ("", "10-dekabrga", "kecha"):
             self.do(self.tool("draft_outflow", product=PETLYA, quantity=1, recipient="Самад уста", new_recipient="yes", date=when).drafts[0])

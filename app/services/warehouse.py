@@ -1243,7 +1243,7 @@ class WarehouseService:
         date_col = _find_col(header, "Дата")
         year = (insert_day or self.today()).year
         slot = sheet_rows.find_slot(values, 0 if date_col is None else date_col, insert_day, h + 1,
-                                    read=lambda v: to_date(v, year),
+                                    read=lambda v: to_date(v, year) or sheet_rows.to_date(v),   # formatsiz «46371» ham
                                     filled=lambda row: bool(str(_cell(row, key_col)).strip()),
                                     totals_row=date_col is not None)
         first, inserted = slot.row, slot.opened
