@@ -20,7 +20,7 @@ from app.services.i18n_names import contains_any, exact_any, fuzzy_any, localize
 from app.services.resolve import canonical_unit, is_known_unit
 from app.services.search import exact_match, normalize
 from app.services.textfix import esc
-from app.services.warehouse import DEBT_TAG, InflowItem, party_debt_id, party_store
+from app.services.warehouse import CASH_TAG, DEBT_TAG, InflowItem, party_debt_id, party_store
 from app.utils.formatting import format_qty, format_uzs
 
 logger = logging.getLogger(__name__)
@@ -158,6 +158,23 @@ async def preview(warehouse, description: str, store: str, amount: float) -> Lis
         return []
 
 
+async def cash_items(warehouse, description: str, store: str, amount: float) -> "tuple[List[InflowItem], List[str]]":
+    """💵 Naqd xarid: «Приход» qatorlari (izoh «Mobaks · Naqd») + omborda topilmagan nomlar."""
+    lines = resolve_lines(parse_lines(description, store), await warehouse.catalog(force=True))
+    return (_items(lines, amount, f"{store}{CASH_TAG}"), [ln.query for ln in lines if ln.product is None])
+
+
+async def claim(db, debt_id: int) -> bool:
+    """Qarz yozuvi uchun «Приход» ni band qiladi: True — birinchi marta (yozish mumkin)."""
+    await db.execute(SCHEMA)
+    return await db.execute_count("INSERT OR IGNORE INTO debt_inflows (debt_id, created_at) VALUES (?, ?)",
+                                  (int(debt_id), int(time.time()))) == 1
+
+
+async def release(db, debt_id: int) -> None:
+    await db.execute("DELETE FROM debt_inflows WHERE debt_id = ?", (int(debt_id),))
+
+
 async def _existing(warehouse, day: date, debt_id: int, store: str, items: Sequence[InflowItem]) -> str:
     """'tag' — shu qarz raqami bilan yozilgan; 'manual' — barcha tovarlar shu do'kondan qo'lda kiritilgan; ''."""
     manual = 0
@@ -181,9 +198,7 @@ async def record(db, warehouse, debt_id: int, day: date, store: str, description
         items = _items(lines, amount, f"{store}{DEBT_TAG}{debt_id}")
         if not items:
             return Result("none", lines=lines)
-        await db.execute(SCHEMA)
-        claimed = await db.execute_count("INSERT OR IGNORE INTO debt_inflows (debt_id, created_at) VALUES (?, ?)",
-                                         (debt_id, int(time.time()))) == 1
+        claimed = await claim(db, debt_id)
         if not claimed or await _existing(warehouse, day, debt_id, store, items):
             return Result("exists", items, lines)
         rows = await warehouse.save_inflow(items, day)
@@ -194,7 +209,7 @@ async def record(db, warehouse, debt_id: int, day: date, store: str, description
             try:                                              # javob kelmay qolgan, lekin qator yozilgan bo'lishi mumkin
                 if await _existing(warehouse, day, debt_id, store, items) == "tag":
                     return Result("added", items, lines)
-                await db.execute("DELETE FROM debt_inflows WHERE debt_id = ?", (debt_id,))
+                await release(db, debt_id)
             except Exception:
                 logger.exception("Qarzga xarid #%s: holatni tekshirib bo'lmadi", debt_id)
         return Result("failed", items, lines)

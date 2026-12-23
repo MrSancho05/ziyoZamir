@@ -10,10 +10,10 @@ from app.core.permissions import Permission, Role, has_permission
 # ---------------- 🧸 oddiy menyular: har bir rol uchun faqat asosiy tugmalar ----------------
 # Asosiy ekran (rol -> tugma kalitlari). Qolgan bo'limlar ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 ichida.
 _MAIN: Dict[Role, Tuple[str, ...]] = {
-    Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_attendance", "btn_shop", "btn_workers", "btn_more"),   # 📝 Yo'qlama — 1 bosishda; 📊 Qoldiqlar -> ⚙️ Qo'shimcha
-    Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage"),
+    Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_attendance", "btn_shop", "btn_workers", "btn_more", "btn_voice_help"),   # 📝 Yo'qlama — 1 bosishda; 📊 Qoldiqlar -> ⚙️ Qo'shimcha
+    Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage", "btn_voice_help"),
     # 👔 Boss: 📥 Kirim / 📤 Chiqim / 🥗 Oziq-ovqat — 1 bosishda; 💳 qarzlar (🏪 Do'kon qarzi, ✅ Qarz yopish)
-    Role.BOSS: ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts", "btn_workers", "btn_report_ai"),
+    Role.BOSS: ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts", "btn_workers", "btn_report_ai", "btn_voice_help"),
     Role.WORKER: ("btn_my", "btn_my_pay"),
     Role.MASTER: ("btn_m_take", "btn_m_stock", "btn_m_mine"),     # 🧰 Usta: faqat o'z chiqimi
 }
@@ -54,7 +54,7 @@ def _fallback_main(role: Optional[Role]) -> Tuple[str, ...]:
 
 
 def main_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[Role] = None) -> ReplyKeyboardMarkup:
-    """Asosiy menyu — rolga qarab 2-5 ta katta tugma. `real_role` = ADMIN va `role` boshqa bo'lsa: admin 🎭 rolni
+    """Asosiy menyu — rolga qarab 2-7 ta katta tugma. `real_role` = ADMIN va `role` boshqa bo'lsa: admin 🎭 rolni
     sinayapti — «🔙 Adminga qaytish» chiqadi."""
     kb = ReplyKeyboardBuilder()
     keys = _MAIN.get(role) if role is not None else None

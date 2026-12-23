@@ -13,7 +13,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from app.core.permissions import Role
 from app.keyboards import warehouse as wkb
 from app.keyboards.reply import main_menu_kb
-from app.handlers.ai_confirm import send_drafts, send_picks
+from app.handlers.ai_confirm import purchase_reply, send_drafts, send_picks
 from app.handlers.ai_lists import dashboard_kb, more_kb
 from app.services import ai_lists
 from app.models import User
@@ -310,7 +310,8 @@ def ai_dashboard_allowed(role) -> bool:
 
 @router.message()
 async def unknown_message(message: Message, t: dict[str, str], user: User | None = None,
-                          state: Optional[FSMContext] = None, warehouse=None, ai_agent=None, repo=None) -> None:
+                          state: Optional[FSMContext] = None, warehouse=None, ai_agent=None, repo=None,
+                          debts=None) -> None:
     """Hech bir handler mos kelmasa.
 
     Faol jarayon (FSM holati) bo'lmasa:
@@ -324,6 +325,9 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
         code = detect_language_switch(message.text)        # «Tilni rus tiliga o'zgartir» — API siz, hamma uchun
         if code:
             await _switch_language(message, user, code, repo)
+            return
+        # 🏪 / 💵 ochiq kirim / xarid kartasiga javob («Mobaksga o'zgartir», «naqdga olingan», do'kon nomi) — 0 token
+        if not message.text.startswith("/") and await purchase_reply(message, t, user, ai_agent, debts, warehouse):
             return
     # 🤖 FAQAT faol roli Admin bo'lganda (🎭 boshqa rolni sinayotgan admin va boshqa rollar — 0 token)
     ai_on = bool(ai_agent is not None and getattr(ai_agent, "enabled", False) and not in_flow

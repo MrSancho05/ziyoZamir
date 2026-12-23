@@ -73,7 +73,12 @@ def _parse_date(text: str) -> Optional[date]:
             return datetime.strptime(s, fmt).date()
         except ValueError:
             pass
-    return None
+    # «20-dekabr», «kecha», «o'tgan juma» — matn FAQAT sanadan iborat bo'lsa (aks holda mahsulot nomi)
+    from app.utils.date_text import mentioned_day, strip_day
+    from app.utils.dates import today_tashkent
+    today = today_tashkent()
+    day = mentioned_day(s, today)
+    return day if day is not None and not strip_day(s, today) else None
 
 
 async def _send(target: Message, text: str, markup: Optional[InlineKeyboardMarkup], edit: bool) -> None:
@@ -199,7 +204,12 @@ async def pick_row(callback: CallbackQuery, callback_data: HiCb, t: Dict[str, st
         text = t["hi_card_other"].format(row=r["row"], date=r["date"], cat=escape(r["cat"]), desc=escape(r["desc"]),
                                          amount=_n(r["amount"]))
         acts = [_b(t["hi_btn_amount"], "ed", "amount")]
+    from app.handlers.ai_confirm import was_cash_kb
+    from app.services.warehouse import party_debt_id, party_store
+    debt_id = party_debt_id(r.get("party") or "") if kind == "in" else None
+    cash = was_cash_kb(t, [{"id": debt_id, "store": party_store(r["party"])}] if debt_id else [])   # 💵 naqd edi
     kb = InlineKeyboardMarkup(inline_keyboard=[acts + [_b(t["hi_btn_delete"], "del")],
+                                               *(cash.inline_keyboard if cash else []),
                                                _nav(t, _b(t["wh_btn_back"], "kind", kind))])
     await _send(callback.message, text, kb, True)
 

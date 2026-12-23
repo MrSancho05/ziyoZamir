@@ -624,7 +624,7 @@ class FutureDates(unittest.TestCase):
             a._resolve = lambda q: _async((p, []))
             res = run(getattr(a, tool)(c, product="Petlya", date="2026-12-19", **kwargs))
             d = self._assert_blocked(res, c)
-            self.assertIsNone(d.payload["iso"])                       # None = bugungi sana (tugma bosilgandagina)
+            self.assertEqual(d.payload["iso"], "2026-12-18")           # bugungi sana (tugma bosilgandagina)
         # ombor qatlami: kelajak sana hech qachon yozilmaydi
         svc = WarehouseService.__new__(WarehouseService)
         svc.today = lambda: TODAY

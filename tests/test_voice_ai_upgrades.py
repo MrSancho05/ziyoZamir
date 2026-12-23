@@ -310,7 +310,7 @@ class T1DirectAudio(unittest.TestCase):
             run(fallback._ask_ai(msg, T, user(role), State(), agent))
             self.assertTrue(no_echo(msg), role)
             self.assertEqual(gem.audio_calls, 1, role)                       # audio — bitta chaqiruvda
-            self.assertTrue(any("Kirim" in (a.text or "") for a in msg.answers), role)     # karta darhol
+            self.assertTrue(any((a.text or "").startswith(T["pc_ask_store"]) for a in msg.answers), role)  # karta darhol
         gem = FakeGemini(speech="Petlya qancha qoldi", script={"qoldi": ("search_products", {"query": "Петля"})})
         msg = Msg(voice=True)
         run(master.voice(msg, T, State(), FakeWarehouse(), ai_agent=make_agent(gem), user=user(Role.MASTER)))
@@ -455,17 +455,18 @@ class T3ShortCommands(unittest.TestCase):
         self.assertTrue(fallback.dashboard_intent("Dashboardni och"))
         self.assertFalse(fallback.dashboard_intent("dashboard qachon yangilanadi tushuntir"))
 
-    def test_inflow_defaults_last_supplier(self):
+    def test_inflow_without_store_asks_with_buttons(self):
         agent = make_agent()
         ctx = AA.Ctx(1, Role.ADMIN, "uz")
         res = run(agent.run_tool("draft_inflow", {"product": "Петля Blum", "quantity": 50}, ctx))
-        self.assertEqual(res["status"], "awaiting_user_confirmation")
-        self.assertEqual(ctx.drafts[0].payload["supplier"], "Akfa Plust")
-        self.assertIn(T["ai_auto_supplier"], ctx.drafts[0].card)
+        self.assertEqual(res["status"], "awaiting_user_choice")
+        self.assertEqual((ctx.drafts[0].payload["supplier"], ctx.drafts[0].payload["qty"]), ("", 50.0))
+        self.assertEqual(ctx.drafts[0].store_opts[0]["name"], "Akfa Plust")          # shu tovarning oxirgi do'koni birinchi
+        self.assertIn(T["pc_ask_store"], ctx.drafts[0].card)
         ctx2 = AA.Ctx(1, Role.ADMIN, "uz")
         res = run(agent.run_tool("draft_inflow", {"product": "Винт 4x16", "quantity": 5}, ctx2))
-        self.assertIn("supplier required", res["error"])                  # hech qachon kirim qilinmagan
-        self.assertIn("Akfa Plust", res["known_suppliers"])
+        self.assertEqual(res["status"], "awaiting_user_choice")           # hech qachon kirim qilinmagan
+        self.assertIn("Akfa Plust", [o["name"] for o in ctx2.drafts[0].store_opts])
 
     def test_outflow_recipient_picker_one_tap(self):
         gem = FakeGemini(script={"chiqim": ("draft_outflow", {"product": "Петля Blum", "quantity": 10})})
@@ -825,7 +826,7 @@ INLINE = {
                        "lookup_adjust"],
     Role.MASTER: [],
 }
-OPENERS = {"btn_more", "btn_manage", "btn_products"}          # faqat menyu ochadi (ichidagilar alohida sanaladi)
+OPENERS = {"btn_more", "btn_manage", "btn_products", "btn_voice_help"}          # faqat menyu ochadi (ichidagilar alohida sanaladi)
 
 
 def coverage(role):

@@ -16,16 +16,16 @@ from datetime import date, datetime
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Tuple
 
-from aiogram import Bot, Router
+from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.config import Settings
 from app.core.permissions import Permission, has_permission
 from app.handlers.warehouse import _reconcile_unpriced, _resolve_unpriced, _send_low_alert, _track_inflow
-from app.keyboards.callbacks import AiBatchCb, AiCb, AiPickCb
+from app.keyboards.callbacks import AiBatchCb, AiCb, AiPickCb, AiStCb
 from app.locales.texts import get_texts
 from app.models import User
-from app.services import cache_bus
+from app.services import cache_bus, purchase_card as PC
 from app.services.drafts import DRAFTS, Draft
 from app.services.warehouse import (ADJ_IN_NOTE, ADJ_OUT_NOTE, RECIPIENT, DuplicateError, InflowItem,
                                     LanguageLockError, LastProductError, NotFoundError, OutflowItem, party_store)
@@ -48,6 +48,7 @@ KIND_PERMISSION = {
     "debt_settle_all": Permission.MANAGE_DEBTS, "category_add": W,
     "debt_close_months": Permission.MANAGE_DEBTS, "store_month_pdf": Permission.MANAGE_DEBTS,
     "food_tx": E,
+    "to_cash": WR,                                   # 💵 yozilgan kirim aslida naqd bo'lgan: qarzdan olinadi
     "store_add": D, "store_rename": D, "store_del": D, "debt_edit": D, "debt_del": D,
     "rollover": Permission.MANAGE_USERS, "debt_sync": Permission.MANAGE_USERS,
     "product_edit": W, "category_rename": W, "category_del": W, "shop_send": E,
@@ -83,16 +84,52 @@ def confirm_kb(t: Dict[str, str], draft_id: str, notify_boss: bool = True) -> In
                               callback_data=AiCb(a="nb", d=draft_id).pack())]])
 
 
+def purchase_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
+    """🏪 Kirim / xarid: [✅][❌] / [🏪 Do'konni o'zgartirish][💵 Naqd | 💳 Qarzga] / [🔕 Boss]."""
+    kb = confirm_kb(t, draft.id, draft.payload.get("notify_boss", True) is not False)
+    row = [InlineKeyboardButton(text=t["pc_btn_store"], callback_data=AiCb(a="st", d=draft.id).pack())]
+    if PC.can_be_cash(draft):
+        row.append(InlineKeyboardButton(text=t["pc_btn_credit" if draft.payload.get("cash") else "pc_btn_cash"],
+                                        callback_data=AiCb(a="cs", d=draft.id).pack()))
+    kb.inline_keyboard.insert(1, row)
+    return kb
+
+
+def store_ask_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
+    """🏪 «Qaysi do'kondan keldi?» — mavjud / oxirgi do'konlar (yangi nomni yozib yoki aytib yuborsa ham bo'ladi)."""
+    rows: List[List[InlineKeyboardButton]] = [[]]
+    for i, o in enumerate(draft.store_opts):
+        label = ("➕ " if o.get("new") else "") + str(o["name"])
+        if len(rows[-1]) == 2:
+            rows.append([])
+        rows[-1].append(InlineKeyboardButton(text=label[:40], callback_data=AiStCb(d=draft.id, i=i).pack()))
+    last = [InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiCb(a="no", d=draft.id).pack())]
+    if not PC.needs_store(draft):
+        last.insert(0, InlineKeyboardButton(text=t["pc_btn_back"], callback_data=AiStCb(d=draft.id, i=-1).pack()))
+    return InlineKeyboardMarkup(inline_keyboard=[r for r in rows if r] + [last])
+
+
 def draft_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
+    if draft.ask_store or PC.needs_store(draft):
+        return store_ask_kb(t, draft)
     if draft.payload.get("future_iso"):             # 📅 kelajak sana: faqat «bugun bilan» yoki «bekor»
         from app.utils.dates import today_tashkent
         return future_kb(t, draft, today_tashkent())
+    if PC.is_purchase(draft):
+        return purchase_kb(t, draft)
     return confirm_kb(t, draft.id, draft.payload.get("notify_boss", True) is not False)
 
 
 def card_text(t: Dict[str, str], draft: Draft) -> str:
     """Karta + joriy holat: «🔔 Bossga yuboriladi» / «🌙 Bossga yuborilmadi — kechki hisobotga» /
     «🔕 Bossga yuborilmaydi» (tugma bilan almashadi)."""
+    if PC.is_purchase(draft):                       # 🏪 ixcham karta: payload dan qayta chiziladi, ortiqcha qatorsiz
+        if draft.ask_store and not PC.needs_store(draft):
+            return f"{t['pc_ask_store']}\n📦 {PC.product_line(t, draft)}"
+        draft.card = PC.render(t, draft)
+        return draft.card
+    if draft.kind == "outflow":
+        return draft.card
     from app.services import test_mode
     on = draft.payload.get("notify_boss", True) is not False
     if on and test_mode.is_on():
@@ -104,6 +141,11 @@ def card_text(t: Dict[str, str], draft: Draft) -> str:
     else:
         state = t["ai_nb_state_off"]
     return f"{draft.card}\n\n{state}"
+
+
+def _no_tags(text: str) -> str:
+    import re as _re
+    return _re.sub(r"<[^>]+>", "", text)
 
 
 def tx_key(draft: Draft) -> str:
@@ -127,7 +169,7 @@ async def record_ledger(user: User, draft: Draft, settings: Optional[Settings], 
 NOTICE_KINDS = {"inflow", "outflow", "adjust", "price", "other", "del_in", "del_out", "edit_in", "edit_out",
                 "del_other", "edit_other", "rename", "del_product", "product", "dir_del", "store_add",
                 "store_rename", "store_del", "debt_edit", "debt_del", "category_add", "product_edit",
-                "category_rename", "category_del", "worker_salary"}
+                "category_rename", "category_del", "worker_salary", "to_cash"}
 
 
 async def _boss_notice(bot, repo, user: User, draft: Draft) -> int:
@@ -135,8 +177,8 @@ async def _boss_notice(bot, repo, user: User, draft: Draft) -> int:
     import re as _re
     from app.services.boss_reports import send_to_bosses
     from app.core.permissions import Role
-    if bot is None or repo is None or draft.kind not in NOTICE_KINDS or user.role == Role.BOSS:
-        return 0                                  # Bossning o'z amali — o'ziga qaytarilmaydi
+    if bot is None or repo is None or draft.kind not in NOTICE_KINDS or user.role == Role.BOSS or draft.links:
+        return 0                    # Bossning o'z amali — o'ziga qaytarilmaydi; qarzli kirim — «💳 Qarzga xarid» xabari ketgan
     from app.services import notices
     # 🔔 Bossning o'z tilida, 3–5 qator, faqat biznes fakti (karta matni / ichki atamalar emas)
     if notices.build(get_texts("uz"), "uz", draft.kind, draft.payload, user.full_name, draft.card) is None:
@@ -232,7 +274,7 @@ async def _debt_alert(bot, repo, key: str, user: User, store: str, desc: str, am
 
 
 async def _credit_inflow(t: Dict[str, str], user: User, debts, warehouse, flows, settings, bot, repo, tx: str,
-                         day: date, store: str, p: Dict[str, Any]) -> str:
+                         day: date, store: str, p: Dict[str, Any], draft: Optional[Draft] = None) -> str:
     """📥 Qarzga olingan tovar katalogda bo'lsa — «Приход» ga ham (bir marta). Natija qatori ('' — oziq-ovqat)."""
     from app.services import credit_inflow as CI
     from app.services.resolve import is_food
@@ -243,15 +285,85 @@ async def _credit_inflow(t: Dict[str, str], user: User, debts, warehouse, flows,
         return ""
     res = await CI.record(debts._db, warehouse, entry.id, day, store, p["description"], float(p["amount"]))
     if res.status == "added":
-        await _track_inflow(warehouse, res.items, res.rows)
-        if day < datetime.now(settings.timezone).date():     # qatorlar surildi: narxsiz kirimlar qayta moslanadi
-            try:
-                await _reconcile_unpriced(warehouse, await warehouse.unpriced())
-            except Exception:
-                logger.exception("Narxsiz kirimlarni moslab bo'lmadi")
-        await _sync_days([day], flows, settings)
-        await _low_alert([i.name for i in res.items], warehouse, bot, repo, user)
+        await after_inflow(warehouse, flows, settings, res.items, res.rows, day, bot, repo, user)
+        if draft is not None:
+            draft.links = [{"id": entry.id, "store": store}]
     return CI.result_text(t, res)
+
+
+async def after_inflow(warehouse, flows, settings, items, rows, day: date, bot, repo, user) -> None:
+    """«Приход» yozilgach: narxsiz nazorat, surilgan qatorlar, kunlik hisob, kam qoldiq."""
+    await _track_inflow(warehouse, items, rows)
+    if day < datetime.now(settings.timezone).date():         # qatorlar surildi: narxsiz kirimlar qayta moslanadi
+        try:
+            await _reconcile_unpriced(warehouse, await warehouse.unpriced())
+        except Exception:
+            logger.exception("Narxsiz kirimlarni moslab bo'lmadi")
+    await _sync_days([day], flows, settings)
+    await _low_alert([i.name for i in items], warehouse, bot, repo, user)
+
+
+async def arrival_report(t: Dict[str, str], user: User, bot, repo, day: date, res) -> List[str]:
+    """💳 Kirim bilan birga yozilgan qarzlar: Boss xabari + javob qatorlari."""
+    lines = []
+    for d in res.debts:
+        if d.created:
+            await _debt_alert(bot, repo, "debt_alert_purchase", user, d.store, d.description, d.amount, day, d.debt)
+            lines.append(t["pc_done_debt"].format(store=escape(d.store), amount=d.amount, id=d.entry_id, debt=d.debt))
+        else:
+            lines.append(t["pc_done_linked"].format(store=escape(d.store), id=d.entry_id))
+    return lines
+
+
+async def _execute_inflow(draft: Draft, t: Dict[str, str], user: User, warehouse, flows, settings, bot, repo, debts,
+                          today: date) -> str:
+    """📥 Приход + (kuzatiladigan do'kon, naqd emas) 💳 Долги магазинам + Баланс магазинов."""
+    from app.services import arrival_debt as AD
+    p = draft.payload
+    items = [InflowItem(name=p["name"], unit=p["unit"], qty=p["qty"], price=p.get("price"),
+                        supplier=p["supplier"], boxes=p.get("boxes") or 0.0, pack=p.get("pack") or 1.0)]
+    day = date.fromisoformat(p["iso"]) if p.get("iso") else today
+    res = await AD.save(debts, warehouse, items, day, user.full_name, f"in:{draft.id}", cash=bool(p.get("cash")))
+    draft.links = [{"id": d.entry_id, "store": d.store} for d in res.debts]
+    await after_inflow(warehouse, flows, settings, res.items, res.rows, day, bot, repo, user)
+    lines = [t["ai_done_inflow"].format(tab=escape(warehouse.inflow_tab), rows=", ".join(map(str, res.rows)))]
+    lines += await arrival_report(t, user, bot, repo, day, res)
+    if p.get("cash"):
+        lines.append(t["pc_done_cash"])
+    elif res.unpriced:
+        lines.append(t["pc_done_unpriced"])
+    return "\n".join(lines)
+
+
+async def _execute_cash_purchase(t: Dict[str, str], user: User, warehouse, flows, settings, bot, repo, day: date,
+                                 p: Dict[str, Any]) -> str:
+    """💵 Bir nechta tovarli xarid naqd: FAQAT «Приход» (qarz va balans o'zgarmaydi)."""
+    from app.services import credit_inflow as CI
+    if warehouse is None:
+        raise DraftFailed(t["pc_cash_no_item"])
+    items, missing = await CI.cash_items(warehouse, p["description"], p["store"], float(p["amount"]))
+    if not items:
+        raise DraftFailed(t["pc_cash_no_item"])
+    rows = await warehouse.save_inflow(items, day)
+    await after_inflow(warehouse, flows, settings, items, rows, day, bot, repo, user)
+    lines = [t["ci_added"].format(items=CI.items_text(t, items)), t["pc_done_cash"]]
+    if missing:
+        lines.append(t["pc_cash_failed_items"].format(names=escape(", ".join(missing))))
+    return "\n".join(lines)
+
+
+async def _execute_to_cash(draft: Draft, t: Dict[str, str], warehouse, debts, shop) -> str:
+    """💵 «Bu naqd edi»: Приход qoladi, qarz yozuvi o'chadi, Баланс qayta hisoblanadi."""
+    from app.services import arrival_debt as AD
+    if debts is None or warehouse is None:
+        raise DraftFailed(t["ai_fail_generic"])
+    try:
+        r = await AD.mark_cash(debts, warehouse, int(draft.payload["id"]), getattr(shop, "food_sync", None))
+    except LookupError:
+        raise DraftFailed(t["ai_fail_debt_moved"])
+    except AD.AlreadyPaid as e:
+        raise DraftFailed(t["ai_fail_debt_negative"].format(debt=_n(e.debt)))
+    return t["tc_done"].format(amount=r.amount, store=escape(r.store), debt=r.debt)
 
 
 async def _execute_attendance(draft: Draft, t: Dict[str, str], user: User, attendance, att_store, settings,
@@ -511,6 +623,13 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
     kind = draft.kind
     today = datetime.now(settings.timezone).date()
     _guard_future(draft, t, today)                  # 📅 kelajak sana — Sheets ham, SQLite ham yozilmaydi
+    if PC.needs_store(draft):                       # 🏪 do'kon hali tanlanmagan — hech narsa yozilmaydi
+        raise DraftFailed(t["pc_ask_store"])
+    if kind == "to_cash":
+        return await _execute_to_cash(draft, t, warehouse, debts, shop)
+    if kind == "debt_purchase" and p.get("cash"):   # 💵 naqd — FAQAT Приход
+        return await _execute_cash_purchase(t, user, warehouse, flows, settings, bot, repo,
+                                            date.fromisoformat(p["iso"]), p)
     if kind == "attendance":
         if attendance is None:
             raise DraftFailed(t["ai_fail_generic"])
@@ -581,7 +700,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             await _debt_alert(bot, repo, "debt_alert_purchase", user, bal.store, p["description"], float(p["amount"]),
                               day, bal.debt)
             out = t["ai_done_debt_purchase"].format(debt=_n(bal.debt))
-            note = await _credit_inflow(t, user, debts, warehouse, flows, settings, bot, repo, tx, day, bal.store, p)
+            note = await _credit_inflow(t, user, debts, warehouse, flows, settings, bot, repo, tx, day, bal.store, p,
+                                        draft)
             return out + ("\n" + note if note else "")
         if kind == "debt_pay":
             cur = await debts.balance(p["store"])
@@ -654,19 +774,7 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             raise DraftFailed(t["wh_not_in_catalog"])
 
     if kind == "inflow":
-        items = [InflowItem(name=p["name"], unit=p["unit"], qty=p["qty"], price=p.get("price"),
-                            supplier=p["supplier"], boxes=p.get("boxes") or 0.0, pack=p.get("pack") or 1.0)]
-        day = date.fromisoformat(p["iso"]) if p.get("iso") else today
-        rows = await warehouse.save_inflow(items, day)
-        await _track_inflow(warehouse, items, rows)
-        if day < today:                                    # qatorlar surildi: narxsiz kirimlar qayta moslanadi
-            try:
-                await _reconcile_unpriced(warehouse, await warehouse.unpriced())
-            except Exception:
-                logger.exception("Narxsiz kirimlarni moslab bo'lmadi")
-        await _sync_days([day], flows, settings)
-        await _low_alert([p["name"]], warehouse, bot, repo, user)
-        return t["ai_done_inflow"].format(tab=escape(warehouse.inflow_tab), rows=", ".join(map(str, rows)))
+        return await _execute_inflow(draft, t, user, warehouse, flows, settings, bot, repo, debts, today)
 
     if kind == "outflow":
         if p["qty"] > product.stock + 1e-9:
@@ -934,6 +1042,76 @@ async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=N
     return ok, result
 
 
+def was_cash_kb(t: Dict[str, str], links: List[Dict[str, Any]]) -> Optional[InlineKeyboardMarkup]:
+    """Yozilgandan keyin: [💵 Naqd edi (qarz emas)] — Приход qoladi, qarzdan olinadi."""
+    if not links:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text=t["pc_btn_was_cash"] if len(links) == 1 else t["pc_btn_was_cash_store"].format(store=x["store"])[:60],
+        callback_data=AiCb(a="ch", d=str(x["id"])).pack())] for x in links[:6]])
+
+
+async def send_was_cash(target: Message, t: Dict[str, str], user: User, debts, entry_id: int, store=None) -> bool:
+    """💵 Tasdiqlash kartasi (`to_cash`). False — yozuv topilmadi / ruxsat yo'q."""
+    e = await debts.entry(int(entry_id)) if debts is not None else None
+    if e is None or e.kind != "purchase":
+        return False
+    from app.services.arrival_debt import cash_card
+    payload, card = cash_card(t, e)
+    d = (store or DRAFTS).add(user.id, "to_cash", payload, card, source="menu")
+    if not allowed(user, d):
+        (store or DRAFTS).take(d.id)
+        return False
+    await target.answer(card_text(t, d), reply_markup=draft_kb(t, d))
+    return True
+
+
+@router.callback_query(AiCb.filter(F.a == "ch"))
+async def on_was_cash(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, str], user: User, debts=None,
+                      ai_agent=None) -> None:
+    if not any(has_permission(user.role, x) for x in WR) or not callback_data.d.isdigit():
+        await callback.answer(t["ai_draft_denied"], show_alert=True)
+        return
+    if not await send_was_cash(callback.message, t, user, debts, int(callback_data.d),
+                               getattr(ai_agent, "drafts", None)):
+        await callback.answer(t["tc_none"].replace("ℹ️ ", ""), show_alert=True)
+        return
+    await callback.answer()
+
+
+async def _redraw(callback: CallbackQuery, t: Dict[str, str], draft: Draft) -> None:
+    draft.msg = _msg_of(callback.message) or draft.msg
+    try:
+        await callback.message.edit_text(card_text(t, draft), reply_markup=draft_kb(t, draft))
+    except Exception:
+        logger.debug("Kartani qayta chizib bo'lmadi", exc_info=True)
+
+
+def _msg_of(message: Any) -> Optional[Tuple[int, int]]:
+    chat, mid = getattr(getattr(message, "chat", None), "id", None), getattr(message, "message_id", None)
+    return (chat, mid) if isinstance(chat, int) and isinstance(mid, int) else None
+
+
+@router.callback_query(AiStCb.filter())
+async def on_store(callback: CallbackQuery, callback_data: AiStCb, t: Dict[str, str], user: User, ai_agent=None,
+                   debts=None) -> None:
+    """🏪 Do'kon tanlandi: FAQAT do'kon almashadi — mahsulot, miqdor, narx, sana saqlanadi."""
+    draft = (getattr(ai_agent, "drafts", None) or DRAFTS).get(callback_data.d)
+    if draft is None or not PC.is_purchase(draft) or callback_data.i >= len(draft.store_opts):
+        await callback.answer(t["ai_draft_expired"], show_alert=True)
+        return
+    if draft.user_id != user.id:
+        await callback.answer(t["ai_draft_foreign"], show_alert=True)
+        return
+    await callback.answer()
+    if callback_data.i < 0:
+        draft.ask_store = PC.needs_store(draft)
+    else:
+        o = draft.store_opts[callback_data.i]
+        await PC.set_store(draft, o["name"], debts, new_store=bool(o.get("new")))
+    await _redraw(callback, t, draft)
+
+
 @router.callback_query(AiCb.filter())
 async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, str], user: User,
                    warehouse=None, flows=None, shop=None, pending=None, settings: Optional[Settings] = None,
@@ -951,6 +1129,21 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
     if draft.user_id != user.id:
         await callback.answer(t["ai_draft_foreign"], show_alert=True)
         return
+    if callback_data.a in ("cs", "st") and PC.is_purchase(draft):      # 💵 naqd / 💳 qarz, 🏪 do'kon — karta joyida
+        if callback_data.a == "cs":
+            if not PC.can_be_cash(draft):
+                await callback.answer(t["pc_cash_no_item"], show_alert=True)
+                return
+            await callback.answer(t["pc_set_cash" if PC.toggle_cash(draft) else "pc_set_credit"])
+        else:
+            await callback.answer()
+            draft.store_opts = await PC.store_options(debts, warehouse, draft.payload.get("name", ""))
+            draft.ask_store = True
+        await _redraw(callback, t, draft)
+        return
+    if callback_data.a == "ok" and PC.needs_store(draft):
+        await callback.answer(_no_tags(t["pc_ask_store"]), show_alert=True)
+        return
     card = draft.card
     if callback_data.a == "nb":                    # 🔕 / 🔔 — faqat karta tugmasi almashadi
         draft.payload["notify_boss"] = draft.payload.get("notify_boss", True) is False
@@ -967,8 +1160,11 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
             return
         # 📅 aniq bosildi: qoralama allaqachon BUGUNGI sana bilan tuzilgan — ogohlantirish olib tashlanadi
         draft.payload.pop("future_iso", None)
-        card = card.split("\n\n", 1)[-1]
-        draft.card = card
+        if PC.is_purchase(draft):
+            card_text(t, draft)                      # payload dan qayta chiziladi
+        else:
+            draft.card = card.split("\n\n", 1)[-1]
+        card = draft.card
     elif callback_data.a != "ok":
         store.take(draft.id)
         await callback.answer()
@@ -988,7 +1184,11 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
     _, result = await run_confirmed(draft, t, user, warehouse=warehouse, flows=flows, shop=shop, pending=pending,
                                     settings=settings, bot=bot, repo=repo, audit=audit, attendance=attendance,
                                     att_store=att_store, debts=debts)
-    await callback.message.edit_text(f"{card}\n\n{result}")
+    after = was_cash_kb(t, draft.links) if any(has_permission(user.role, x) for x in WR) else None
+    if after is None:
+        await callback.message.edit_text(f"{card}\n\n{result}")
+    else:
+        await callback.message.edit_text(f"{card}\n\n{result}", reply_markup=after)
 
 
 # ======================= 📦 bir xabardagi bir nechta karta: ✅ Hammasini tasdiqlash =======================
@@ -1014,7 +1214,11 @@ async def send_drafts(message: Message, t: Dict[str, str], drafts: List[Draft]) 
     «✅ Hammasini tasdiqlash (N ta)» / «❌ Hammasini bekor qilish». Batch id qaytadi (bo'lmasa None)."""
     cards: List[Tuple[str, int, int]] = []
     for d in drafts:
+        old, d.msg = d.msg, None
         sent = await message.answer(card_text(t, d), reply_markup=draft_kb(t, d))
+        d.msg = _msg_of(sent)
+        if old:                                     # 🏪 / 💵 joyida o'zgargan karta: eskisining tugmalari olinadi
+            await _drop_kb(getattr(message, "bot", None), old)
         chat = getattr(getattr(sent, "chat", None), "id", None)
         cards.append((d.id, chat, getattr(sent, "message_id", None)))
     if len(drafts) < 2:
@@ -1024,6 +1228,15 @@ async def send_drafts(message: Message, t: Dict[str, str], drafts: List[Draft]) 
     BATCHES[batch_id] = {"uid": drafts[0].user_id, "cards": cards, "ts": time.monotonic()}
     await message.answer(t["ai_batch_title"].format(n=len(drafts)), reply_markup=batch_kb(t, batch_id, len(drafts)))
     return batch_id
+
+
+async def _drop_kb(bot: Optional[Bot], msg: Tuple[int, int]) -> None:
+    if bot is None:
+        return
+    try:
+        await bot.edit_message_reply_markup(chat_id=msg[0], message_id=msg[1], reply_markup=None)
+    except Exception:
+        logger.debug("Eski karta tugmalarini olib bo'lmadi", exc_info=True)
 
 
 async def _edit_card(bot: Optional[Bot], chat_id, message_id, text: str) -> None:
@@ -1079,7 +1292,7 @@ async def on_batch(callback: CallbackQuery, callback_data: AiBatchCb, t: Dict[st
                 await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{t['ai_cancelled']}")
                 done += 1
                 continue
-            if draft.payload.get("future_iso"):     # 📅 kelajak sana — faqat o'z kartasidagi tugma bilan
+            if draft.payload.get("future_iso") or PC.needs_store(draft):     # 🏪 do'koni tanlanmagan / 📅 kelajak sana — faqat o'z kartasidagi tugma bilan
                 skipped += 1
                 continue
             if not allowed(user, draft):
@@ -1118,10 +1331,10 @@ def store_pick_kb(t: Dict[str, str], key: str, pk: Dict[str, Any]) -> InlineKeyb
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def pick_kb(t: Dict[str, str], key: str, options: List[str], cols: int = 2) -> InlineKeyboardMarkup:
+def pick_kb(t: Dict[str, str], key: str, options: List[str], cols: int = 2, icon: str = "👷") -> InlineKeyboardMarkup:
     rows, row = [], []
     for i, opt in enumerate(options):
-        row.append(InlineKeyboardButton(text=f"👷 {opt}"[:40 if cols > 1 else 64],
+        row.append(InlineKeyboardButton(text=f"{icon} {opt}"[:40 if cols > 1 else 64],
                                         callback_data=AiPickCb(k=key, i=i).pack()))
         if len(row) == cols:
             rows.append(row)
@@ -1144,7 +1357,8 @@ async def send_picks(message: Message, t: Dict[str, str], user_id: int, picks: L
                                  reply_markup=store_pick_kb(t, key, pk))
             continue
         if pk.get("text"):                               # 👷 bir xil / o'xshash ismli ishchilar
-            await message.answer(pk["text"], reply_markup=pick_kb(t, key, pk["options"], cols=1))
+            await message.answer(pk["text"], reply_markup=pick_kb(t, key, pk["options"], cols=1,
+                                                                       icon=pk.get("icon") or "👷"))
             continue
         product = pk["args"].get("product", "")
         await message.answer(t["ai_pick_recipient"].format(product=escape(str(product)),
@@ -1189,3 +1403,67 @@ async def on_pick(callback: CallbackQuery, callback_data: AiPickCb, t: Dict[str,
     else:
         msg = res.get("message") if isinstance(res, dict) else None
         await callback.message.answer(escape(str(msg)) if msg else t["ai_fail_generic"])
+
+
+# ======================= 🏪 / 💵 ochiq kartaga tabiiy javob («yo'q, bu do'kon emas, Mobaks», «naqdga olingan») ====
+def _original_case(text: str, low: str) -> str:
+    """«mobaks» -> foydalanuvchi yozgan ko'rinishi («Mobaks»)."""
+    src = str(text or "").translate(str.maketrans({"‘": "'", "’": "'", "`": "'", "ʻ": "'", "ʼ": "'"}))
+    i = src.lower().find(low)
+    out = src[i:i + len(low)] if i >= 0 else low
+    return out if out != out.lower() else out.title().replace("'S", "'s")
+
+
+async def _is_product(text: str, warehouse) -> bool:
+    """«Petlya» — do'kon so'ralganda ham mahsulot nomi yangi do'kon bo'lib qolmaydi."""
+    from app.services.i18n_names import exact_any
+    try:
+        return bool(exact_any(text.strip(), [p.name for p in await warehouse.catalog()]))
+    except Exception:
+        return False
+
+
+async def purchase_reply(message: Message, t: Dict[str, str], user: User, ai_agent=None, debts=None,
+                         warehouse=None) -> bool:
+    """Erkin matn ochiq kirim / xarid kartasiga tegishlimi? True — bajarildi (AI chaqirilmaydi)."""
+    from app.services.ai_agent import parse_short
+    text = message.text or ""
+    drafts = getattr(ai_agent, "drafts", None) or DRAFTS
+    draft = drafts.latest(user.id, PC.KINDS)
+    if debts is None or not any(has_permission(user.role, x) for x in WR):
+        return False
+    if draft is None:                               # 💵 karta yo'q: «bu naqd edi» — oldin yozilgan kirim haqida
+        if ai_agent is None or not PC.is_cash_reply(text) or not PC.wants_cash(text):
+            return False
+        from app.services.ai_agent import Ctx
+        ctx = Ctx(user.id, user.role, t.get("lang_code", "uz"), user.full_name)
+        res = await ai_agent.run_tool("draft_mark_cash", {}, ctx)
+        if ctx.drafts:
+            await send_drafts(message, t, ctx.drafts)
+        elif ctx.picks:
+            await send_picks(message, t, user.id, ctx.picks)
+        else:
+            await message.answer(escape(str((res or {}).get("message") or t["tc_none"])))
+        return True
+    if PC.is_cash_reply(text):
+        cash = PC.wants_cash(text)
+        if cash and not PC.can_be_cash(draft) and draft.kind == "debt_purchase":
+            await message.answer(t["pc_cash_no_item"])
+            return True
+        PC.toggle_cash(draft, cash)
+        await send_drafts(message, t, [draft])
+        return True
+    asking = draft.ask_store or PC.needs_store(draft)
+    hit = PC.parse_switch(text)
+    if hit is not None:
+        raw, allow_new = _original_case(text, hit[0]), hit[1] or asking
+    elif asking and parse_short(text) is None:
+        if await _is_product(text, warehouse):
+            return False
+        raw, allow_new = PC.as_store_name(text), True
+    else:
+        return False
+    if not raw or not await PC.apply_store_text(draft, raw, debts, warehouse, allow_new):
+        return False
+    await send_drafts(message, t, [draft])
+    return True

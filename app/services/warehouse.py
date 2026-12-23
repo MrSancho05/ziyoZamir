@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from gspread.exceptions import WorksheetNotFound
 from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 
-from app.services import cache_bus
+from app.services import cache_bus, sheet_rows
 from app.services.resolve import is_system_adjustment
 from app.services.categories import merge as merge_categories
 from app.services.flows_grid import parse_cell_date
@@ -67,9 +67,16 @@ SUPPLIER = "supplier"
 DEBT_TAG = " · Долг #"           # Приход «Поставщик / Примечание»: «Mobaks · Долг #75» — qarzga xariddan avtomatik
 
 
+CASH_TAG = " · Naqd"             # «Mobaks · Naqd» — naqd / to'langan: qarzga yozilmaydi
+
+
 def party_store(party: Any) -> str:
-    """«Mobaks · Долг #75» -> «Mobaks»."""
-    return str(party or "").split(DEBT_TAG)[0].strip()
+    """«Mobaks · Долг #75» / «Mobaks · Naqd» -> «Mobaks»."""
+    return str(party or "").split(DEBT_TAG)[0].split(CASH_TAG)[0].strip()
+
+
+def party_is_cash(party: Any) -> bool:
+    return CASH_TAG in str(party or "")
 
 
 def party_debt_id(party: Any) -> Optional[int]:
@@ -1227,35 +1234,25 @@ class WarehouseService:
         key_col = _find_col(header, *key_needles)
         if key_col is None:
             key_col = 0
-        last = h
-        for i, row in enumerate(values[h + 1:], start=h + 1):
-            if str(_cell(row, key_col)).strip():
-                last = i
-        first = last + 2                                         # 1 dan boshlangan qator
         n = len(items)
         width = max(_width(header), max((c + 1 for it in items for c in it), default=0))
         template_row = h + 2                                     # birinchi ma'lumot qatori (odatda 2)
-        inserted = False
-        if insert_day is not None:
-            # 📅 o'tgan sana: shu sanadan KEYINGI birinchi qator oldiga qo'yiladi (Table1 / Table2 o'zi kengayadi,
-            # boshqa varaqlardagi SUMIFS diapazonlari Google Sheets tomonidan siljitiladi)
-            date_col = _find_col(header, "Дата")
-            date_col = 0 if date_col is None else date_col
-            pos = None
-            for i in range(h + 1, last + 1):
-                d = to_date(_cell(values[i], date_col), insert_day.year)
-                if d is not None and d > insert_day:
-                    pos = i + 1                                  # 1 dan
-                    break
-            if pos is not None:
-                self._sheets.spreadsheet.batch_update({"requests": [{"insertDimension": {
-                    "range": {"sheetId": ws.id, "dimension": "ROWS", "startIndex": pos - 1, "endIndex": pos - 1 + n},
-                    "inheritFromBefore": pos - 1 > h + 1}}]})
-                first, inserted = pos, True
-                if template_row >= pos:
-                    template_row += n                            # namuna qatori pastga surildi
-                values = values[:pos - 1] + [[] for _ in range(n)] + values[pos - 1:]
-        if not inserted:
+        # 📅 xronologik joy (sheet_rows): o'tgan sana — yangiroq qatorlar USTIGA, aks holda oxiriga; oxirida «Итого»
+        # bo'lsa — uning ustiga. Table1 / Table2 va boshqa varaqlardagi SUMIFS diapazonlari o'zi suriladi.
+        # Qoldiq varag'ida (insert_day=None) sana yo'q — har doim oxiriga.
+        date_col = _find_col(header, "Дата")
+        year = (insert_day or self.today()).year
+        slot = sheet_rows.find_slot(values, 0 if date_col is None else date_col, insert_day, h + 1,
+                                    read=lambda v: to_date(v, year),
+                                    filled=lambda row: bool(str(_cell(row, key_col)).strip()),
+                                    totals_row=date_col is not None)
+        first, inserted = slot.row, slot.opened
+        if inserted:
+            sheet_rows.open_rows(ws, slot, max([width] + [len(r) for r in values]), n, self._sheets.spreadsheet, h + 1)
+            if template_row >= first and slot.has_data:
+                template_row += n                                # namuna qatori pastga surildi
+            values = values[:first - 1] + [[] for _ in range(n)] + values[first - 1:]
+        else:
             if ws.row_count < first + n - 1:
                 ws.add_rows(first + n - 1 - ws.row_count + 20)
             self._expand_table(ws, h, first + n - 1)             # yangi qatorlar jadval ichida bo'lsin
@@ -2307,6 +2304,23 @@ class WarehouseService:
         from app.services import audit_trail
         await audit_trail.log(f"edit_{e.kind}", e.name, {"date": e.day, "old_qty": e.qty, "fields": fields})
         return e
+
+    def _settle_cash_sync(self, debt_id: int) -> List[FlowEntry]:
+        """💵 «Mobaks · Долг #75» -> «Mobaks · Naqd»: qatorning boshqa hech qaysi katagi o'zgarmaydi."""
+        ws = self._ws(self._entry_tab("in"))
+        values = self._values(ws)
+        _h, c, entries = self._parse_entries("in", values)
+        hits = [e for e in entries if party_debt_id(e.party) == int(debt_id)]
+        if hits and c["sup"] is not None:
+            ws.batch_update([{"range": rowcol_to_a1(e.row, c["sup"] + 1), "values": [[party_store(e.party) + CASH_TAG]]}
+                             for e in hits], value_input_option=ValueInputOption.user_entered)
+        return hits
+
+    async def settle_cash(self, debt_id: int) -> List[FlowEntry]:
+        """Qarzga yozilgan kirim aslida naqd bo'lgan: «Приход» qatori qoladi, faqat qarz belgisi almashadi."""
+        hits = await self._sheets.run(self._settle_cash_sync, debt_id)
+        self.invalidate()
+        return hits
 
     async def delete_product(self, name: str) -> int:
         row = await self._sheets.run(self._delete_sync, name)

@@ -902,7 +902,7 @@
               deficit_pdf: ["Tanqis mahsulotlar — PDF", "Sklad uchun ro'yxat"], deficit_csv: ["Tanqis mahsulotlar — CSV", "Excel uchun"] },
       sentChat: "Fayl bot chatiga yuborildi", dlStart: "Fayl tayyorlanmoqda…", dlFail: "Faylni olib bo'lmadi",
       masters: "Ustalar reytingi",
-      eTitle: "Yangi kiritish", fProduct: "Mahsulot", fQty: "Miqdor", fPrice: "Narx (1 birlik uchun)", fPriceHint: "bo'sh — narx keyin", fSupplier: "Do'kon / yetkazib beruvchi",
+      eTitle: "Yangi kiritish", fProduct: "Mahsulot", fQty: "Miqdor", fPrice: "Narx (1 birlik uchun)", fPriceHint: "bo'sh — narx keyin", fSupplier: "Do'kon / yetkazib beruvchi", fCash: "Naqd (qarz emas)",
       fRecipient: "Kim oldi (usta)", fPurpose: "Maqsad / izoh", fAmount: "Summa", fNote: "Izoh", fNoteReq: "Izoh (majburiy)", fStore: "Do'kon", fCategory: "Kategoriya", fDate: "Sana",
       fPayAmount: "To'lov summasi", fFull: "bo'sh — to'liq yopiladi", notify: "Bossga xabar yuborilsin", save: "Saqlash", saving: "Saqlanmoqda…",
       stockNow: "Qoldiq", lastPrice: "o'rtacha narx", newParty: "Yangi nom", yes: "Ha", no: "Yo'q",
@@ -958,7 +958,7 @@
               deficit_pdf: ["Дефицит — PDF", "Список для склада"], deficit_csv: ["Дефицит — CSV", "Для Excel"] },
       sentChat: "Файл отправлен в чат бота", dlStart: "Готовим файл…", dlFail: "Не удалось получить файл",
       masters: "Рейтинг мастеров",
-      eTitle: "Новая запись", fProduct: "Товар", fQty: "Количество", fPrice: "Цена (за 1 ед.)", fPriceHint: "пусто — цена позже", fSupplier: "Магазин / поставщик",
+      eTitle: "Новая запись", fProduct: "Товар", fQty: "Количество", fPrice: "Цена (за 1 ед.)", fPriceHint: "пусто — цена позже", fSupplier: "Магазин / поставщик", fCash: "Наличные (не долг)",
       fRecipient: "Кто получил (мастер)", fPurpose: "Назначение / комментарий", fAmount: "Сумма", fNote: "Комментарий", fNoteReq: "Комментарий (обязательно)", fStore: "Магазин", fCategory: "Категория", fDate: "Дата",
       fPayAmount: "Сумма оплаты", fFull: "пусто — закрыть полностью", notify: "Уведомить Босса", save: "Сохранить", saving: "Сохранение…",
       stockNow: "Остаток", lastPrice: "средняя цена", newParty: "Новое имя", yes: "Да", no: "Нет",
@@ -1888,7 +1888,7 @@
       h += fld("f-party", k === "inflow" ? L.fSupplier : L.fRecipient, inp("f-party", `autocomplete="off"`) + `<div class="sugg" id="f-party-s" hidden></div>`
         + (k === "inflow" ? `<div class="schips" id="f-party-chips"></div><div class="shint" id="f-party-hint" aria-live="polite"></div>` : ""));
       if (k === "outflow") h += fld("f-note", L.fPurpose, inp("f-note", `maxlength="100"`));
-      if (k === "inflow") h += date;
+      if (k === "inflow") h += date + `<div class="tog" id="f-cash" role="switch" aria-checked="false" tabindex="0"><span>${esc(L.fCash)}</span><span class="sw"></span></div>`;
     } else if (k === "debt_pay") {
       const list = o.open_debts || [];
       h += fld("f-store", L.fStore, `<select class="sel inp" id="f-store">${list.map(x => `<option value="${esc(x.store)}" data-debt="${x.debt}">${esc(x.label)} — ${uzs(x.debt)}</option>`).join("")}</select>`
@@ -1918,8 +1918,8 @@
     }
     ["f-price", "f-amount"].forEach(id => { if ($(id)) $(id).addEventListener("input", () => moneyPreview(id)); });
     if ($("f-prod")) $("f-prod").addEventListener("input", () => { form.sel.product = null; showProd(); });
-    const nb = $("f-nb"); if (nb) { const t = () => { const on = !nb.querySelector(".sw").classList.contains("on"); nb.querySelector(".sw").classList.toggle("on", on); nb.setAttribute("aria-checked", on); haptic(); };
-      nb.onclick = t; nb.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); t(); } }; }
+    [$("f-nb"), $("f-cash")].forEach(nb => { if (!nb) return; const t = () => { const on = !nb.querySelector(".sw").classList.contains("on"); nb.querySelector(".sw").classList.toggle("on", on); nb.setAttribute("aria-checked", on); haptic(); };
+      nb.onclick = t; nb.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); t(); } }; });
     setTimeout(() => { const f = $("eform").querySelector("input:not([type=date]), select"); if (f && isDesk()) f.focus(); }, 300);
   }
   // 🏪 do'kon chiplari: 6 ta standart -> oxirgi ishlatilgan; yozilganda jonli filtr + server moslik maslahati
@@ -2036,7 +2036,8 @@
     if (k === "inflow" || k === "outflow") {
       const p = form.sel.product || ((state.opts || {}).products || []).find(x => x.name.toLowerCase() === val("f-prod").toLowerCase());
       if (!p) { err.textContent = L.errs.no_product; $("f-prod").focus(); return; }
-      Object.assign(body, { product: p.key, qty: val("f-qty"), party: val("f-party"), price: val("f-price") });
+      Object.assign(body, { product: p.key, qty: val("f-qty"), party: val("f-party"), price: val("f-price"),
+        cash: !!($("f-cash") && $("f-cash").querySelector(".sw").classList.contains("on")) });
     } else {
       Object.assign(body, { amount: val("f-amount"), store: val("f-store"), category: val("f-cat") });
     }

@@ -65,7 +65,9 @@ async def reverse_inflow_debt(debts, day: Optional[date], store: str, name: str,
     if debts is None or day is None or not store or not price or not qty:
         return None
     amount = round(float(qty) * float(price), 2)
-    from app.services.warehouse import party_debt_id, party_store
+    from app.services.warehouse import party_debt_id, party_is_cash, party_store
+    if party_is_cash(store):                                       # 💵 naqd kirim — qarzga yozilmagan
+        return None
     debt_id, store = party_debt_id(store), party_store(store)      # «Mobaks · Долг #75» — aynan shu qarz yozuvi
     try:
         entries = [e for e in await debts.entries(store, day=day, kind="purchase", limit=500)

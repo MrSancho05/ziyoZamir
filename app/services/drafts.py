@@ -7,7 +7,7 @@ from __future__ import annotations
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 DRAFT_TTL = 600.0
 
@@ -21,6 +21,10 @@ class Draft:
     card: str
     source: str = "ai"                  # ai | menu
     created: float = field(default_factory=time.monotonic)
+    msg: Optional[Tuple[int, int]] = None                 # (chat_id, message_id) — oxirgi yuborilgan karta
+    store_opts: List[Dict[str, Any]] = field(default_factory=list)    # 🏪 tugmalar: {"name", "new"}
+    links: List[Dict[str, Any]] = field(default_factory=list)   # 🔗 yozilgan qarzlar: {"id", "store"} (💵 keyin naqd)
+    ask_store: bool = False             # 🏪 do'kon nomi kutilmoqda (yozilgan / aytilgan nom shu kartaga)
 
     @property
     def expired(self) -> bool:
@@ -44,6 +48,12 @@ class DraftStore:
     def get(self, draft_id: str) -> Optional[Draft]:
         self._cleanup()
         return self._items.get(draft_id)
+
+    def latest(self, user_id: int, kinds: Sequence[str]) -> Optional[Draft]:
+        """Foydalanuvchining eng oxirgi ochiq (tasdiqlanmagan) shu turdagi kartasi; do'kon kutayotgani — birinchi."""
+        self._cleanup()
+        mine = [d for d in self._items.values() if d.user_id == user_id and d.kind in kinds]
+        return max(mine, key=lambda d: (d.ask_store, d.created), default=None)
 
     def take(self, draft_id: str) -> Optional[Draft]:
         """Bir marta: ikkinchi bosishda None (ikki marta yozilmaydi)."""

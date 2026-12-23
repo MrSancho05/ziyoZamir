@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import math
+import secrets
 from datetime import datetime
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional
@@ -175,7 +176,8 @@ def _who_kind(flow: str) -> str:
     return SUPPLIER if flow == FLOW_IN else RECIPIENT
 
 
-def _cart_text(t: Dict[str, str], flow: str, cart: List[Dict[str, Any]]) -> str:
+def _cart_text(t: Dict[str, str], flow: str, cart: List[Dict[str, Any]], pay: str = "") -> str:
+    """pay — 📥 Kirim: 'credit' (💳 Долг ga ham) | 'cash' (💵 naqd) | '' (kuzatiladigan do'kon yo'q)."""
     if not cart:
         return t["wh_cart_empty"]
     lines = [_title(t, flow), "", t["wh_cart_title"].format(count=len(cart))]
@@ -205,30 +207,52 @@ def _cart_text(t: Dict[str, str], flow: str, cart: List[Dict[str, Any]]) -> str:
         later = sum(1 for it in cart if not it.get("price"))
         if later:
             lines.append(t["wh_cart_unpriced"].format(count=later))
+        if pay:
+            lines.append(t["wh_cart_pay_credit" if pay == "credit" else "wh_cart_pay_cash"])
     return "\n".join(lines)
 
 
-async def _show_cart(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
+async def _cart_pay(warehouse, data: Dict[str, Any]) -> tuple:
+    """(qarzga yoziladimi, kuzatiladigan do'kon bormi). Qarz daftaridagi do'kon — odatda qarzga; tugma bilan
+    [💵 Naqd (qarz emas)] / [💳 Qarzga olindi] almashadi."""
+    from app.services.arrival_debt import tracked_store
+    debts = getattr(warehouse, "debts", None)
+    tracked = False
+    for who in {it["who"] for it in data.get("cart", [])}:
+        try:
+            tracked = tracked or bool(await tracked_store(debts, who))
+        except Exception:
+            logger.exception("Do'kon qarz daftarida bormi — tekshirib bo'lmadi")
+    picked = data.get("credit")
+    return (tracked if picked is None else bool(picked)), tracked
+
+
+async def _show_cart(target: Message, t: Dict[str, str], state: FSMContext, edit: bool,
+                     warehouse=None) -> None:
     data = await state.get_data()
     cart = data.get("cart", [])
     # savat ko'rinib turganda keyingi mahsulot nomini darhol yozish mumkin
     await state.set_state(WhSt.search)
     await state.update_data(view="cart", cur=None)
     flow = data.get("flow", FLOW_IN)
-    credit = bool(data.get("credit")) if flow == FLOW_IN and not data.get("lite") else None
-    await _show(target, _cart_text(t, flow, cart), kb.cart_kb(t, bool(cart), credit), edit)
+    credit, pay = None, ""
+    if flow == FLOW_IN and cart:
+        on, tracked = await _cart_pay(warehouse, data)
+        credit = on if tracked or not data.get("lite") else None
+        pay = "credit" if on else "cash" if tracked else ""
+    await _show(target, _cart_text(t, flow, cart, pay), kb.cart_kb(t, bool(cart), credit), edit)
 
 
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "crd"))
-async def toggle_credit(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) -> None:
-    """📥 Kirim: 💳 Qarzga olindi — saqlanganda har bir do'kon bo'yicha «Долги магазинам» ga yoziladi."""
+async def toggle_credit(callback: CallbackQuery, t: Dict[str, str], state: FSMContext, warehouse=None) -> None:
+    """📥 Kirim: 💳 qarzga (har bir do'kon bo'yicha «Долги магазинам» ga ham) <-> 💵 naqd (faqat Приход)."""
     data = await state.get_data()
     if data.get("flow") != FLOW_IN:
         await callback.answer(t["wh_expired"], show_alert=True)
         return
-    await state.update_data(credit=not data.get("credit"))
+    await state.update_data(credit=not (await _cart_pay(warehouse, data))[0])
     await callback.answer()
-    await _show_cart(callback.message, t, state, edit=True)
+    await _show_cart(callback.message, t, state, edit=True, warehouse=warehouse)
 
 
 async def _show_categories(target: Message, t: Dict[str, str], state: FSMContext,
@@ -708,7 +732,7 @@ async def _set_who(target: Message, t: Dict[str, str], state: FSMContext, wareho
     await state.update_data(cur=cur)
     await warehouse.remember_name(_who_kind(flow), name)      # yangi bo'lsa Справочник ga qo'shiladi
     if flow == FLOW_IN:
-        await _add_to_cart(target, t, state, edit)
+        await _add_to_cart(target, t, state, edit, warehouse)
         return
     await _ask_purpose(target, t, state, edit)
 
@@ -748,20 +772,20 @@ async def _set_purpose(target: Message, t: Dict[str, str], state: FSMContext, va
     await _add_to_cart(target, t, state, edit)
 
 
-async def _add_to_cart(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
+async def _add_to_cart(target: Message, t: Dict[str, str], state: FSMContext, edit: bool, warehouse=None) -> None:
     data = await state.get_data()
     cur = data.get("cur")
     cart = list(data.get("cart", []))
     if cur:
         cart.append(cur)
     await state.update_data(cart=cart, cur=None)
-    await _show_cart(target, t, state, edit)
+    await _show_cart(target, t, state, edit, warehouse)
 
 
 # ---------------- savat ----------------
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "cart"))
-async def back_to_cart(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) -> None:
-    await _show_cart(callback.message, t, state, edit=True)
+async def back_to_cart(callback: CallbackQuery, t: Dict[str, str], state: FSMContext, warehouse=None) -> None:
+    await _show_cart(callback.message, t, state, edit=True, warehouse=warehouse)
     await callback.answer()
 
 
@@ -777,12 +801,12 @@ async def remove_menu(callback: CallbackQuery, t: Dict[str, str], state: FSMCont
 
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "dl"))
 async def remove_item(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str],
-                      state: FSMContext) -> None:
+                      state: FSMContext, warehouse=None) -> None:
     cart = list((await state.get_data()).get("cart", []))
     if callback_data.i < len(cart):
         cart.pop(callback_data.i)
     await state.update_data(cart=cart)
-    await _show_cart(callback.message, t, state, edit=True)
+    await _show_cart(callback.message, t, state, edit=True, warehouse=warehouse)
     await callback.answer()
 
 
@@ -818,6 +842,7 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
                     product=pn(t, name), stock=_n(max(prod.stock, 0)), unit=pu(t, prod.unit), qty=_n(qty)),
                     reply_markup=kb.cart_kb(t, True))
                 return
+    arrival, on, tracked = None, False, False
     await state.update_data(saving=True)            # ikki marta bosilsa ikki marta yozilmasin
     await callback.answer("⏳")
     try:
@@ -825,9 +850,14 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
             items = [InflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], price=it["price"],
                                 supplier=it["who"], boxes=it.get("boxes") or 0.0, pack=it["pack"])
                      for it in cart]
-            rows = await warehouse.save_inflow(items)
+            from app.services import arrival_debt as AD
+            on, tracked = await _cart_pay(warehouse, data)
+            arrival = await AD.save(getattr(warehouse, "debts", None), warehouse, items,
+                                    datetime.now(settings.timezone).date(), user.full_name,
+                                    f"cart:{secrets.token_hex(6)}", cash=tracked and not on,
+                                    force_credit=bool(data.get("credit")))
             tab = warehouse.inflow_tab
-            await _track_inflow(warehouse, items, rows)
+            await _track_inflow(warehouse, arrival.items, arrival.rows)
         else:
             items = [OutflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], purpose=it.get("purpose", ""),
                                  recipient=it["who"], stock_before=it.get("stock")) for it in cart]
@@ -839,13 +869,12 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
         await callback.message.answer(t["wh_save_error"])
         return
 
-    summary = _cart_text(t, flow, cart)
-    credit = flow == FLOW_IN and bool(data.get("credit"))
+    summary = _cart_text(t, flow, cart, ("credit" if on else "cash" if tracked else "") if arrival else "")
     await state.clear()
     await _show(callback.message, f"{t['wh_saved'].format(count=len(cart), tab=escape(tab))}\n\n{summary}",
                 None, True)
-    if credit:
-        await _record_credit(callback.message, t, user, warehouse, cart, settings, bot, repo)
+    if arrival is not None:
+        await _credit_result(callback.message, t, user, arrival, settings, bot, repo)
 
     # kunlik kirim/chiqim hisobi (flows_store) yangilanadi: shu kunning qatorlari qayta yoziladi
     try:
@@ -862,36 +891,15 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
         await _send_low_alert(bot, repo, user, low)
 
 
-async def _record_credit(target: Message, t: Dict[str, str], user: User, warehouse: WarehouseService,
-                         cart: List[Dict[str, Any]], settings: Settings, bot: Bot, repo: UserRepository) -> None:
-    """💳 Qarzga olingan kirim: narxi bor tovarlar do'kon bo'yicha jamlanib qarzga yoziladi + Boss xabari."""
-    debts = getattr(warehouse, "debts", None)
-    if debts is None:
-        return
-    from app.handlers.ai_confirm import _debt_alert
-    by_store: Dict[str, List[Dict[str, Any]]] = {}
-    unpriced = False
-    for it in cart:
-        if it.get("price"):
-            by_store.setdefault(it["who"], []).append(it)
-        else:
-            unpriced = True
-    day = datetime.now(settings.timezone).date()
-    lines = []
-    for store, items in by_store.items():
-        amount = round(sum(it["qty"] * it["price"] for it in items), 2)
-        desc = ", ".join(f"{it['name']} {_n(it['qty'])} {it['unit']} × {_n(it['price'])}" for it in items)[:400]
-        try:
-            bal = await debts.purchase(day, store, desc, amount, user.full_name)
-        except Exception:
-            logger.exception("Qarzga xaridni yozib bo'lmadi")
-            await target.answer(t["wh_save_error"])
-            continue
-        await _debt_alert(bot, repo, "debt_alert_purchase", user, bal.store, desc, amount, day, bal.debt)
-        lines.append(f"🏪 {escape(bal.store)} +{_n(amount)} → {_n(bal.debt)}")
+async def _credit_result(target: Message, t: Dict[str, str], user: User, arrival, settings: Settings, bot: Bot,
+                         repo: UserRepository) -> None:
+    """💳 Kirim bilan birga yozilgan qarzlar: Boss xabari + javob va [💵 Naqd edi (qarz emas)] tugmasi."""
+    from app.handlers.ai_confirm import arrival_report, was_cash_kb
+    lines = await arrival_report(t, user, bot, repo, datetime.now(settings.timezone).date(), arrival)
     if lines:
-        await target.answer(t["wh_credit_saved"].format(lines="\n" + "\n".join(lines)))
-    if unpriced:
+        await target.answer("\n".join(lines),
+                            reply_markup=was_cash_kb(t, [{"id": d.entry_id, "store": d.store} for d in arrival.debts]))
+    if arrival.unpriced:
         await target.answer(t["wh_credit_unpriced"])
 
 
@@ -916,7 +924,7 @@ async def _send_low_alert(bot: Bot, repo: UserRepository, user: User, low: List[
 
 # ---------------- bekor qilish ----------------
 @router.callback_query(WhCb.filter(F.a == "cancel"))
-async def cancel(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) -> None:
+async def cancel(callback: CallbackQuery, t: Dict[str, str], state: FSMContext, warehouse=None) -> None:
     data = await state.get_data()
     np = data.get("np") or {}
     ret = np.get("ret") if await state.get_state() in _NP_STATES else None
@@ -924,7 +932,7 @@ async def cancel(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) 
         # savatdan "Yangi mahsulot" ga o'tilgan edi: savatga qaytamiz
         await state.update_data(flow=ret, np=None)
     if data.get("cart") and data.get("view") != "cart":
-        await _show_cart(callback.message, t, state, edit=True)
+        await _show_cart(callback.message, t, state, edit=True, warehouse=warehouse)
     else:
         await state.clear()
         await _show(callback.message, t["wh_cancelled"], None, True)

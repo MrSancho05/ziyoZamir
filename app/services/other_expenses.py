@@ -14,6 +14,7 @@ from gspread.exceptions import WorksheetNotFound
 from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 
 from app.services import cache_bus
+from app.services.sheet_rows import insert_row_by_date
 from app.services.sheets import SheetsClient
 from app.services.warehouse import _cell, _find_col, _header_index, clean_text, num_out, parse_number, to_date
 
@@ -255,14 +256,13 @@ class OtherExpensesService:
         h = _header_index(values, "Категория", "Сумма") if values else 0
         c = self._cols(values[h] if values else HEADERS)
         c = {k: (v if v is not None else i) for i, (k, v) in enumerate(c.items())}
-        last = max([h] + [i for i, r in enumerate(values) if i > h and any(str(x).strip() for x in r)])
-        target = last + 2
-        if ws.row_count < target:
-            ws.add_rows(50)
-        data = [{"range": rowcol_to_a1(target, c[k] + 1), "values": [[v]]} for k, v in (
-            ("date", day.isoformat()), ("cat", category), ("desc", clean_text(description, 200)),
-            ("sum", num_out(amount)), ("who", who))]
-        ws.batch_update(data, value_input_option=ValueInputOption.user_entered)
+        cells: List[object] = [None] * (max(c.values()) + 1)          # begona ustunlarga tegilmaydi (None)
+        for k, v in (("date", day.isoformat()), ("cat", category), ("desc", clean_text(description, 200)),
+                     ("sum", num_out(amount)), ("who", who)):
+            cells[c[k]] = v
+        # 📅 xronologik: o'tgan sana — yangiroq qatorlar ustiga
+        target = insert_row_by_date(ws, c["date"], day, cells, header_rows=h + 1,
+                                    spreadsheet=self._sheets.spreadsheet).row
         return target
 
     async def add(self, day: date, category: str, description: str, amount: float, who: str) -> int:

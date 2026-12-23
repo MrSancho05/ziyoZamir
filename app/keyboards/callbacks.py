@@ -82,9 +82,16 @@ class DmCb(CallbackData, prefix="dg"):
 
 
 class AiCb(CallbackData, prefix="ai"):
-    """🤖 AI qoralamasini tasdiqlash: a = ok | no, d = draft_id."""
+    """🤖 AI qoralamasini tasdiqlash: a = ok | no | nb | td | cs (💵 naqd / 💳 qarz) | st (🏪 do'kon), d = draft_id;
+    a = ch — «💵 Naqd edi» (yozilgandan keyin), d = qarz yozuvi raqami."""
     a: str
     d: str
+
+
+class AiStCb(CallbackData, prefix="as"):
+    """🏪 Kartadagi do'konni tanlash: d = draft_id, i — tugma tartib raqami (-1 — kartaga qaytish)."""
+    d: str
+    i: int
 
 
 class AiBatchCb(CallbackData, prefix="ab"):

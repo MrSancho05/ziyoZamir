@@ -413,7 +413,7 @@ class T1Roles(unittest.TestCase):
             d = reply.drafts[0]
             self.assertEqual((d.kind, d.source, d.payload["notify_boss"], d.payload["deferred"]),
                              ("outflow", "ai", False, True))
-            self.assertIn(get_texts("uz")["ai_nb_state_deferred"], ai_confirm.card_text(get_texts("uz"), d))
+            self.assertEqual(ai_confirm.card_text(get_texts("uz"), d).count("\n"), 4)       # ixcham karta: 5 qator
             cb = await confirm(agent, self.wh, user, d)
             return cb
         cb = run(go())

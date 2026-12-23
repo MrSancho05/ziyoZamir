@@ -342,6 +342,7 @@ class Book:
                 ws = self.by_id(g["sheetId"])
                 for _ in range(g["endIndex"] - g["startIndex"]):
                     ws.grid.insert(g["startIndex"], [])
+                self._shift_refs(ws, g["startIndex"], g["endIndex"] - g["startIndex"])
             elif kind == "appendDimension":
                 ws = self.by_id(b["sheetId"])
                 if b["dimension"] == "COLUMNS":
@@ -350,14 +351,51 @@ class Book:
                     ws.add_rows(b["length"])
             elif kind == "copyPaste":
                 self._paste(b)
+            elif kind == "updateCells" and "rows" not in b and "userEnteredValue" in b["fields"]:
+                g = b["range"]                                 # clear values
+                for r in range(g["startRowIndex"], g["endRowIndex"]):
+                    for c in range(g["startColumnIndex"], g["endColumnIndex"]):
+                        ws = self.by_id(g["sheetId"])
+                        if r < len(ws.grid) and c < len(ws.grid[r]):
+                            ws.grid[r][c] = ""
         return {}
+
+    def _shift_refs(self, ws, start, n):
+        """Real Sheets: inserting rows moves every reference below them (same tab and 'Tab'!A1 refs)."""
+        ref = re.compile(r"(?:'([^']+)'!)?(\$?[A-Z]{1,2}\$?)(\d+)(?::(\$?[A-Z]{1,2}\$?)(\d+))?")
+        for tab in self.tabs.values():
+            for row in tab.grid:
+                for c, v in enumerate(row):
+                    if not isinstance(v, str) or isinstance(v, Lit) or not v.startswith("="):
+                        continue
+
+                    def sub(m, tab=tab):
+                        if (m[1] or tab.title) != ws.title:
+                            return m[0]
+                        mv = lambda x: str(int(x) + n if int(x) > start else int(x))  # noqa: E731
+                        return (f"'{m[1]}'!" if m[1] else "") + m[2] + mv(m[3]) + (
+                            f":{m[4]}{mv(m[5])}" if m[4] else "")
+                    row[c] = ref.sub(sub, v)
+        for s, r0, r1, c0, c1, fmt in list(self.rules):
+            if s == ws.id:
+                i = self.rules.index((s, r0, r1, c0, c1, fmt))
+                self.rules[i] = (s, r0 + n if r0 > start else r0, r1 if r1 is None or r1 <= start else r1 + n,
+                                 c0, c1, fmt)
 
     def _paste(self, b):
         s, d = b["source"], b["destination"]
         ws = self.by_id(s["sheetId"])
         for c in range(s["startColumnIndex"], s["endColumnIndex"]):
             src = s["startRowIndex"]
-            if b["pasteType"] == "PASTE_FORMAT":
+            if b["pasteType"] == "PASTE_NORMAL":
+                f = ws.raw(src, c)
+                for r in range(d["startRowIndex"], d["endRowIndex"]):
+                    ws.put(r, c, "", False)
+                    ws.grid[r][c] = f if isinstance(f, Lit) or not str(f).startswith("=") else re.sub(
+                        r"(\$?)([A-Z]+)(\$?)(\d+)", lambda m: m[1] + m[2] + m[3] + (
+                            m[4] if m[3] else str(int(m[4]) + r - src)), f)
+                    self.rule(ws.id, r, r + 1, c, c + 1, self.cell_fmt(ws.id, src, c))
+            elif b["pasteType"] == "PASTE_FORMAT":
                 self.rule(ws.id, d["startRowIndex"], d["endRowIndex"], c, c + 1, self.cell_fmt(ws.id, src, c))
             elif b["pasteType"] == "PASTE_FORMULA":
                 f = ws.raw(src, c)

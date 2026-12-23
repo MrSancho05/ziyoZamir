@@ -33,7 +33,7 @@ STATUS_TEST = "🔕 Test rejimi (Bossga yuborilmadi)"     # sinov: real vaqt xab
 DEFERRED_KINDS = frozenset({
     "inflow", "outflow", "other", "shop", "food_tx", "debt_purchase", "debt_pay", "debt_close_months",
     "debt_settle_all", "adjust", "price", "del_in", "del_out", "edit_in", "edit_out", "del_other", "edit_other",
-    "debt_edit", "debt_del",
+    "debt_edit", "debt_del", "to_cash",
 })
 
 SCHEMA = """
@@ -226,7 +226,7 @@ KIND_GROUP = {
     "shop": "food", "food_tx": "food",
     "other": "other", "del_other": "other", "edit_other": "other",
     "debt_purchase": "debt", "debt_pay": "debt", "debt_close_months": "debt", "debt_settle_all": "debt",
-    "debt_edit": "debt", "debt_del": "debt",
+    "debt_edit": "debt", "debt_del": "debt", "to_cash": "debt",
 }
 GROUP_ORDER = ("in", "out", "food", "other", "debt")
 

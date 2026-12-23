@@ -21,6 +21,7 @@ from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 
 from app.services import cache_bus
 from app.services.search import normalize
+from app.services.sheet_rows import insert_row_by_date
 from app.services.sheets import SheetsClient
 from app.storage.database import Database
 
@@ -271,22 +272,22 @@ class SupplierDebtService:
 
     def _append_sync(self, day: date, store: str, description: str, purchase: float, paid: float, who: str,
                      state: Optional[Dict[str, Any]] = None, tab: Optional[str] = None) -> int:
-        """Jurnal oxiriga qator (USER_ENTERED, ISO sana). `state` — qayta urinishda qator ikki marta tushmasin;
+        """Jurnalga qator (USER_ENTERED, ISO sana) — sanasi bo'yicha xronologik joyiga (`insert_row_by_date`).
+        `state` — qayta urinishda qator ikki marta tushmasin; o'rtaga qo'yilsa state["shift"] = (varaq, qator);
         `tab` — boshqa yil varag'i (tiklash / solishtirish), u holda «Баланс магазинов» ga tegilmaydi."""
         title = tab or self.ledger_tab
         ledger = self._ws(title, LEDGER_HEADERS)
         if state is not None and state.get("row"):
             r = int(state["row"])                           # ⏳ oldingi urinishda yozilgan — takrorlanmaydi
         else:
-            values = ledger.get_all_values()
-            last = max([1] + [i + 1 for i, r in enumerate(values) if i > 0 and any(str(x).strip() for x in r)])
-            r = last + 1
-            if ledger.row_count < r:
-                ledger.add_rows(200)
-            row = [day.isoformat(), store, description, purchase or 0, paid or 0,
-                   f"=SUMIFS($D$2:D{r},$B$2:B{r},B{r})-SUMIFS($E$2:E{r},$B$2:B{r},B{r})",
-                   f'=IF(F{r}>0,"Долг","Закрыт")', who, CYCLE_PARTIAL if paid and not purchase else CYCLE_ACTIVE]
-            ledger.update([row], f"A{r}:I{r}", value_input_option=ValueInputOption.user_entered)
+            slot = insert_row_by_date(ledger, 0, day, lambda n: [
+                day.isoformat(), store, description, purchase or 0, paid or 0,
+                f"=SUMIFS($D$2:D{n},$B$2:B{n},B{n})-SUMIFS($E$2:E{n},$B$2:B{n},B{n})",
+                f'=IF(F{n}>0,"Долг","Закрыт")', who, CYCLE_PARTIAL if paid and not purchase else CYCLE_ACTIVE],
+                spreadsheet=self._sheets.spreadsheet, values=self._values(ledger), state=state)
+            r = slot.row
+            if slot.opened and state is not None:
+                state["shift"] = (title, r)                 # pastdagi yozuvlarning SQLite raqami +1
             if state is not None:
                 state["row"] = r
             if paid and not purchase:
@@ -877,6 +878,7 @@ class SupplierDebtService:
             missing = [e for e in entries if e.id not in hit]
             orphans = [i + 1 for i, row in enumerate(values) if i > 0 and i + 1 not in taken and self._debt_like(row)]
             out["matched"] += len(taken)
+            ids = {e.id for e in entries}
             # 🛡 SQLite bo'sh / yangidan yaratilgan bo'lsa varaq tozalab yuborilmaydi
             if orphans and (not entries or (len(orphans) > 10 and len(orphans) > len(taken))):
                 logger.warning("🔄 «%s»: %d ta mos kelmagan qator — xavfsizlik uchun o'chirilmadi (SQLite: %d)",
@@ -899,8 +901,11 @@ class SupplierDebtService:
                 shift = sum(1 for g in gone if g < r)
                 out["rows"].append((i, r - shift))
             for e in sorted(missing, key=lambda x: (x.day, x.id)):
+                st: Dict[str, Any] = {}
                 r = self._append_sync(date.fromisoformat(e.day), e.store, e.description, e.purchase, e.paid,
-                                      e.who, {}, title)
+                                      e.who, st, title)
+                if st.get("shift"):                                # o'rtaga qo'yildi — pastdagilar suriladi
+                    out["rows"] = [(i, x + 1 if i in ids and x >= r else x) for i, x in out["rows"]]
                 out["rows"].append((e.id, r))
         return out
 
@@ -1266,8 +1271,10 @@ class SupplierDebtService:
         row = await self._run("edit", self._edit_sync, e, iso, desc, purchase, paid, await self._peers(e))
         if row is None:
             logger.warning("«%s» da #%s yozuv topilmadi — varaqqa qayta yozildi", self.ledger_for(e), e.id)
+            st: Dict[str, Any] = {}
             row = await self._run("edit", self._append_sync, date.fromisoformat(iso), e.store, desc, purchase, paid,
-                                  e.who, {}, self.ledger_for(e))
+                                  e.who, st, self.ledger_for(e))
+            await self._after_sheet_insert(st)
         # 2) SQLite — xato bo'lsa varaq eski qiymatlarga qaytariladi (ikkala manba bir xil qoladi)
         try:
             await self._db.execute(
@@ -1290,6 +1297,16 @@ class SupplierDebtService:
         except Exception:
             logger.warning("%s: siklni tekshirib bo'lmadi", store, exc_info=True)
         await self.recolor(store)
+
+    async def _after_sheet_insert(self, state: Dict[str, Any], skip: Any = None) -> None:
+        """📅 Qator o'rtaga qo'yildi: undan pastdagi yozuvlarning SQLite dagi qator raqami +1 (id lar o'zgarmaydi)."""
+        if not state.get("shift"):
+            return
+        tab, row = state["shift"]
+        for x in await self._db.fetchall("SELECT * FROM supplier_debts WHERE sheet_row >= ?", (row,)):
+            e = self._entry(x)
+            if e.id != skip and self.ledger_for(e) == tab:
+                await self._db.execute("UPDATE supplier_debts SET sheet_row = sheet_row + 1 WHERE id = ?", (e.id,))
 
     async def _after_sheet_delete(self, rows: List[int], tab: Optional[str] = None) -> None:
         """O'chirilgan qatorlardan pastdagilarning SQLite dagi qator raqamlari suriladi (faqat shu varaqdagilar)."""
@@ -1451,7 +1468,8 @@ class SupplierDebtService:
     async def _record_locked(self, day: date, store: str, description: str, purchase: float, paid: float, who: str,
                              tx_id: Optional[str]) -> None:
         # 1) Google Sheets (429/503 — qayta, qator ikki marta tushmaydi). Xato -> DebtSyncError, hech narsa saqlanmaydi.
-        row = await self._run("append", self._append_sync, day, store, description, purchase, paid, who, {})
+        st: Dict[str, Any] = {}
+        row = await self._run("append", self._append_sync, day, store, description, purchase, paid, who, st)
         from app.services import actor as _actor
         a = _actor.current()
         # 2) SQLite — xato bo'lsa yangi varaq qatori o'chiriladi (yarim yozuv / «arvoh» qator qolmaydi)
@@ -1470,6 +1488,8 @@ class SupplierDebtService:
             except Exception:
                 logger.exception("Qarz qatorini orqaga qaytarib bo'lmadi (solishtirish tuzatadi)")
             raise
+        new = await self._db.fetchone("SELECT MAX(id) AS id FROM supplier_debts")
+        await self._after_sheet_insert(st, skip=new["id"] if new else None)
         await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
                                (store, int(time.time())))
 

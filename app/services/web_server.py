@@ -919,6 +919,7 @@ class EntryService:
                     price = float(parse_amount(body.get("price")))
                 return draft("inflow", {"name": p.name, "unit": p.unit, "qty": qty, "price": price,
                                         "supplier": supplier, "boxes": 0.0, "pack": p.pack or 1.0,
+                                        "cash": body.get("cash") is True,       # 💵 naqd — qarzga yozilmaydi
                                         "iso": day.isoformat()})
             from app.services.warehouse import RECIPIENT
             if qty > p.stock + 1e-9:

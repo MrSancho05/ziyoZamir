@@ -159,6 +159,17 @@ class FakeSS:
         if any("deleteDimension" in r for r in reqs):
             self.maybe_fail("delete")
         for r in reqs:
+            by_id = {w.id: w for w in self.sheets.values()}
+            if "insertDimension" in r:                       # 📅 chronological insert
+                g = r["insertDimension"]["range"]
+                by_id[g["sheetId"]].grid.insert(g["startIndex"], [""] * 9)
+            elif "copyPaste" in r and r["copyPaste"]["pasteType"] == "PASTE_NORMAL":
+                a, b = r["copyPaste"]["source"], r["copyPaste"]["destination"]
+                grid = by_id[a["sheetId"]].grid
+                grid[b["startRowIndex"]] = list(grid[a["startRowIndex"]])
+            elif "updateCells" in r:
+                g = r["updateCells"]["range"]
+                by_id[g["sheetId"]].grid[g["startRowIndex"]] = [""] * 9
             d = r.get("deleteDimension")
             if not d:
                 continue
