@@ -24,9 +24,9 @@ _PHRASES: Tuple[Tuple[str, str], ...] = (
     ("шкурка сеточная", "to'rli jilvir"), ("шкурка круглая", "dumaloq jilvir"), ("скотч двусторонний", "ikki tomonlama skotch"),
     ("скотч малярный", "bo'yoqchi skotchi"), ("скотч прозрачный", "shaffof skotch"), ("уголок мебельный", "mebel burchagi"),
     ("уголок металлический", "metall burchak"), ("замок мебельный", "mebel qulfi"), ("замок центральный", "markaziy qulf"),
-    ("механизм купе", "kupe mexanizmi"), ("механизм барный", "bar mexanizmi"), ("ножка мебельная", "mebel oyog'i"),
+    ("механизм купе", "kupe mexanizmi"), ("механизм барный", "bar mexanizmi"), ("ножка мебельная", "nojka"),
     ("ролик мебельный", "mebel g'ildiragi"), ("соединитель мебельный", "mebel biriktirgichi"),
-    ("подпятник мебельный", "mebel tagligi"), ("шпингалет мебельный", "mebel shpingaleti"),
+    ("подпятник мебельный", "mebel tagligi"), ("шпингалет мебельный", "shpingalet"), ("мебельный шпингалет", "shpingalet"),
     ("крючок мебельный", "mebel ilgagi"), ("петля вкладная", "ichki petlya"), ("петля полунакладная", "yarim ustki petlya"),
     ("петля накладная", "ustki petlya"),
 )

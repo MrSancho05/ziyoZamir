@@ -485,6 +485,11 @@ async def rollover_new_year(wh, year: int, bot=None, repo=None, flows=None, shop
             await wh._sheets.run(_hide, wh, f"{base} {old}")
     await wh._sheets.run(_mark, wh, MARKER.format(year=new))
     await wh._sheets.run(_forget, wh)
+    try:                                                    # yangi yil nusxasidagi «Статус» ustuni turi
+        from app.services import data_fix
+        await wh._sheets.run(data_fix.fix_status_columns_sync, wh._sheets.spreadsheet)
+    except Exception:
+        logger.warning("«Статус» ustuni turini tuzatib bo'lmadi", exc_info=True)
     wh.invalidate()
     cache_bus.invalidate_all()
     p.done = True

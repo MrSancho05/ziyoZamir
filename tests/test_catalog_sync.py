@@ -203,7 +203,7 @@ class T1Catalog(unittest.TestCase):
     def test_legacy_aliases_map_to_existing_items(self):
         from app.services.product_catalog import ALIASES
         self.assertEqual(len(CANON), 66)
-        self.assertEqual(len(ALIASES), 10)
+        self.assertEqual(len(ALIASES), 12)
         for legacy, target in ALIASES.items():
             i = match_canon(legacy)
             self.assertIsNotNone(i, legacy)

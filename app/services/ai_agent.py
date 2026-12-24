@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+from app.services.product_query import is_staple_query, normalize_query, staple_code
 from app.services.textfix import esc as _esc
 from app.utils.formatting import format_uzs
 import json
@@ -27,6 +28,7 @@ from contextvars import ContextVar
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 
 from app.core.permissions import Permission, Role, has_permission
@@ -63,6 +65,7 @@ TIMEOUT_TEXT = 10.0                  # soniya: bitta Gemini chaqiruvi (matn); o'
 TIMEOUT_MEDIA = 35.0                 # ovoz / rasm
 MAX_ANSWER = 3800
 MAX_RANGE_DAYS = 366
+PICK_HITS = 8                        # 👆 noaniq mahsulot: tugmalar soni
 MAX_PRODUCT_HITS = 5                 # 🔎 mahsulot qidiruvi: eng mos 3–5 ta (uzun ro'yxat to'kilmaydi)
 
 # 🤖 USE_AI: Admin, Boss, Sklad nazoratchisi va Usta — har biri FAQAT o'z tugmalaridagi amallarni (permissions.py)
@@ -638,6 +641,28 @@ _NOT_PRODUCT_RE = re.compile(
     re.IGNORECASE)
 
 
+NEW_PRODUCT = "__new__"
+
+
+def _new_name(name: Any) -> str:
+    s = _clean(name, 60)
+    if len(s) < 3 or not re.search(r"[A-Za-zА-Яа-яЎўҚқҒғҲҳ]{2}", s) or _NOT_PRODUCT_RE.search(s):
+        return ""
+    return s[:1].upper() + s[1:]
+
+
+_NEW_UNITS = {"ta": "шт", "та": "шт", "dona": "шт", "дона": "шт", "шт": "шт", "kg": "кг", "кг": "кг",
+              "pachka": "пачка", "пачка": "пачка", "metr": "м", "m": "м", "м": "м", "quti": "каробка",
+              "korobka": "каробка", "коробка": "каробка", "litr": "литр", "литр": "литр", "rulon": "рулон",
+              "рулон": "рулон", "komplekt": "компл", "комплект": "компл", "list": "лист", "лист": "лист",
+              "juft": "пара", "пара": "пара"}
+
+
+def _new_unit(unit: Any) -> str:
+    u = str(unit or "").strip().lower().rstrip(".")
+    return _NEW_UNITS.get(u, u or "шт")
+
+
 def missing_product(text: str, calls: Sequence[Tuple[str, Dict[str, Any], Any]]) -> str:
     """Javobga «➕ ... ni omborga qo'shish» tugmasi kerakmi: barcha chaqirilgan vositalar mahsulot vositasi bo'lib,
     tovar katalogda topilmagan bo'lsa — uning nomi, aks holda bo'sh matn."""
@@ -796,7 +821,9 @@ class AIAgent:
                   "date": said,
                   "supplier": {"type": S, "description": "Do'kon / yetkazib beruvchi. Aytilmasa — BO'SH qoldiring va "
                                                          "so'ramang: do'kon tugmalari o'zi chiqadi"},
-                  "payment": pay},
+                  "payment": pay,
+                  "unit": {"type": S, "description": "Faqat katalogda yo'q yangi tovar uchun o'lchov birligi"},
+                  "new_product": {"type": S, "description": "Botning ichki maydoni — bo'sh qoldiring"}},
                  ["product", "quantity"], _writer(Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS),
                  self._w_inflow, True),
             Tool("draft_outflow", "📤 Chiqim (Расход) qoralamasi: qoldiq tekshiriladi (har bir mahsulot uchun "
@@ -1164,13 +1191,24 @@ class AIAgent:
     def _match_product(query: str, catalog):
         names = [p.name for p in catalog]
         by = {p.name: p for p in catalog}
+        query = normalize_query(query)                                      # 12.8 lik ruchka / ef 15 skoba
+        code = staple_code(query) if is_staple_query(query) else ""
+        if code:
+            staples = [n for n in names if is_staple_query(n)]
+            same = [n for n in staples if staple_code(n) == code]
+            if len(same) == 1:
+                return by[same[0]], []
+            digits = re.sub(r"\D", "", code)
+            near = [n for n in staples if staple_code(n)[:len(code)] == code] or \
+                   [n for n in staples if re.sub(r"\D", "", staple_code(n)) == digits]
+            return None, (near or staples)[:PICK_HITS]
         exact = exact_match(query, names) or exact_any(query, names)        # uz / кирилл / рус
         if exact:
             return by[exact], []
         hits = sorted(contains_any(query, names), key=len) or fuzzy_any(query, names, limit=3)
         if len(hits) == 1:
             return by[hits[0]], []
-        return None, hits[:MAX_PRODUCT_HITS]
+        return None, hits[:PICK_HITS]
 
     # ---- til ----
     async def _t_lang(self, ctx: Ctx, language: str = "") -> Any:
@@ -1190,8 +1228,11 @@ class AIAgent:
     async def _t_search(self, ctx: Ctx, query: str = "") -> Any:
         catalog = await self._wh.catalog()
         names = [p.name for p in catalog]
-        hits = contains_any(query, names)[:MAX_PRODUCT_HITS] or fuzzy_any(query, names, 3)   # 🔎 top 3–5
         by = {p.name: p for p in catalog}
+        product, cands = self._match_product(query, catalog)
+        if product is None and len(cands) > 1:
+            return {"error": "ambiguous", "candidates": cands}
+        hits = [product.name] if product is not None else cands
         return {"matches": [self._product_row(by[n], ctx.lang, sees_prices(ctx.role)) for n in hits if n in by]}
 
     async def _t_low(self, ctx: Ctx) -> Any:
@@ -1505,6 +1546,33 @@ class AIAgent:
         return {"status": "awaiting_user_choice", "options": options,
                 "note": "The user picks with one tap on the buttons. Do NOT ask in text and do not call again."}
 
+    async def _product_pick(self, ctx: Ctx, tool: str, args: Dict[str, Any], cands: Sequence[str],
+                            quiet: bool = False, param: str = "", values: Sequence[str] = ()) -> Dict[str, Any]:
+        """👆 «Qaysi birini nazarda tutdingiz?» — qolgan hamma maydonlar (miqdor, narx, usta, sana) saqlanadi."""
+        t = get_texts(ctx.lang)
+        param = param or _PRODUCT_TOOLS[tool]
+        by = {p.name: p for p in await self._wh.catalog()}
+        cands = [c for c in cands if c in by][:PICK_HITS]
+        if not cands:
+            return {"error": "not_found"}
+        options = list(values[:len(cands)]) or list(cands)
+        labels = [f"{localize_product_name(c, ctx.lang)} ({_n(by[c].stock)} {localize_unit(by[c].unit, ctx.lang)})"
+                  for c in cands]
+        query = args.get(param)
+        if tool == "draft_inflow" and not contains_any(normalize_query(query), list(by)):
+            options.append(NEW_PRODUCT)                      # faqat o'xshashlari bor: yangi tovar ham bo'lishi mumkin
+            labels.append(t["np_pick_new"].format(name=_clean(query, 40)))
+        if quiet:
+            args["notify_boss"] = "false"
+        if ctx.said_cash and tool in ("draft_inflow", "draft_store_purchase"):
+            args["payment"] = "cash"
+        qty = args.get("quantity")
+        head = t["prod_pick"] + (f"\n🔢 {_esc(qty)}" if qty not in (None, "") else "")
+        ctx.picks.append({"tool": tool, "args": {k: v for k, v in args.items() if v not in (None, "")},
+                          "param": param, "options": options, "labels": labels, "text": head, "icon": "📦"})
+        return {"status": "awaiting_user_choice", "options": labels,
+                "note": "Buttons were shown («Qaysi birini nazarda tutdingiz?»). Do NOT ask in text, do not call again."}
+
     def _draft(self, ctx: Ctx, kind: str, payload: Dict[str, Any], card: str,
                future: Optional[date] = None) -> Dict[str, Any]:
         if len(ctx.drafts) >= MAX_DRAFTS_PER_ASK:
@@ -1545,9 +1613,14 @@ class AIAgent:
 
     async def _w_inflow(self, ctx: Ctx, product: str = "", quantity: Any = None, unit_mode: str = "unit",
                         price_per_unit: Any = None, price_per_box: Any = None, supplier: str = "",
-                        date: str = "", payment: str = "") -> Any:
+                        date: str = "", payment: str = "", unit: str = "", new_product: str = "") -> Any:
         t = get_texts(ctx.lang)
         p, err = await self._need_product(product)
+        is_new = False
+        if _yes(new_product) or (err and err.get("error") == "not_found"):
+            name = _new_name(product)
+            if name and (_num(quantity) or 0) > 0:          # ➕ katalogda yo'q: qo'shib, kirimni ham yozish taklifi
+                p, err, is_new = SimpleNamespace(name=name, unit=_new_unit(unit), stock=0.0, pack=1.0), None, True
         if err:
             return err
         if any(p.name in (d.payload.get("credit_items") or []) for d in ctx.drafts if d.kind == "debt_purchase"):
@@ -1562,7 +1635,7 @@ class AIAgent:
         if box_price and box_price > 0:
             price = box_price / (p.pack if p.pack > 1 else 1)
         last_used = False
-        if price is None and box_price is None:              # narx aytilmadi: oxirgi narx
+        if price is None and box_price is None and not is_new:   # narx aytilmadi: oxirgi narx
             last = await self._wh.last_price(p.name)
             if last:
                 price, last_used = last, True
@@ -1575,6 +1648,8 @@ class AIAgent:
                    "boxes": q if box else 0.0, "pack": p.pack, "iso": day.isoformat()}
         if last_used:
             payload["last_price"] = True
+        if is_new:
+            payload["new_product"] = True
         if self._is_cash(ctx, payment):
             payload["cash"] = True
         res = await self._store_draft(ctx, "inflow", payload, _clean(supplier, 60), future)
@@ -2915,6 +2990,30 @@ class AIAgent:
                     ctx.drafts.remove(d)
                 else:
                     payload["no_inflow"] = True             # boshqa do'kondan alohida kirim — ikki marta yozilmasin
+            if not items and not payload.get("no_inflow"):
+                lines = CI.parse_lines(desc, canon)
+                if len(lines) == 1 and lines[0].qty:
+                    line = lines[0]
+                    catalog = await self._wh.catalog()
+                    found, cands = self._match_product(line.query, catalog)
+                    if not (contains_any(normalize_query(line.query), cands) or is_staple_query(line.query)):
+                        cands = search_products(line.query, cands, limit=PICK_HITS, cutoff=0.7)   # faqat juda o'xshash
+                    if found is None and cands:
+                        units = {p.name: p.unit for p in catalog}
+                        return await self._product_pick(
+                            ctx, "draft_store_purchase",
+                            {"store": canon, "amount": amount, "description": description, "date": date,
+                             "payment": payment}, cands, param="description",
+                            values=[f"{c} {_n(line.qty)} {units[c]}" for c in cands])
+                    if found is None and line.unit and _new_name(line.query):
+                        if self._is_cash(ctx, payment):     # naqd: faqat Приход (yangi tovar bilan)
+                            return await self._w_inflow(ctx, product=line.query, quantity=line.qty,
+                                                        price_per_unit=value / line.qty, supplier=canon or store,
+                                                        date=date, payment="cash", unit=line.unit,
+                                                        new_product="yes")
+                        payload["new_item"] = {"name": _new_name(line.query), "unit": _new_unit(line.unit)}
+                        payload["description"] = f"{_new_name(line.query)} {_n(line.qty)} {line.unit}"
+                        payload["items_text"] = f"{_new_name(line.query)} — {_n(line.qty)} {line.unit}"
             if items and not payload.get("no_inflow"):
                 payload["credit_items"] = [i.name for i in items]
                 payload["items_text"] = ", ".join(f"{pn(ctx.lang, i.name)} — {_n(i.qty)} {pu(ctx.lang, i.unit)}"
@@ -3414,6 +3513,9 @@ class AIAgent:
         except Exception as e:
             logger.exception("AI vositasi xatosi: %s", name)
             return {"error": type(e).__name__}
+        if (not trusted and name in _PRODUCT_TOOLS and isinstance(result, dict)
+                and result.get("error") == "ambiguous" and result.get("candidates")):
+            result = await self._product_pick(ctx, name, dict(allowed), result["candidates"], quiet)
         result = self._paginate(name, result, ctx, allowed)
         text = json.dumps(result, ensure_ascii=False, default=str)
         return result if len(text) < 12000 else {"truncated": text[:12000]}
@@ -3558,6 +3660,9 @@ class AIAgent:
             f"do not guess: reply in {language} with 2-3 short friendly lines — what was not understood, then exactly "
             "how to phrase THAT command, based on what they tried to say, with 1-2 concrete examples. Nothing else. "
             f"Phrasings for this role: {voice_guide.phrasings(t, role)}\n"
+            "PRODUCTS: pass the product words exactly as said (handle sizes like «12.8 lik ruchka», staple codes like "
+            "«ef 15 skoba»); the bot normalizes them and shows choice buttons — never ask which product. If an "
+            "arrival is for a product that is not in the catalog, still call draft_inflow (with `unit`).\n"
             "LANGUAGE: if the user asks to switch the language, call change_language at once.\n"
             "Product names: tool results include `display_name` in the user's language — ALWAYS show display_name "
             "(never the raw sheet name unless asked). If a tool result contains `message`, relay it to the user "

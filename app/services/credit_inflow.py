@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
+from app.services.product_query import is_staple_query, normalize_query, staple_code
 from app.services.i18n_names import contains_any, exact_any, fuzzy_any, localize_product_name, pn, pu
 from app.services.resolve import canonical_unit, is_known_unit
 from app.services.search import exact_match, normalize
@@ -91,6 +92,11 @@ def match(query: str, catalog: Sequence[Any]) -> Any:
     """Katalogdagi YAGONA ishonchli mos mahsulot yoki None (noaniq bo'lsa ham None)."""
     names = [p.name for p in catalog]
     by = {p.name: p for p in catalog}
+    query = normalize_query(query)
+    if is_staple_query(query) and staple_code(query):
+        code = staple_code(query)
+        same = [n for n in names if is_staple_query(n) and staple_code(n) == code]
+        return by[same[0]] if len(same) == 1 else None
     hit = exact_match(query, names) or exact_any(query, names)
     if hit:
         return by[hit]

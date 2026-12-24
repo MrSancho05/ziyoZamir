@@ -257,6 +257,16 @@ async def main() -> None:
             await migrate_catalog(warehouse, warehouse.registry, KV(db))
         except Exception:
             logging.exception("📦 Kanonik katalog migratsiyasi bajarilmadi (keyingi ishga tushishda qayta)")
+        try:                                         # 🧹 «Статус» ustuni turi + bir martalik tozalash
+            from app.services import data_fix
+            await sheets.run(data_fix.fix_status_columns_sync, sheets.spreadsheet)
+        except Exception:
+            logging.exception("«Статус» ustuni turini tuzatib bo'lmadi")
+        try:
+            from app.services import data_fix
+            await data_fix.run_cleanup(warehouse, KV(db), db)
+        except Exception:
+            logging.exception("🧹 Ma'lumot tozalash bajarilmadi (keyingi ishga tushishda qayta)")
         try:                                         # 💵 barcha pul ustunlari `#,##0" uzs"` (idempotent, formulalar saqlanadi)
             from app.services import sheet_format
             await sheet_format.retrofit(warehouse)

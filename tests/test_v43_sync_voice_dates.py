@@ -128,7 +128,8 @@ class Sync(Base):
 
     def test_unknown_product_only_debt(self):
         c = self.tool("draft_store_purchase", store="Mobaks", amount="70 000", description="Televizor 1 dona")
-        self.assertIn(T["pc_t_debt"], c.drafts[0].card)
+        self.assertIn("Televizor", c.drafts[0].card)
+        c.drafts[0].payload.pop("new_item")            # «💳 Faqat qarz yozilsin»
         self.do(c.drafts[0])
         self.assertEqual((len(self.purchases()), self.arrivals(), self.debt()), (1, [], 70000))
 

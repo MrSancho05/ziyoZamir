@@ -14,6 +14,7 @@ import logging
 import secrets
 import time
 from datetime import date, datetime
+from app.services.i18n_names import localize_unit
 from app.services.textfix import drop_zero_skipped
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Tuple
@@ -94,6 +95,11 @@ def purchase_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
         row.append(InlineKeyboardButton(text=t["pc_btn_credit" if draft.payload.get("cash") else "pc_btn_cash"],
                                         callback_data=AiCb(a="cs", d=draft.id).pack()))
     kb.inline_keyboard.insert(1, row)
+    if draft.payload.get("new_product") or draft.payload.get("new_item"):
+        kb.inline_keyboard[0][0].text = t["np_btn_ok"]
+    if draft.payload.get("new_item"):               # ➕ tovarsiz, faqat do'kon qarzi
+        kb.inline_keyboard.insert(1, [InlineKeyboardButton(text=t["np_btn_debt_only"],
+                                                           callback_data=AiCb(a="od", d=draft.id).pack())])
     return kb
 
 
@@ -315,6 +321,21 @@ async def arrival_report(t: Dict[str, str], user: User, bot, repo, day: date, re
         else:
             lines.append(t["pc_done_linked"].format(store=escape(d.store), id=d.entry_id))
     return lines
+
+
+async def _ensure_product(warehouse, name: str, unit: str, user: User) -> None:
+    """➕ Yangi tovar (bir marta): Остатки + Справочник (RU / UZ / кирилл). Bor bo'lsa — qayta yaratilmaydi."""
+    from app.services import categories
+    from app.services.warehouse import DuplicateError
+    if warehouse is None or await warehouse.product(name, force=True) is not None:
+        return
+    catalog = await warehouse.catalog()
+    category = categories.suggest(name, [(x.name, x.category) for x in catalog]) or ""
+    try:
+        await warehouse.add_product(name, category, unit, 1.0, 0.0, by=user.full_name)
+    except DuplicateError:
+        pass
+    warehouse.invalidate()
 
 
 async def _execute_inflow(draft: Draft, t: Dict[str, str], user: User, warehouse, flows, settings, bot, repo, debts,
@@ -629,6 +650,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         raise DraftFailed(t["pc_ask_store"])
     if kind == "to_cash":
         return await _execute_to_cash(draft, t, warehouse, debts, shop)
+    if kind == "debt_purchase" and p.get("new_item"):       # qarz yozuvidan oldin: «Приход» tovarni topsin
+        await _ensure_product(warehouse, p["new_item"]["name"], p["new_item"]["unit"], user)
     if kind == "debt_purchase" and p.get("cash"):   # 💵 naqd — FAQAT Приход
         return await _execute_cash_purchase(t, user, warehouse, flows, settings, bot, repo,
                                             date.fromisoformat(p["iso"]), p)
@@ -769,6 +792,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             raise DraftFailed(t["ai_fail_exists"].format(name=escape(p["name"])))
         cache_bus.invalidate_all()
         return t["ai_done_category"]
+    if kind == "inflow" and p.get("new_product"):
+        await _ensure_product(warehouse, p["name"], p["unit"], user)
     product = None
     if kind in ("inflow", "outflow", "adjust"):
         product = await warehouse.product(p["name"], force=True)
@@ -1156,6 +1181,11 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
             draft.ask_store = True
         await _redraw(callback, t, draft)
         return
+    if callback_data.a == "od" and draft.payload.get("new_item"):      # 💳 faqat qarz — karta joyida
+        draft.payload.pop("new_item", None)
+        await callback.answer()
+        await _redraw(callback, t, draft)
+        return
     if callback_data.a == "ok" and PC.needs_store(draft):
         await callback.answer(_no_tags(t["pc_ask_store"]), show_alert=True)
         return
@@ -1389,8 +1419,8 @@ async def send_picks(message: Message, t: Dict[str, str], user_id: int, picks: L
             await message.answer(t["store_near_q"].format(raw=escape(pk["raw"]), canonical=escape(pk["canon"])),
                                  reply_markup=store_pick_kb(t, key, pk))
             continue
-        if pk.get("text"):                               # 👷 bir xil / o'xshash ismli ishchilar
-            await message.answer(pk["text"], reply_markup=pick_kb(t, key, pk["options"], cols=1,
+        if pk.get("text"):                               # 👷 ishchilar / 📦 mahsulotlar
+            await message.answer(pk["text"], reply_markup=pick_kb(t, key, pk.get("labels") or pk["options"], cols=1,
                                                                        icon=pk.get("icon") or "👷"))
             continue
         product = pk["args"].get("product", "")
@@ -1430,9 +1460,17 @@ async def on_pick(callback: CallbackQuery, callback_data: AiPickCb, t: Dict[str,
     args = dict(pk["args"], **{pk["param"]: choice})
     if pk.get("kind") == "store" and callback_data.i == 1:
         args.update(pk.get("new_args") or {})          # ➕ yangi do'kon: o'xshash nomga bog'lanmaydi
+    if choice == "__new__":                            # ➕ yangi tovar: aytilgan nom bilan
+        args = dict(pk["args"], new_product="yes")
     res = await ai_agent.run_tool(pk["tool"], args, ctx)
     if ctx.drafts:
         await send_drafts(callback.message, t, ctx.drafts)
+    elif ctx.picks:
+        await send_picks(callback.message, t, user.id, ctx.picks)
+    elif pk["tool"] == "search_products" and isinstance(res, dict) and res.get("matches"):
+        await callback.message.answer("\n".join(
+            f"📦 <b>{escape(str(m.get('display_name') or m.get('name')))}</b>: {_n(m.get('stock', 0))} "
+            f"{escape(localize_unit(str(m.get('unit', '')), t.get('lang_code', 'uz')))}" for m in res["matches"]))
     else:
         msg = res.get("message") if isinstance(res, dict) else None
         await callback.message.answer(escape(str(msg)) if msg else t["ai_fail_generic"])

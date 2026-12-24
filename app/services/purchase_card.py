@@ -56,7 +56,7 @@ def title(t: Dict[str, str], draft: Any) -> str:
     if p.get("cash"):
         return t["pc_t_cash"]
     if draft.kind == "debt_purchase":
-        return t["pc_t_both"] if p.get("credit_items") and not p.get("no_inflow") else t["pc_t_debt"]
+        return t["pc_t_both"] if (p.get("credit_items") or p.get("new_item")) and not p.get("no_inflow") else t["pc_t_debt"]
     return t["pc_t_both"] if goes_to_debt(draft) else t["pc_t_in"]
 
 
@@ -99,6 +99,9 @@ def render(t: Dict[str, str], draft: Any) -> str:
         lines[1] += " " + t["pc_new_store"]
     if p.get("dup_id") and goes_to_debt(draft):
         lines.append(t["pc_dup"].format(id=p["dup_id"]))
+    name = p["name"] if p.get("new_product") else (p.get("new_item") or {}).get("name")
+    if name:
+        lines.insert(0, t["np_ask"].format(name=esc(name)))
     text = "\n".join(lines)
     if p.get("future_iso"):
         from app.utils.dates import future_date_text, today_tashkent
