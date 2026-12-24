@@ -126,7 +126,7 @@ async def main() -> None:
     from app.services import boss_ledger
     boss_ledger.install(db)                            # 🔁 Boss xabarlari dedup + 🌙 «Bossga yuborilmadi» daftari
     from app.services import ai_lists, test_mode
-    await test_mode.install(db)                        # 🔕 silent_test_mode (SQLite app_settings; standart — YOQILGAN)
+    await test_mode.go_live(db)                        # 🟢 jonli rejim: eski bazadagi test holati ham o'chiriladi
     await ai_lists.install(db)                         # 📄 ro'yxat retseptlari: sahifalar / PDF / CSV muddatsiz
     debts = SupplierDebtService(sheets, db, settings.timezone)
     try:

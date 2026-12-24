@@ -67,12 +67,13 @@ async def open_second(message: Message, t: Dict[str, str], user: User, state: FS
     await state.clear()
     key = "menu_manage_title" if user.role == Role.ADMIN else "menu_more_title"
     await message.answer(t[key], reply_markup=second_menu_kb(t, user.role, user.real_role))
-    if user.role == Role.ADMIN and has_permission(user.role, Permission.MANAGE_USERS):
-        text, kb = test_mode_card(t)                 # 🔕 Test rejimi — bitta bosishda yoqish / o'chirish
+    from app.services import test_mode
+    if test_mode.is_on() and user.role == Role.ADMIN and has_permission(user.role, Permission.MANAGE_USERS):
+        text, kb = test_mode_card(t)                 # jonli rejimda hech qachon ko'rinmaydi (go_live)
         await message.answer(text, reply_markup=kb)
 
 
-# ---------------- 🔕 Test rejimi (Admin): Bossga real vaqt xabarlari ----------------
+# ---------------- ichki sinov kartasi (router ga ulanmagan — foydalanuvchi ocha olmaydi) ----------------
 def test_mode_card(t: Dict[str, str]):
     from app.services import test_mode
     on = test_mode.is_on()
@@ -82,7 +83,6 @@ def test_mode_card(t: Dict[str, str]):
     return text, kb
 
 
-@router.message(Command("test_mode"))
 async def test_mode_cmd(message: Message, t: Dict[str, str], user: User) -> None:
     if not has_permission(user.role, Permission.MANAGE_USERS):
         await message.answer(t["no_permission"])
@@ -91,7 +91,6 @@ async def test_mode_cmd(message: Message, t: Dict[str, str], user: User) -> None
     await message.answer(text, reply_markup=kb)
 
 
-@router.callback_query(MnCb.filter(F.a == "tm"))
 async def test_mode_toggle(callback: CallbackQuery, t: Dict[str, str], user: User) -> None:
     from app.services import test_mode
     if not has_permission(user.role, Permission.MANAGE_USERS):

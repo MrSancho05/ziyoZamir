@@ -1,13 +1,7 @@
-"""🔕 Test rejimi (`silent_test_mode`): sinov paytida Bossga real vaqtdagi operatsion xabarlar yuborilmaydi.
+"""🟢 Bot jonli (production) rejimda: `main.py` har ishga tushishda `go_live()` ni chaqiradi.
 
-* Saqlanadi: SQLite `app_settings` (key / value) — bot qayta ishga tushsa ham holat o'zgarmaydi.
-  Birinchi ishga tushishda (yozuv yo'q) — YOQILGAN (`DEFAULT = True`).
-* YOQILGAN: kirim, chiqim, oziq-ovqat, boshqa xarajat, qarz, mahsulot / do'kon tahriri, o'chirishlar tasdiqlanganda
-  Boss (va Admin nusxasi, sklad / admin ogohlantirishlari) real vaqtda HECH NARSA olmaydi —
-  `notify.boss_muted()` shu yerdan o'qiydi. Rejalashtirilgan kunlik hisobotlar (`OpsScheduler`, `ReportScheduler`
-  — `notify.scheduled_task()` belgisi bilan) va ataylab «📤 Bossga yuborish» tugmalari odatdagidek ishlaydi.
-* O'CHIRILGAN: hamma real vaqt xabarlari darhol qaytadi (kod o'zgartirilmaydi).
-Boshqarish: Admin «🛠 Boshqaruv» dagi tugma yoki /test_mode buyrug'i."""
+Eski «jim sinov» holati (`silent_test_mode`) foydalanuvchiga ochiq emas: buyruq va tugma ro'yxatdan o'tkazilmaydi,
+serverdagi bazada saqlanib qolgan yoqilgan holat ham majburan o'chiriladi. Modul faqat ichki testlar uchun qoldi."""
 from __future__ import annotations
 
 import logging
@@ -34,6 +28,12 @@ async def install(db) -> bool:
         _on = str(row["value"]).strip() in ("1", "true", "True", "on")
     logger.info("🔕 Test rejimi: %s", "YOQILGAN" if _on else "o'chirilgan")
     return _on
+
+
+async def go_live(db) -> None:
+    """Production: saqlangan holatdan qat'i nazar o'chiradi (barcha real vaqt xabarlari yuboriladi)."""
+    await install(db)
+    await set_on(False)
 
 
 def is_on() -> bool:
