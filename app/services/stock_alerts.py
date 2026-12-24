@@ -1,5 +1,8 @@
 """📦 Sklad nazoratchisiga darhol PDF xabarlar (+ Admin nusxasi):
 
+0. 🚨 Chiqimdan keyin DARHOL (`immediate`): qoldiqni kamaytirgan har qanday amaldan so'ng ta'sirlangan
+   mahsulotlardan bittasi ham `qoldiq ≤ Мин. остаток` yoki `≤ 0` bo'lsa — barcha tanqislar PDF i FAQAT faol
+   sklad nazoratchilariga, Admin(lar)ga qisqa tasdiq (yetib bormasa — sabab + zaxira PDF).
 1. ⚠️ Yangi tanqis mahsulot — biror mahsulot `Мин. норматив` dan pastga tushib, tanqislar ro'yxatiga YANGI kirsa
    (📤 Расход, ⚖️ manfiy tuzatish, Мин. норматив o'zgarishi yoki jadvalda qo'lda tahrir — katalog qayta
    o'qilganda aniqlanadi). Butun tanqis ro'yxati `tanqis_mahsulotlar.pdf` bo'lib yuboriladi, izohda — yangilari.
@@ -14,17 +17,19 @@ from __future__ import annotations
 from app.utils.formatting import format_qty
 import asyncio
 import logging
+import time
 from datetime import datetime
 from app.services.textfix import esc as escape
 from typing import Dict, List, Optional, Sequence
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BufferedInputFile
 
 from app.core.permissions import Role
 from app.locales.texts import get_texts
 from app.models import DeficitItem
-from app.services.i18n_names import localize_product_name
+from app.services.i18n_names import localize_product_name, localize_unit
 from app.services.notify import boss_muted
 
 logger = logging.getLogger(__name__)
@@ -40,12 +45,57 @@ def _pdf(products, catalog, t: Dict[str, str], lang: str, title: str, tz) -> byt
     return build_pdf(build_rows(_items(products), catalog, lang), t, title, tz)
 
 
+def _key(name: str) -> str:
+    return " ".join(str(name).split()).casefold()
+
+
+def is_critical(p) -> bool:
+    """Tugagan (qoldiq ≤ 0) yoki tanqis (qoldiq ≤ Мин. остаток)."""
+    return float(p.stock or 0) <= 0 or bool(p.is_low)
+
+
+def critical_sorted(catalog: Sequence, affected: set) -> List:
+    """Hozirgina tushganlar -> tugaganlar -> qoldiq/norma nisbati eng pastlari."""
+    def order(p):
+        stock, norm = float(p.stock or 0), float(p.min_stock or 0)
+        return (_key(p.name) not in affected, stock > 0, stock / norm if norm > 0 else 0.0, stock, p.name.casefold())
+    return sorted([p for p in catalog if is_critical(p)], key=order)
+
+
+def critical_pdf(products: Sequence, affected: set, t: Dict[str, str], lang: str, tz) -> bytes:
+    """📄 «Tanqis mahsulotlar»: № | nomi | qoldiq | min. norma | yetishmaydi | holati; hozirgina tushganlar ajratilgan."""
+    from app.services.reports.executive import Pill, build_exec_pdf
+    rows, colors_, red = [], {}, []
+    out_n = 0
+    for i, p in enumerate(products):
+        stock, norm = max(float(p.stock or 0), 0.0), max(float(p.min_stock or 0), 0.0)
+        unit = localize_unit(p.unit, lang)
+        kind = "out" if stock <= 0 else "low"
+        out_n += kind == "out"
+        name = localize_product_name(p.name, lang)
+        if _key(p.name) in affected:
+            colors_[i] = "#FFE08A"
+            red.append((i, 1))
+            name = f"» {name} ({t['cr_just']})"
+        rows.append([str(i + 1), name, f"{format_qty(stock)} {unit}", f"{format_qty(norm)} {unit}",
+                     f"{format_qty(max(0.0, norm - stock))} {unit}",
+                     Pill(kind, t["cr_out" if kind == "out" else "cr_low"])])
+    return build_exec_pdf(
+        t["cr_title"], t["cr_summary"].format(n=len(rows), out=out_n),
+        sections=[{"headers": ["№", t["cr_col_name"], t["cr_col_stock"], t["cr_col_min"], t["cr_col_short"],
+                               t["cr_col_status"]], "rows": rows, "widths": [24, 207, 76, 76, 76, 80],
+                   "right_cols": (2, 3, 4), "row_colors": colors_, "red_cells": red}],
+        tz=tz, page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"), footer_note=t["cr_legend"])
+
+
 DEBOUNCE = 180.0                       # ketma-ket chiqimlar: 3 daqiqa ichidagilar bitta PDF bo'lib boradi
 
 
 class StockAlerts:
-    def __init__(self, bot: Bot, repo, tz, warehouse=None, debounce: float = DEBOUNCE) -> None:
+    def __init__(self, bot: Bot, repo, tz, warehouse=None, debounce: float = DEBOUNCE, admin_ids=()) -> None:
         self._bot, self._repo, self._tz = bot, repo, tz
+        self._admin_ids = tuple(sorted(admin_ids or ()))
+        self._alerted: Dict[str, float] = {}           # darhol PDF ketganlar — 3 daqiqalik PDF takrorlamasin
         self._wh = warehouse
         self._debounce = debounce
         self._queued: Dict[str, tuple] = {}
@@ -75,7 +125,8 @@ class StockAlerts:
             except Exception:
                 logger.warning("Katalogni yangilab bo'lmadi — oxirgi nusxa bilan", exc_info=True)
         low = {" ".join(p.name.split()).casefold() for p in catalog if p.is_low}
-        still = [p for p, _m in items if " ".join(p.name.split()).casefold() in low]
+        recent = time.monotonic() - max(self._debounce * 2, 600.0)
+        still = [p for p, _m in items if _key(p.name) in low and self._alerted.get(_key(p.name), -1e18) < recent]
         if not still:
             return
         from app.services.notify import mute_boss
@@ -110,6 +161,108 @@ class StockAlerts:
                 logger.warning("PDF xabarni %s ga yuborib bo'lmadi", u.id, exc_info=True)
         return sent
 
+    async def _active(self, role: Role) -> Dict[int, object]:
+        try:
+            return {u.id: u for u in await self._repo.list_by_role(role) if getattr(u, "is_active", True)}
+        except Exception:
+            logger.exception("Qabul qiluvchilarni o'qib bo'lmadi: %s", role)
+            return {}
+
+    async def immediate(self, names: Sequence[str], actor=None) -> int:
+        """🚨 Chiqimdan keyin darhol. `names` — qoldig'i kamaygan mahsulotlar. Qaytaradi: PDF olgan skladchilar.
+        Hech qachon xato otmaydi: chiqim yozilgan, xabar muammosi uni buzmaydi."""
+        try:
+            return await self._immediate(names, actor)
+        except Exception:
+            logger.exception("🚨 Tanqis mahsulot PDF xabarini yuborib bo'lmadi")
+            return 0
+
+    async def _immediate(self, names: Sequence[str], actor) -> int:
+        from app.services.notify import test_muted
+        if self._wh is None or self._bot is None or self._repo is None:
+            return 0
+        catalog = await self._wh.catalog(force=True)
+        wanted = {_key(n) for n in names}
+        affected = [p for p in catalog if _key(p.name) in wanted and is_critical(p)]
+        if not affected or test_muted():
+            return 0
+        now = time.monotonic()
+        for p in affected:
+            self._alerted[_key(p.name)] = now
+        keys = {_key(p.name) for p in affected}
+        critical = critical_sorted(catalog, keys)
+        out_n = sum(1 for p in critical if float(p.stock or 0) <= 0)
+        first = next(p for p in critical if _key(p.name) in keys)
+        files: Dict[str, bytes] = {}
+
+        async def send_pdf(uid: int, lang: str, caption: str) -> None:
+            t = get_texts(lang)
+            if lang not in files:
+                files[lang] = await asyncio.to_thread(critical_pdf, critical, keys, t, lang, self._tz)
+            await self._bot.send_document(uid, BufferedInputFile(files[lang], filename=t["sa_deficit_file"]),
+                                          caption=caption[:1024])
+
+        def caption_for(t, lang) -> str:
+            unit = escape(localize_unit(first.unit, lang), quote=False)
+            return t["cr_caption"].format(name=escape(localize_product_name(first.name, lang), quote=False),
+                                          stock=format_qty(max(float(first.stock or 0), 0)), unit=unit,
+                                          min=format_qty(first.min_stock or 0))
+
+        keepers = await self._active(Role.STOREKEEPER)
+        sent: set = set()
+        failed: List[str] = []
+        for uid, u in keepers.items():
+            try:
+                await send_pdf(uid, u.lang, caption_for(get_texts(u.lang), u.lang))
+                sent.add(uid)
+            except TelegramAPIError as exc:
+                failed.append(f"{getattr(u, 'full_name', uid)}: {exc}")
+                logger.warning("Tanqis PDF skladchi %s ga yetmadi: %s", uid, exc)
+            except Exception as exc:
+                failed.append(f"{getattr(u, 'full_name', uid)}: {type(exc).__name__}")
+                logger.exception("Tanqis PDF skladchi %s ga yuborilmadi", uid)
+
+        admins = await self._active(Role.ADMIN)
+        admin_ids = self._admin_ids or tuple(admins)
+        for uid in admin_ids:
+            user = admins.get(uid) or keepers.get(uid)
+            lang = getattr(user, "lang", "uz")
+            t = get_texts(lang)
+            summary = t["cr_admin_summary"].format(
+                name=", ".join(escape(localize_product_name(p.name, lang), quote=False) for p in affected)[:600],
+                n=len(critical), out=out_n)
+            try:
+                if sent and not failed:
+                    if uid not in sent:
+                        await self._bot.send_message(uid, f"{t['cr_admin_ok']}\n{summary}")
+                    continue
+                reason = t["cr_no_keeper"] if not keepers else t["cr_failed"].format(
+                    reason=escape("; ".join(failed), quote=False)[:600])
+                if uid in sent:
+                    await self._bot.send_message(uid, f"{reason}\n{summary}")
+                else:
+                    try:
+                        await send_pdf(uid, lang, f"{reason}\n{summary}")
+                    except Exception:
+                        logger.warning("Zaxira PDF %s ga yetmadi", uid, exc_info=True)
+                        await self._bot.send_message(uid, f"{reason}\n{summary}")
+            except Exception:
+                logger.warning("Admin %s ga xabar yetmadi", uid, exc_info=True)
+
+        # amalni bajargan odam (usta / boss) PDF ham, tasdiq ham olmasa — qisqa matnli ogohlantirish
+        if actor is not None and actor.id not in sent and actor.id not in admin_ids and actor.id not in keepers:
+            t = get_texts(actor.lang)
+            lines = [t["wh_low_title"], ""] + [t["wh_low_line"].format(
+                name=escape(localize_product_name(p.name, actor.lang), quote=False),
+                stock=format_qty(max(float(p.stock or 0), 0)),
+                unit=escape(localize_unit(p.unit, actor.lang), quote=False), min=format_qty(p.min_stock or 0))
+                for p in affected]
+            try:
+                await self._bot.send_message(actor.id, "\n".join(lines))
+            except Exception:
+                logger.warning("Kam qoldiq xabarini %s ga yuborib bo'lmadi", actor.id)
+        return len(sent)
+
     async def on_deficit(self, new: Sequence, catalog: Sequence) -> int:
         """⚠️ `new` — tanqisga YANGI kirgan mahsulotlar; PDF — hozirgi barcha tanqislar."""
         if not new:
@@ -132,7 +285,6 @@ class StockAlerts:
 
         def build(t, lang):
             from app.services.categories import label as cat_label
-            from app.services.i18n_names import localize_unit
             caption = t["sa_new_caption"].format(
                 name=escape(localize_product_name(product.name, lang), quote=False),
                 cat=escape(cat_label(product.category, lang) if product.category else "—", quote=False),

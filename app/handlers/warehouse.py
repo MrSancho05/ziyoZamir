@@ -882,13 +882,8 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
     except Exception:
         logger.exception("flows_store ni yangilab bo'lmadi")
 
-    try:
-        low = await warehouse.low_stock([it["name"] for it in cart])
-    except Exception:
-        logger.exception("Qoldiqni tekshirib bo'lmadi")
-        low = []
-    if low:
-        await _send_low_alert(bot, repo, user, low)
+    if flow == FLOW_OUT:                                     # faqat qoldiq kamayganda (📤 Расход)
+        await _send_low_alert(bot, repo, user, [it["name"] for it in cart], warehouse)
 
 
 async def _credit_result(target: Message, t: Dict[str, str], user: User, arrival, settings: Settings, bot: Bot,
@@ -903,23 +898,11 @@ async def _credit_result(target: Message, t: Dict[str, str], user: User, arrival
         await target.answer(t["wh_credit_unpriced"])
 
 
-async def _send_low_alert(bot: Bot, repo: UserRepository, user: User, low: List[Product]) -> None:
-    from app.services.notify import boss_muted, test_muted
-    recipients: Dict[int, User] = {user.id: user}
-    # 🔕 Test rejimi: faqat amalni bajargan odam ko'radi (passiv qabul qiluvchilarga yuborilmaydi)
-    roles = () if test_muted() else (Role.STOREKEEPER,) if boss_muted() else (Role.ADMIN, Role.STOREKEEPER)
-    for role in roles:
-        for u in await repo.list_by_role(role):
-            recipients.setdefault(u.id, u)
-    for u in recipients.values():
-        tt = get_texts(u.lang)
-        lines = [tt["wh_low_title"], ""] + [
-            tt["wh_low_line"].format(name=pn(tt, p.name), stock=_n(p.stock), unit=pu(tt, p.unit),
-                                     min=_n(p.min_stock)) for p in low]
-        try:
-            await bot.send_message(u.id, "\n".join(lines))
-        except Exception:
-            logger.warning("Kam qoldiq xabarini %s ga yuborib bo'lmadi", u.id)
+async def _send_low_alert(bot: Bot, repo: UserRepository, user: User, names: List[str], warehouse) -> None:
+    """🚨 Qoldiq kamaygandan keyin DARHOL: skladchiga PDF, Admin ga tasdiq (xato bo'lsa ham chiqim saqlanadi)."""
+    from app.services.stock_alerts import StockAlerts
+    alerts = getattr(warehouse, "stock_alerts", None) or StockAlerts(bot, repo, None, warehouse=warehouse)
+    await alerts.immediate(names, user)
 
 
 # ---------------- bekor qilish ----------------
@@ -2434,7 +2417,8 @@ async def _ask_adj(target: Message, t: Dict[str, str], state: FSMContext, produc
 
 @router.message(WhSt.ed_adj, F.text)
 async def adjust_text(message: Message, t: Dict[str, str], state: FSMContext,
-                      warehouse: WarehouseService) -> None:
+                      warehouse: WarehouseService, bot: Optional[Bot] = None,
+                      repo: Optional[UserRepository] = None, user: Optional[User] = None) -> None:
     """+N — «Приход» ga tuzatish qatori, -N — «Расход» ga (qoldiq manfiy bo'lib qolmaydi)."""
     raw = (message.text or "").strip()
     value = parse_number(raw)
@@ -2470,6 +2454,8 @@ async def adjust_text(message: Message, t: Dict[str, str], state: FSMContext,
         logger.exception("Qoldiqni to'g'rilab bo'lmadi")
         await message.answer(t["wh_save_error"])
         return
+    if value < 0:                                            # ⚖️ manfiy tuzatish — qoldiq kamaydi
+        await _send_low_alert(bot, repo, user, [product.name], warehouse)
     delta = ("+" if value > 0 else "−") + _n(abs(value))
     await message.answer(t["wh_adj_done"].format(name=pn(t, product.name), old=_n(product.stock), new=_n(new_stock),
                                                  unit=pu(t, product.unit), delta=delta, sheet=escape(sheet),

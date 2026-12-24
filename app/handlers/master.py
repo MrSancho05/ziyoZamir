@@ -323,10 +323,9 @@ async def confirm(callback: CallbackQuery, t: Dict[str, str], user: User, state:
         except Exception:
             logger.exception("flows_store ni yangilab bo'lmadi")
     try:
-        low = await warehouse.low_stock([p.name])
-        if low and repo is not None:
+        if repo is not None:
             from app.handlers.warehouse import _send_low_alert
-            await _send_low_alert(bot, repo, user, low)
+            await _send_low_alert(bot, repo, user, [p.name], warehouse)
     except Exception:
         logger.exception("Usta: qoldiq ogohlantirishini yuborib bo'lmadi")
 

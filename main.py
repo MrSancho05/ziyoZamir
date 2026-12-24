@@ -167,7 +167,8 @@ async def main() -> None:
         logging.exception("«Ответственные» ni yangilab bo'lmadi")
 
     # 📦 Sklad nazoratchisiga darhol PDF: ⚠️ yangi tanqis mahsulot va 🆕 yangi mahsulot (+ Admin nusxasi)
-    stock_alerts = StockAlerts(bot, repo, settings.timezone, warehouse=warehouse)
+    stock_alerts = StockAlerts(bot, repo, settings.timezone, warehouse=warehouse, admin_ids=settings.admin_ids)
+    warehouse.stock_alerts = stock_alerts            # 🚨 chiqimdan keyin darhol PDF
     warehouse.deficit_tracker = DeficitTracker()
     warehouse.deficit_tracker.listener = stock_alerts.queue_deficit   # ⏱ 3 daqiqa: bitta yangilangan PDF
     warehouse.on_new_product = stock_alerts.on_new_product

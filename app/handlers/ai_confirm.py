@@ -236,13 +236,8 @@ async def _sync_days(days: List[Optional[date]], flows, settings: Settings) -> N
 
 
 async def _low_alert(names, warehouse, bot, repo, user) -> None:
-    try:
-        low = await warehouse.low_stock(names)
-    except Exception:
-        logger.exception("Qoldiqni tekshirib bo'lmadi")
-        low = []
-    if low and bot is not None and repo is not None:
-        await _send_low_alert(bot, repo, user, low)
+    if bot is not None and repo is not None:
+        await _send_low_alert(bot, repo, user, list(names), warehouse)
 
 
 async def _shop_audit_notice(bot, repo, user: User, day: date, old: int, new: int, reason: str) -> int:
@@ -308,7 +303,6 @@ async def after_inflow(warehouse, flows, settings, items, rows, day: date, bot, 
         except Exception:
             logger.exception("Narxsiz kirimlarni moslab bo'lmadi")
     await _sync_days([day], flows, settings)
-    await _low_alert([i.name for i in items], warehouse, bot, repo, user)
 
 
 async def arrival_report(t: Dict[str, str], user: User, bot, repo, day: date, res) -> List[str]:
@@ -830,7 +824,8 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         except NotFoundError:
             raise DraftFailed(t["wh_not_in_catalog"])
         await _sync_days([today], flows, settings)
-        await _low_alert([p["name"]], warehouse, bot, repo, user)
+        if _delta < 0:
+            await _low_alert([p["name"]], warehouse, bot, repo, user)
         return t["ai_done_adjust"].format(stock=_n(new_stock), unit=escape(product.unit))
 
     if kind in ("del_in", "del_out", "edit_in", "edit_out"):
@@ -879,7 +874,11 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
                 logger.exception("Narxsiz kirimlarni moslab bo'lmadi")
         new_day = _day((p.get("fields") or {}).get("iso", ""))
         await _sync_days([old_day, new_day], flows, settings)
-        await _low_alert([p["name"]], warehouse, bot, repo, user)
+        fields = p.get("fields") or {}                      # qoldiq kamaydimi: kirim o'chdi / kamaydi, chiqim oshdi
+        change = float(fields["qty"]) - float(expect.get("qty") or 0) if "qty" in fields else 0.0
+        if kind == "del_in" or (kind == "edit_in" and (change < 0 or "name" in fields)) or (
+                kind == "edit_out" and (change > 0 or "name" in fields)):
+            await _low_alert([n for n in (p["name"], fields.get("name")) if n], warehouse, bot, repo, user)
         return detail
 
     if kind == "product":
