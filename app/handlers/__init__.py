@@ -22,6 +22,7 @@ from app.handlers import (
     roles,
     shop,
     start,
+    stock_manage,
     voice,
     warehouse,
     workers,
@@ -34,6 +35,7 @@ router.include_routers(
     workers.router,     # 👷 Ishchilar: qo'shish / o'chirish (Boss, Admin, Sklad) — joriy oy bloki
     linking.router,     # 🔗 Usta / Ishchini jadvaldagi ismga bog'lash + ➕ yaratish (Admin)
     profile.router,     # 📱 telefonni tasdiqlash (request_contact) / Admin: telefonni tahrirlash
+    stock_manage.router,  # ⚙️ Tanqislarni boshqarish (Skladchi, Admin, Boss)
     master.router,      # 🧰 Usta: faqat 3 tugma va o'z chiqimi (boshqa bo'limlardan OLDIN)
     debt_manage.router,   # 🏪 / 💳 tugmali CRUD (Boss, Admin) — AI siz
     menus.router,       # 🧸 ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 / 💳 / 📊 / 💰 / 📅

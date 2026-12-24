@@ -235,9 +235,9 @@ async def _sync_days(days: List[Optional[date]], flows, settings: Settings) -> N
             logger.exception("flows_store ni yangilab bo'lmadi: %s", d)
 
 
-async def _low_alert(names, warehouse, bot, repo, user) -> None:
+async def _low_alert(names, warehouse, bot, repo, user, consumed: bool = True) -> None:
     if bot is not None and repo is not None:
-        await _send_low_alert(bot, repo, user, list(names), warehouse)
+        await _send_low_alert(bot, repo, user, list(names), warehouse, consumed)
 
 
 async def _shop_audit_notice(bot, repo, user: User, day: date, old: int, new: int, reason: str) -> int:
@@ -878,7 +878,9 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         change = float(fields["qty"]) - float(expect.get("qty") or 0) if "qty" in fields else 0.0
         if kind == "del_in" or (kind == "edit_in" and (change < 0 or "name" in fields)) or (
                 kind == "edit_out" and (change > 0 or "name" in fields)):
-            await _low_alert([n for n in (p["name"], fields.get("name")) if n], warehouse, bot, repo, user)
+            # 🔊 faqat chiqim ko'paysa / mahsuloti almashsa — sarf; kirimni tuzatish yashirishni bekor qilmaydi
+            await _low_alert([n for n in (p["name"], fields.get("name")) if n], warehouse, bot, repo, user,
+                             consumed=kind == "edit_out")
         return detail
 
     if kind == "product":

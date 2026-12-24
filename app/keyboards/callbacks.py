@@ -143,3 +143,11 @@ class LnCb(CallbackData, prefix="ln"):
     p: int = 0
     r: int = 0
     h: str = ""
+
+
+class SmCb(CallbackData, prefix="sm"):
+    """⚙️ Tanqislarni boshqarish: a = list | hid | item | s7 | s30 | mute | norm | on | close;
+    k — mahsulot kalitining qisqa xeshi, i — sahifa."""
+    a: str
+    k: str = ""
+    i: int = 0

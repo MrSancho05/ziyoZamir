@@ -39,6 +39,8 @@ from app.services.digest import (
     unpriced_reminder_text,
 )
 from app.services.flows import FlowDelta, FlowsService
+from app.services.stock_alerts import suppressed_keys
+from app.storage.suppressions import product_key
 from app.services.notify import deliver_once, staff_recipients
 from app.services.reports.pdf import build_text_pdf
 from app.services.shop import ShopService
@@ -489,7 +491,8 @@ class OpsScheduler:
             d.unpriced_total = len(unpriced)
             d.unpriced_today = [r for r in unpriced if r.day == day]
             d.stock_value = await self._wh.stock_value()
-            d.low = await self._wh.low_items()
+            hidden = await suppressed_keys(self._wh)
+            d.low = [p for p in await self._wh.low_items() if product_key(p.name) not in hidden]
         except Exception:
             logger.exception("Ijroiya xulosasi: ombor qoldig'ini o'qib bo'lmadi")
             d.errors.append("stock")
@@ -657,7 +660,10 @@ class OpsScheduler:
         try:
             d.flows = await self._flows.summary(start, end)
             d.stock_value = await self._wh.stock_value()
-            d.low = await self._wh.low_items()
+            hidden = await suppressed_keys(self._wh)
+            low = await self._wh.low_items()
+            d.low = [p for p in low if product_key(p.name) not in hidden]
+            d.hidden_low = len(low) - len(d.low)
         except Exception:
             logger.exception("Yig'ma hisobot: ombor ma'lumotini o'qib bo'lmadi")
             d.errors.append("wh")

@@ -15,8 +15,7 @@ from app.keyboards.callbacks import (
     PageCb,
     ProductCb,
     ShopCb,
-    WkCb,
-)
+    WkCb, SmCb)
 from app.models import AttendanceDraft, User
 from app.services.attendance_grid import EXCUSED, MINUS, PLUS
 from app.utils.periods import (
@@ -66,10 +65,11 @@ def language_kb() -> InlineKeyboardMarkup:
                 [_btn("🇷🇺 Русский", LangCb(code="ru"))]])
 
 
-def inspect_menu_kb(t: dict[str, str]) -> InlineKeyboardMarkup:
+def inspect_menu_kb(t: dict[str, str], manage: bool = False) -> InlineKeyboardMarkup:
     """"Mahsulotlarni tekshirish": Barcha mahsulotlar / Tanqis mahsulotlar."""
+    extra = [[_btn(t["sm_btn_manage"], SmCb(a="list"))], [_btn(t["sm_btn_hidden_view"], SmCb(a="hid"))]] if manage else []
     return _grid([_btn(t["btn_all_products"], ProductCb(kind="all")),
-                  _btn(t["btn_deficit_products"], ProductCb(kind="def"))])
+                  _btn(t["btn_deficit_products"], ProductCb(kind="def"))], extra)
 
 
 def deficit_menu_kb(t: dict[str, str], can_download: bool, kind: str = "def",

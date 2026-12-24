@@ -2064,6 +2064,12 @@ class WarehouseService:
                 res.update({f"sqlite_{k}": v for k, v in (await registry.rename(old, new)).items()})
             except Exception:
                 logger.warning("SQLite mahsulot reyestrida nomni yangilab bo'lmadi", exc_info=True)
+        muted = getattr(self, "suppressions", None)           # 🔇 yashirish yangi nomga o'tadi
+        if muted is not None:
+            try:
+                await muted.rename(old, new)
+            except Exception:
+                logger.warning("Yashirilgan mahsulot nomini yangilab bo'lmadi", exc_info=True)
         log = getattr(self, "product_log", None)
         if log is not None and not manual:
             try:

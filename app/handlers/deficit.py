@@ -7,6 +7,7 @@ from aiogram.types import CallbackQuery, Message
 from app.config import Settings
 from app.core.permissions import Permission, has_permission
 from app.filters.permission import HasPermission
+from app.handlers.stock_manage import ROLES as ALERT_ROLES
 from app.keyboards.callbacks import MenuCb, PageCb, ProductCb
 from app.keyboards.inline import deficit_menu_kb, inspect_menu_kb, pagination_kb
 from app.locales.texts import all_texts
@@ -65,14 +66,15 @@ def _build_page_text(items: list[DeficitItem], page: int, total_pages: int,
 
 # Eski menyu tugmasi ("Tanqis mahsulotlar") Telegramda qolib ketgan bo'lsa ham ishlaydi
 @router.message(F.text.in_(all_texts("btn_deficit") | all_texts("btn_deficit_legacy")))
-async def show_inspect_menu(message: Message, t: dict[str, str]) -> None:
+async def show_inspect_menu(message: Message, t: dict[str, str], user: User) -> None:
     """"Mahsulotlarni tekshirish": Barcha mahsulotlar / Tanqis mahsulotlar."""
-    await message.answer(t["inspect_prompt"], reply_markup=inspect_menu_kb(t))
+    await message.answer(t["inspect_prompt"], reply_markup=inspect_menu_kb(t, manage=user.role in ALERT_ROLES))
 
 
 @router.callback_query(ProductCb.filter(F.kind == "menu"))
-async def back_to_inspect_menu(callback: CallbackQuery, t: dict[str, str]) -> None:
-    await callback.message.edit_text(t["inspect_prompt"], reply_markup=inspect_menu_kb(t))
+async def back_to_inspect_menu(callback: CallbackQuery, t: dict[str, str], user: User) -> None:
+    await callback.message.edit_text(t["inspect_prompt"],
+                                     reply_markup=inspect_menu_kb(t, manage=user.role in ALERT_ROLES))
     await callback.answer()
 
 

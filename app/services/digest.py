@@ -46,6 +46,7 @@ class DigestData:
     flows: Dict[str, FlowSummary] = field(default_factory=dict)
     stock_value: Optional[float] = None
     low: List[Product] = field(default_factory=list)
+    hidden_low: int = 0                                # 🔇 tanqis, lekin eslatmadan yashirilganlar
     att: Optional[PeriodStats] = None
     errors: List[str] = field(default_factory=list)   # o'qib bo'lmagan bo'limlar: shop | wh | att
     # qo'shimcha bo'limlar (jobs._collect_extras)
@@ -111,6 +112,8 @@ def _brief(t: Dict[str, str], lang: str, d: DigestData) -> str:
         if d.stock_value is not None:
             lines.append(t["dg_wh_stock"].format(value=_money(d.stock_value)))
         lines.append(t["dg_wh_low"].format(n=len(d.low)) if d.low else t["dg_wh_low_ok"])
+        if d.hidden_low:
+            lines.append(t["sm_hidden_note"].format(n=d.hidden_low))
     lines.append("")
     # 👥 davomat
     if "att" in d.errors or d.att is None or d.att.recorded_days == 0:
@@ -177,6 +180,8 @@ def _wh_detail(t: Dict[str, str], lang: str, d: DigestData) -> str:
             lines.append(f"… +{len(d.low) - 20}")
     else:
         lines.append(t["dg_wh_low_ok"].strip())
+    if d.hidden_low:
+        lines.append(t["sm_hidden_note"].format(n=d.hidden_low))
     lines += _cat_block(t, d.cat_values, period=True) + _new_block(t, d.new_products) + \
         _unpriced_block(t, d.unpriced_ctl, d.end)
     return fit_message("\n".join(lines).strip(), t["an_truncated"])

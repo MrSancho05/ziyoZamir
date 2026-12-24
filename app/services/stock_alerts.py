@@ -24,9 +24,10 @@ from typing import Dict, List, Optional, Sequence
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import BufferedInputFile
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.core.permissions import Role
+from app.keyboards.callbacks import SmCb
 from app.locales.texts import get_texts
 from app.models import DeficitItem
 from app.services.i18n_names import localize_product_name, localize_unit
@@ -62,7 +63,7 @@ def critical_sorted(catalog: Sequence, affected: set) -> List:
     return sorted([p for p in catalog if is_critical(p)], key=order)
 
 
-def critical_pdf(products: Sequence, affected: set, t: Dict[str, str], lang: str, tz) -> bytes:
+def critical_pdf(products: Sequence, affected: set, t: Dict[str, str], lang: str, tz, hidden: int = 0) -> bytes:
     """📄 «Tanqis mahsulotlar»: № | nomi | qoldiq | min. norma | yetishmaydi | holati; hozirgina tushganlar ajratilgan."""
     from app.services.reports.executive import Pill, build_exec_pdf
     rows, colors_, red = [], {}, []
@@ -85,7 +86,27 @@ def critical_pdf(products: Sequence, affected: set, t: Dict[str, str], lang: str
         sections=[{"headers": ["№", t["cr_col_name"], t["cr_col_stock"], t["cr_col_min"], t["cr_col_short"],
                                t["cr_col_status"]], "rows": rows, "widths": [24, 207, 76, 76, 76, 80],
                    "right_cols": (2, 3, 4), "row_colors": colors_, "red_cells": red}],
-        tz=tz, page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"), footer_note=t["cr_legend"])
+        tz=tz, page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"),
+        footer_note=t["cr_legend"] + (" " + t["sm_hidden_note"].format(n=hidden) if hidden else ""))
+
+
+def manage_kb(t: Dict[str, str]) -> InlineKeyboardMarkup:
+    """⚙️ Tanqislarni boshqarish — tanqis PDF / tasdiq xabari ostidagi tugma (ruxsat handlerda tekshiriladi)."""
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text=t["sm_btn_manage"], callback_data=SmCb(a="list").pack())]])
+
+
+async def suppressed_keys(warehouse) -> set:
+    """🔇 Hozir yashirilgan (mute yoki muddati o'tmagan snooze) mahsulot kalitlari. Xato bo'lsa — hech narsa
+    yashirilmaydi: ogohlantirish yo'qolgandan ko'ra ortiqchasi yaxshi."""
+    store = getattr(warehouse, "suppressions", None)
+    if store is None:
+        return set()
+    try:
+        return {s.product_key for s in await store.list_active_suppressions()}
+    except Exception:
+        logger.exception("Yashirilgan mahsulotlarni o'qib bo'lmadi")
+        return set()
 
 
 DEBOUNCE = 180.0                       # ketma-ket chiqimlar: 3 daqiqa ichidagilar bitta PDF bo'lib boradi
@@ -149,13 +170,15 @@ class StockAlerts:
                 logger.exception("Qabul qiluvchilarni o'qib bo'lmadi: %s", role)
         return list(out.values())
 
-    async def _send(self, build) -> int:
+    async def _send(self, build, manage: bool = False) -> int:
         sent = 0
         for u in await self._recipients():
             t = get_texts(u.lang)
             try:
                 data, filename, caption = await asyncio.to_thread(build, t, u.lang)
-                await self._bot.send_document(u.id, BufferedInputFile(data, filename=filename), caption=caption)
+                extra = {"reply_markup": manage_kb(t)} if manage else {}
+                await self._bot.send_document(u.id, BufferedInputFile(data, filename=filename), caption=caption,
+                                              **extra)
                 sent += 1
             except Exception:
                 logger.warning("PDF xabarni %s ga yuborib bo'lmadi", u.id, exc_info=True)
@@ -168,21 +191,33 @@ class StockAlerts:
             logger.exception("Qabul qiluvchilarni o'qib bo'lmadi: %s", role)
             return {}
 
-    async def immediate(self, names: Sequence[str], actor=None) -> int:
+    async def immediate(self, names: Sequence[str], actor=None, consumed: bool = True) -> int:
         """🚨 Chiqimdan keyin darhol. `names` — qoldig'i kamaygan mahsulotlar. Qaytaradi: PDF olgan skladchilar.
+        `consumed` — haqiqiy sarf (📤 Расход / manfiy tuzatish): yashirilgan mahsulot qayta «uyg'onadi». Yozuvni
+        tuzatish (kirimni o'chirish va h.k.) yashirishni bekor qilmaydi.
         Hech qachon xato otmaydi: chiqim yozilgan, xabar muammosi uni buzmaydi."""
         try:
-            return await self._immediate(names, actor)
+            return await self._immediate(names, actor, consumed)
         except Exception:
             logger.exception("🚨 Tanqis mahsulot PDF xabarini yuborib bo'lmadi")
             return 0
 
-    async def _immediate(self, names: Sequence[str], actor) -> int:
+    async def _immediate(self, names: Sequence[str], actor, consumed: bool) -> int:
         from app.services.notify import test_muted
         if self._wh is None or self._bot is None or self._repo is None:
             return 0
-        catalog = await self._wh.catalog(force=True)
         wanted = {_key(n) for n in names}
+        store = getattr(self._wh, "suppressions", None)
+        if consumed and store is not None:                  # 🔊 sarflanyapti — yana kerak
+            for key in wanted:
+                try:
+                    await store.clear_suppression(key)
+                except Exception:
+                    logger.exception("Yashirishni bekor qilib bo'lmadi: %s", key)
+        catalog = await self._wh.catalog(force=True)
+        hidden = await suppressed_keys(self._wh)
+        hidden_n = sum(1 for p in catalog if is_critical(p) and _key(p.name) in hidden)
+        catalog = [p for p in catalog if _key(p.name) not in hidden]
         affected = [p for p in catalog if _key(p.name) in wanted and is_critical(p)]
         if not affected or test_muted():
             return 0
@@ -198,9 +233,9 @@ class StockAlerts:
         async def send_pdf(uid: int, lang: str, caption: str) -> None:
             t = get_texts(lang)
             if lang not in files:
-                files[lang] = await asyncio.to_thread(critical_pdf, critical, keys, t, lang, self._tz)
+                files[lang] = await asyncio.to_thread(critical_pdf, critical, keys, t, lang, self._tz, hidden_n)
             await self._bot.send_document(uid, BufferedInputFile(files[lang], filename=t["sa_deficit_file"]),
-                                          caption=caption[:1024])
+                                          caption=caption[:1024], reply_markup=manage_kb(t))
 
         def caption_for(t, lang) -> str:
             unit = escape(localize_unit(first.unit, lang), quote=False)
@@ -231,10 +266,13 @@ class StockAlerts:
             summary = t["cr_admin_summary"].format(
                 name=", ".join(escape(localize_product_name(p.name, lang), quote=False) for p in affected)[:600],
                 n=len(critical), out=out_n)
+            if hidden_n:
+                summary += "\n" + t["sm_hidden_note"].format(n=hidden_n)
             try:
                 if sent and not failed:
                     if uid not in sent:
-                        await self._bot.send_message(uid, f"{t['cr_admin_ok']}\n{summary}")
+                        await self._bot.send_message(uid, f"{t['cr_admin_ok']}\n{summary}",
+                                                     reply_markup=manage_kb(t))
                     continue
                 reason = t["cr_no_keeper"] if not keepers else t["cr_failed"].format(
                     reason=escape("; ".join(failed), quote=False)[:600])
@@ -265,16 +303,21 @@ class StockAlerts:
 
     async def on_deficit(self, new: Sequence, catalog: Sequence) -> int:
         """⚠️ `new` — tanqisga YANGI kirgan mahsulotlar; PDF — hozirgi barcha tanqislar."""
+        hidden = await suppressed_keys(self._wh)
+        new = [p for p in new if _key(p.name) not in hidden]
         if not new:
             return 0
-        deficit = [p for p in catalog if p.is_low]
+        deficit = [p for p in catalog if p.is_low and _key(p.name) not in hidden]
+        hidden_n = sum(1 for p in catalog if p.is_low and _key(p.name) in hidden)
         tz = self._tz
 
         def build(t, lang):
             names = ", ".join(localize_product_name(p.name, lang) for p in new)
-            caption = t["sa_deficit_caption"].format(names=escape(names, quote=False), n=len(deficit))[:1000]
+            caption = t["sa_deficit_caption"].format(names=escape(names, quote=False), n=len(deficit))[:900]
+            if hidden_n:
+                caption += "\n" + t["sm_hidden_note"].format(n=hidden_n)
             return _pdf(deficit, catalog, t, lang, t["rep_title_def"], tz), t["sa_deficit_file"], caption
-        n = await self._send(build)
+        n = await self._send(build, manage=True)
         logger.info("⚠️ Yangi tanqis (%s) PDF: %d ta qabul qiluvchi", ", ".join(p.name for p in new), n)
         return n
 

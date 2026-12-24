@@ -42,7 +42,7 @@ class Bot:
     def __init__(self, fail=()):
         self.docs, self.msgs, self.fail = [], [], set(fail)
 
-    async def send_document(self, uid, document, caption=""):
+    async def send_document(self, uid, document, caption="", **_):
         if uid in self.fail:
             raise TelegramForbiddenError(method=None, message="bot was blocked by the user")
         self.docs.append((uid, document.data, caption, document.filename))

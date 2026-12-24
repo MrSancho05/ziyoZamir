@@ -29,6 +29,7 @@ from app.keyboards.webapp import set_webapp_url
 from app.services.webapp_menu import watch_webapp_url
 from app.storage.attendance_store import AttendanceStore
 from app.storage.holidays import HolidayStore
+from app.storage.suppressions import SuppressionStore
 from app.storage.categories import CategoryStore
 from app.storage.norms import NormMemory
 from app.storage.tracking import ProductLog, UnpricedStore
@@ -70,6 +71,7 @@ async def main() -> None:
     warehouse.cat_store = CategoryStore(db)            # umumiy kategoriyalar (6 ta standart bilan)
     await warehouse.cat_store.ensure_seeded()
     warehouse.norm_store = NormMemory(db)              # oxirgi Мин. остаток tavsiyalari
+    warehouse.suppressions = SuppressionStore(db)      # 🔇 tanqis eslatmasidan yashirilganlar
     from app.services.product_catalog import KV, ProductRegistry
     warehouse.registry = ProductRegistry(db)           # 🗄 mahsulot = barqaror ID (nom — atribut)
     warehouse.product_log = ProductLog(db)             # 🆕 yangi mahsulotlar (Boss hisobotlari uchun)

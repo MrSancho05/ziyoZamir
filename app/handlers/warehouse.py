@@ -898,11 +898,12 @@ async def _credit_result(target: Message, t: Dict[str, str], user: User, arrival
         await target.answer(t["wh_credit_unpriced"])
 
 
-async def _send_low_alert(bot: Bot, repo: UserRepository, user: User, names: List[str], warehouse) -> None:
+async def _send_low_alert(bot: Bot, repo: UserRepository, user: User, names: List[str], warehouse,
+                          consumed: bool = True) -> None:
     """🚨 Qoldiq kamaygandan keyin DARHOL: skladchiga PDF, Admin ga tasdiq (xato bo'lsa ham chiqim saqlanadi)."""
     from app.services.stock_alerts import StockAlerts
     alerts = getattr(warehouse, "stock_alerts", None) or StockAlerts(bot, repo, None, warehouse=warehouse)
-    await alerts.immediate(names, user)
+    await alerts.immediate(names, user, consumed=consumed)
 
 
 # ---------------- bekor qilish ----------------
