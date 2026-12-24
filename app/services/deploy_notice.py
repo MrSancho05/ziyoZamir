@@ -1,8 +1,8 @@
-"""✅ Yangi versiya ishga tushganda Admin / Boss ga bitta xabar (GitHub Actions deploy -> systemd restart).
+"""✅ Yangi versiya ishga tushganda faqat Admin ga (ADMIN_IDS) bitta xabar (GitHub Actions deploy -> systemd restart).
 
 Joriy commit (`git rev-parse --short HEAD`, `git log -1 --pretty=%s`) SQLite `kv` dagi `last_notified_commit` bilan
-solishtiriladi: farq bo'lsa — har bir Admin / Boss ga bitta qisqa xabar, so'ng darhol yangi SHA yoziladi. O'sha
-commit bilan oddiy qayta ishga tushish hech kimga xabar yubormaydi. Ishchilarga xabar yuborilmaydi."""
+solishtiriladi: farq bo'lsa — har bir ADMIN_IDS ga bitta qisqa xabar, so'ng darhol yangi SHA yoziladi. O'sha
+commit bilan oddiy qayta ishga tushish hech kimga xabar yubormaydi. Boss, sklad, ishchi va boshqa rollarga yuborilmaydi."""
 from __future__ import annotations
 
 import logging
@@ -71,22 +71,14 @@ def current_version(repo: Optional[Path] = None) -> Version:
     return Version(sha.strip(), " ".join(subject.split())[:200])
 
 
-async def _recipients(settings, repo) -> List[int]:
-    from app.core.permissions import Role
-    ids: List[int] = list(getattr(settings, "admin_ids", ()) or ())
-    if repo is not None:
-        try:
-            for u in await repo.list_active():
-                if u.role in (Role.ADMIN, Role.BOSS):
-                    ids.append(u.id)
-        except Exception:
-            logger.debug("Admin / Boss ro'yxatini o'qib bo'lmadi", exc_info=True)
-    return list(dict.fromkeys(int(i) for i in ids))
+def _recipients(settings) -> List[int]:
+    """Faqat .env dagi ADMIN_IDS (takrorlarsiz) — bazadagi Boss / sklad / ishchi rollari hisobga olinmaydi."""
+    return sorted({int(i) for i in getattr(settings, "admin_ids", ()) or ()})
 
 
 async def notify_admins_of_update(bot, db, settings, repo=None, version: Optional[Version] = None,
                                   now: Optional[datetime] = None) -> int:
-    """Yangi commit bo'lsa — Admin / Boss larga bitta xabar. Yuborilganlar soni (o'zgarmagan bo'lsa 0)."""
+    """Yangi commit bo'lsa — ADMIN_IDS ga bitta xabar. Yuborilganlar soni (o'zgarmagan bo'lsa 0)."""
     v = version or current_version()
     if not v.sha:
         logger.info("✅ Versiyani aniqlab bo'lmadi (git yo'q) — yangilanish xabari o'tkazib yuborildi")
@@ -97,7 +89,7 @@ async def notify_admins_of_update(bot, db, settings, repo=None, version: Optiona
     tz = getattr(settings, "timezone", None)
     stamp = (now or datetime.now(tz)).strftime("%d.%m.%Y %H:%M")
     text = TEMPLATE.format(sha=escape(v.sha), subject=escape(v.subject or "—"), time=stamp)
-    ids = await _recipients(settings, repo)
+    ids = _recipients(settings)
     sent = 0
     for uid in ids:
         try:
@@ -107,5 +99,5 @@ async def notify_admins_of_update(bot, db, settings, repo=None, version: Optiona
             logger.warning("✅ Yangilanish xabarini %s ga yuborib bo'lmadi: %s", uid, exc)
     if sent or not ids:
         await db.execute("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", (KV_KEY, v.sha))
-    logger.info("✅ Versiya %s: yangilanish xabari %d / %d Admin / Boss ga yuborildi", v.sha, sent, len(ids))
+    logger.info("✅ Versiya %s: yangilanish xabari %d / %d Admin ga yuborildi", v.sha, sent, len(ids))
     return sent

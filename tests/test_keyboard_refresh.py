@@ -1,7 +1,8 @@
 """🔄 Zero-/start ReplyKeyboardMarkup refresh.
 
 (a) unchanged signature -> zero sends (normal restarts never spam);
-(b) changed WEBAPP_URL or a changed button label -> exactly 1 silent send per active user + last_kb_sig updated;
+(b) changed WEBAPP_URL or a changed button label -> a proactive silent send to admins only; other roles get the
+new keyboard on their next message, without any "bot updated" text;
 blocked users don't abort the loop; the per-message middleware refreshes users who missed it (not inside FSM flows).
 
 Run: python tests/test_keyboard_refresh.py .   (or pytest)"""
@@ -90,84 +91,61 @@ class Signature(unittest.TestCase):
 class Refresh(Base):
     def test_first_start_then_unchanged_restart_sends_nothing(self):
         bot = Bot()
-        self.assertEqual(run(KR.refresh_keyboards(bot, self.repo, URL1)), 4)
-        self.assertEqual(sorted(m.chat_id for m in bot.sent), [1, 2, 3, 4])
+        self.assertEqual(run(KR.refresh_keyboards(bot, self.repo, URL1)), 1)
+        self.assertEqual([m.chat_id for m in bot.sent], [2])                     # admin only
         self.assertTrue(all(m.silent is True for m in bot.sent))
         by = {m.chat_id: m for m in bot.sent}
         self.assertEqual(by[2].text, TX.get_texts("ru")["kb_refreshed"])
-        self.assertIn(TX.get_texts("uz")["btn_my"], [b.text for row in by[3].kb.keyboard for b in row])    # worker
-        self.assertIn(TX.get_texts("uz")["btn_debts"], [b.text for row in by[1].kb.keyboard for b in row])  # boss
-        self.assertTrue(all(self.sigs().values()))
+        self.assertEqual([k for k, v in self.sigs().items() if v], [2])
         # (a) restart with the same URL and buttons -> zero sends
         bot2 = Bot()
         for _ in range(3):
             self.assertEqual(run(KR.refresh_keyboards(bot2, self.repo, URL1)), 0)
         self.assertEqual(bot2.sent, [])
 
-    def test_url_change_sends_one_per_user_and_updates_sig(self):
+    def test_url_change_messages_admin_only(self):
         run(KR.refresh_keyboards(Bot(), self.repo, URL1))
-        before = self.sigs()
         bot = Bot()
-        self.assertEqual(run(KR.refresh_keyboards(bot, self.repo, URL2)), 4)
-        self.assertEqual(sorted(m.chat_id for m in bot.sent), [1, 2, 3, 4])      # exactly 1 each
-        after = self.sigs()
-        self.assertTrue(all(after[k] != before[k] for k in before))
+        self.assertEqual(run(KR.refresh_keyboards(bot, self.repo, URL2)), 1)
+        self.assertEqual([m.chat_id for m in bot.sent], [2])
         self.assertEqual(run(KR.refresh_keyboards(Bot(), self.repo, URL2)), 0)
 
-    def test_label_change_sends_one_per_affected_user(self):
-        run(KR.refresh_keyboards(Bot(), self.repo, URL1))
-        old = TX.TEXTS["uz"]["btn_inflow"]
-        try:
-            TX.TEXTS["uz"]["btn_inflow"] = old + " ✨"            # Boss (uz) has «Kirim»; worker / ru / cyrl don't
-            bot = Bot()
-            self.assertEqual(run(KR.refresh_keyboards(bot, self.repo, URL1)), 1)
-            self.assertEqual([m.chat_id for m in bot.sent], [1])
-            self.assertTrue(bot.sent[0].silent)
-            self.assertEqual(run(KR.refresh_keyboards(Bot(), self.repo, URL1)), 0)
-        finally:
-            TX.TEXTS["uz"]["btn_inflow"] = old
+    def test_blocked_admin_is_retried(self):
+        self.assertEqual(run(KR.refresh_keyboards(Bot(blocked={2}), self.repo, URL1)), 0)
+        self.assertIsNone(self.sigs()[2])
+        self.assertEqual(run(KR.refresh_keyboards(Bot(), self.repo, URL1)), 1)
 
-    def test_blocked_user_does_not_abort_loop(self):
-        bot = Bot(blocked={2})
-        self.assertEqual(run(KR.refresh_keyboards(bot, self.repo, URL1)), 3)
-        self.assertEqual(sorted(m.chat_id for m in bot.sent), [1, 3, 4])
-        self.assertIsNone(self.sigs()[2])                         # retried next time, others are not
-        bot2 = Bot()
-        run(KR.refresh_keyboards(bot2, self.repo, URL1))
-        self.assertEqual([m.chat_id for m in bot2.sent], [2])
-
-    def test_watcher_refreshes_on_start_and_url_change(self):
+    def test_watcher_refreshes_admin_on_start_and_url_change(self):
         from app.services import webapp_menu as WM
         saved = W._WEBAPP_URL
         bot = Bot()
         bot.set_chat_menu_button = lambda **kw: asyncio.sleep(0)
 
+        async def wait(n):
+            for _ in range(100):
+                await asyncio.sleep(0.02)
+                if len(bot.sent) >= n:
+                    break
+            await asyncio.sleep(0.1)
+            return [m.chat_id for m in bot.sent]
+
         async def scenario():
             W.set_webapp_url(URL1)
             task = asyncio.create_task(WM.watch_webapp_url(bot, self.repo, interval=0.02))
-            for _ in range(100):                                    # menu sync sleeps 50 ms per user first
-                await asyncio.sleep(0.02)
-                if len(bot.sent) >= 4:
-                    break
-            await asyncio.sleep(0.1)
-            n1 = len(bot.sent)
+            first = await wait(1)
             W.set_webapp_url(URL2)
-            for _ in range(100):
-                await asyncio.sleep(0.02)
-                if len(bot.sent) >= 8:
-                    break
-            await asyncio.sleep(0.1)
+            second = await wait(2)
             task.cancel()
             try:
                 await task
             except asyncio.CancelledError:
                 pass
-            return n1, len(bot.sent)
+            return first, second
         try:
-            n1, n2 = run(scenario())
+            first, second = run(scenario())
         finally:
             W._WEBAPP_URL = saved
-        self.assertEqual((n1, n2), (4, 8))
+        self.assertEqual((first, second), ([2], [2, 2]))
 
 
 class Middleware(Base):
@@ -207,12 +185,16 @@ class Middleware(Base):
             m = self.Msg()
             self._call(1, m)
             self.assertEqual(len(m.answers), 1)
+            self.assertEqual(m.answers[0][0], TX.get_texts("uz")["kb_quiet"])      # boss: "bot updated" yo'q
+            self.assertIn(TX.get_texts("uz")["btn_debts"], [b.text for row in m.answers[0][1].keyboard for b in row])
             self.assertTrue(m.answers[0][2])
             m2 = self.Msg()
             self._call(1, m2)
             self.assertEqual(m2.answers, [])
-            # same signature as the startup refresh -> the watcher won't message this user again
-            self.assertEqual(run(KR.refresh_keyboards(Bot(), self.repo, URL1)), 3)
+            a = self.Msg()
+            self._call(2, a)
+            self.assertEqual(a.answers[0][0], TX.get_texts("ru")["kb_refreshed"])  # admin
+            self.assertEqual(run(KR.refresh_keyboards(Bot(), self.repo, URL1)), 0)
         finally:
             W._WEBAPP_URL = saved
 

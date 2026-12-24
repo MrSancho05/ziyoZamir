@@ -5,8 +5,8 @@ Dashboard manzili o'zgarganda) foydalanuvchilar eski tugmalar bilan qolmasligi u
 
 • `compute_keyboard_signature(url, ...)` — faol WEBAPP_URL + asosiy va ikkinchi (⚙️ / 🛠 / 📈) menyu tugmalari
   (matn, tartib) dan qisqa SHA-256 imzo;
-• `refresh_keyboards(bot, repo, url)` — ishga tushishda va URL o'zgarganda: imzosi farq qiladigan HAR bir faol
-  foydalanuvchiga BITTA jim xabar (`disable_notification=True`) rolga mos klaviatura bilan yuboriladi va imzo
+• `refresh_keyboards(bot, repo, url)` — ishga tushishda va URL o'zgarganda: imzosi farq qiladigan faol Admin
+  foydalanuvchiga (boshqa rollarga emas) BITTA jim xabar (`disable_notification=True`) rolga mos klaviatura bilan yuboriladi va imzo
   darhol SQLite (`users.last_kb_sig`) ga yoziladi — o'zgarishsiz qayta ishga tushishlar hech kimga xabar yubormaydi;
 • `KeyboardRefreshMiddleware` — jim xabarni o'tkazib yuborgan foydalanuvchi keyingi bosishida (FSM oqimi
   bo'lmaganda) shu yangilanishni oladi."""
@@ -89,8 +89,8 @@ async def refresh_keyboards(bot, repo, webapp_url: Optional[str] = None) -> int:
     sent = 0
     for user in await repo.list_active():
         try:
-            if not user.is_active:
-                continue
+            if not user.is_active or user.role != Role.ADMIN:
+                continue          # boshqa rollarga o'z-o'zidan xabar yo'q — keyingi bosishida (middleware)
             kb = user_keyboard(user)
             sig = user_signature(url, user, kb)
             if sig == getattr(user, "last_kb_sig", None):
@@ -142,5 +142,5 @@ class KeyboardRefreshMiddleware(BaseMiddleware):
         if (event.text or "").startswith("/start"):
             await self._repo.set_kb_sig(user.id, sig)   # /start o'zi yangi menyuni yuboradi — ikkinchi xabar yo'q
             return
-        await event.answer(t["kb_refreshed"], reply_markup=kb, disable_notification=True)
+        await event.answer(t["kb_refreshed" if user.role == Role.ADMIN else "kb_quiet"], reply_markup=kb, disable_notification=True)
         await self._repo.set_kb_sig(user.id, sig)

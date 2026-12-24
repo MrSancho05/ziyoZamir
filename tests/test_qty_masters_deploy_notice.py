@@ -236,10 +236,12 @@ class DeployNotice(unittest.TestCase):
         row = run(self.db.fetchone("SELECT value FROM kv WHERE key = ?", (DN.KV_KEY,)))
         return row["value"] if row else None
 
-    def test_new_commit_notifies_admin_and_boss_once(self):
+    def test_new_commit_notifies_only_admin_ids_once(self):
         bot = Bot()
-        self.assertEqual(self.notify(bot, "abc1234"), 2)
-        self.assertEqual(sorted(c for c, _ in bot.sent), [1, 10])               # admin (config) + boss; no workers
+        run(self.repo.create_pending(14, "U14", None, "uz"))
+        run(self.repo.activate(14, Role.ADMIN))                                # bazadagi admin, ADMIN_IDS da emas
+        self.assertEqual(self.notify(bot, "abc1234"), 1)
+        self.assertEqual([c for c, _ in bot.sent], [1])     # faqat ADMIN_IDS: boss / sklad / ishchi / usta yo'q
         text = bot.sent[0][1]
         for part in ("✅ <b>Bot muvaffaqiyatli yangilandi!</b>", "🔖 Versiya: <code>abc1234</code>",
                      "📝 O'zgarish: Fix qty format", "🕒 Vaqt: 18.12.2026 09:30"):
@@ -252,14 +254,15 @@ class DeployNotice(unittest.TestCase):
         self.assertEqual(bot2.sent, [])
         # next deploy -> one more each
         bot3 = Bot()
-        self.assertEqual(self.notify(bot3, "def5678", "Masters only from Мастера <b>"), 2)
+        self.assertEqual(self.notify(bot3, "def5678", "Masters only from Мастера <b>"), 1)
         self.assertIn("Masters only from Мастера &lt;b&gt;", bot3.sent[0][1])
         self.assertEqual(self.stored(), "def5678")
 
     def test_blocked_admin_does_not_break_others(self):
+        self.settings.admin_ids = frozenset({1, 2})
         bot = Bot(blocked={1})
         self.assertEqual(self.notify(bot, "abc1234"), 1)
-        self.assertEqual([c for c, _ in bot.sent], [10])
+        self.assertEqual([c for c, _ in bot.sent], [2])
         self.assertEqual(self.stored(), "abc1234")
 
     def test_unknown_version_sends_nothing(self):
