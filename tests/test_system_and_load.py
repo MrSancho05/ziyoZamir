@@ -787,7 +787,7 @@ async def op_ai(env, uid):
             cb = await confirm(env.agent, env.wh, user, d, env.bot)
             if get_texts("uz")["ai_fail_generic"] in cb.message.text:
                 return False
-    return bool(reply.text)
+    return bool(reply.text or reply.drafts)          # karta tayyor — ortiqcha matnsiz
 
 
 async def op_dash(env, uid):

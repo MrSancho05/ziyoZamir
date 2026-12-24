@@ -24,6 +24,7 @@ from app.core.permissions import Role
 from app.keyboards.reply import main_menu_kb
 from app.locales.texts import all_texts
 from app.models import User
+from app.services import voice_guide
 
 logger = logging.getLogger(__name__)
 router = Router(name="master")
@@ -62,6 +63,10 @@ _VERBS = re.compile(r"\b(oldim|oldik|olindi|oldi|olaman|olay|kerak|bering|bering
                     r"использовал|использовали|израсходовал|поставил|установил|ушло|"
                     r"олдим|олдик|олинди|керак|беринг|взял|взяла|взяли|возьму|нужно|нужен|нужна|дайте|"
                     r"iltimos|илтимос|пожалуйста|mana|мана)\b", re.IGNORECASE)
+
+
+_STOCK_WORDS = re.compile(r"\b(qoldi\w*|nechta|qancha|bormi|qolgan|қолди\w*|нечта|қанча|борми|қолган|остат\w*|"
+                          r"остал\w*|сколько|есть\s+ли)\b|\?", re.IGNORECASE)
 
 
 def parse_take(text: str) -> Optional[Tuple[float, str]]:
@@ -386,6 +391,9 @@ async def free_text(message: Message, t: Dict[str, str], state: FSMContext, ware
     if (_ai_on(ai_agent, user) and not is_trivial(text) and parse_take(text) is None
             and await _ask_ai(message, t, user, state, ai_agent, repo)):
         return                                   # 🤖 savol / buyruq — AI; «2 ta petlya oldim» — darhol karta (0 token)
+    if user is not None and parse_take(text) is None and "m_mine" in voice_guide.detect_topic(text):
+        await mine(message, t, user, state, warehouse)       # «mening olganlarim» — AI siz ham ishlaydi
+        return
     await _free_text(message, t, state, warehouse, text)
 
 
@@ -395,11 +403,14 @@ async def _free_text(message: Message, t: Dict[str, str], state: FSMContext, war
     if parsed is not None:                       # «2 ta petlya oldim» -> karta
         await _offer(message, t, state, warehouse, parsed[1], parsed[0])
         return
-    query = " ".join(_VERBS.sub(" ", text).split())[:60]
-    if len(query.replace(" ", "")) >= 2:         # son yo'q — qoldiq so'ralgan
+    query = " ".join(_VERBS.sub(" ", _STOCK_WORDS.sub(" ", text)).split())[:60]
+    topic = voice_guide.detect_topic(text)
+    if len(query.replace(" ", "")) >= 2 and (not topic or "find" in topic):      # son yo'q — qoldiq so'ralgan
         await _show_stock(message, t, warehouse, query)
         return
-    await message.answer(t["m_help"])
+    # 🤔 «petlya oldim» (nechta?) yoki ustaga tegishli bo'lmagan buyruq — qanday aytish kerakligi (2–3 qator).
+    # AI o'chiq bo'lsa ham bu qoliplar ustaga ishlaydi, shuning uchun «AI o'chiq» ogohlantirishi qo'shilmaydi
+    await message.answer(voice_guide.hint_text(t, Role.MASTER, text) or t["m_help"])
 
 
 @router.message(~F.text)

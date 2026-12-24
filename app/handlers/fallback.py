@@ -15,7 +15,7 @@ from app.keyboards import warehouse as wkb
 from app.keyboards.reply import main_menu_kb
 from app.handlers.ai_confirm import purchase_reply, send_drafts, send_picks
 from app.handlers.ai_lists import dashboard_kb, more_kb
-from app.services import ai_lists
+from app.services import ai_lists, voice_guide
 from app.models import User
 from app.locales.texts import get_texts
 from app.services.ai_agent import AgentBusy, AgentCooldown, AgentDenied, ai_allowed, is_trivial
@@ -55,6 +55,9 @@ async def launch_dashboard(message: Message, t: dict[str, str], user: User) -> b
     Telegram Mini App ni bot o'zi ocha olmaydi — 1 ta bosish kerak."""
     from app.keyboards.webapp import webapp_enabled
     from app.services.webapp_menu import menu_button_for
+    if not ai_dashboard_allowed(getattr(user, "role", None)):      # 🔒 Dashboard — faqat Boss va Admin
+        await message.answer(t["no_permission"])
+        return False
     if not webapp_enabled():
         await message.answer(t["ai_dash_off"])
         return False
@@ -288,7 +291,8 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
                 markup = more_kb(t, dashboard=ai_dashboard_allowed(user.role), key=key)
             elif ai_dashboard_allowed(user.role):
                 markup = dashboard_kb(t)
-        await message.answer(reply.text, reply_markup=markup)
+        if reply.text or markup is not None:       # karta tayyor bo'lsa — ortiqcha matn yo'q
+            await message.answer(reply.text or t["ai_draft_hint"], reply_markup=markup)
     if reply.list is not None and reply.list_paged:
         await ai_lists.remember(user.id, reply.list, t.get("lang_code", "uz"))   # sahifalab + PDF / CSV
         await message.answer(ai_lists.page_text(reply.list, 0), reply_markup=ai_lists.pager_kb(t, reply.list, 0))
@@ -350,6 +354,10 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
         if user.role in LOOKUP_ROLES and warehouse is not None and state is not None:
             if await _lookup(message, t, user, state, warehouse) == "shown":       # AI siz: faqat aniq nom
                 return
+    hint = ""
+    if message.text and not in_flow and not message.text.startswith("/"):
+        # 🤔 tushunilmadi: rolga xos, tanlangan tildagi 2–3 qatorli yo'riqnoma (Ishchida ovozli buyruqlar yo'q)
+        hint = voice_guide.hint_text(t, user.role, message.text, bool(getattr(ai_agent, "enabled", False)))
     logger.info("Handler topilmadi: user_id=%s role=%s text=%r",
                 user.id, user.role.value if user.role else None, message.text)
-    await message.answer(t["unknown_command"], reply_markup=main_menu_kb(t, user.role, user.real_role))
+    await message.answer(hint or t["unknown_command"], reply_markup=main_menu_kb(t, user.role, user.real_role))

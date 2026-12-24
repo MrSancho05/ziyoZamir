@@ -8,15 +8,21 @@ from aiogram.utils.keyboard import ReplyKeyboardBuilder
 from app.core.permissions import Permission, Role, has_permission
 
 # ---------------- 🧸 oddiy menyular: har bir rol uchun faqat asosiy tugmalar ----------------
-# Asosiy ekran (rol -> tugma kalitlari). Qolgan bo'limlar ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 ichida.
+# Asosiy ekran (rol -> tugma kalitlari): TEPADA rolning har kungi asosiy ishi, pastda kam ishlatiladigan bo'limlar.
+# Qolganlari ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 / ⚙️ Operatsiyalar ichida. 📊 Dashboard bu yerda yo'q (faqat Boss /
+# Admin chat «Menu» tugmasi); 🎤 Ovozli buyruqlar — faqat AI ishlata oladigan rollarda (Ishchida yo'q).
 _MAIN: Dict[Role, Tuple[str, ...]] = {
     Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_attendance", "btn_shop", "btn_workers", "btn_more", "btn_voice_help"),   # 📝 Yo'qlama — 1 bosishda; 📊 Qoldiqlar -> ⚙️ Qo'shimcha
-    Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_deficit", "btn_shop", "btn_manage", "btn_voice_help"),
-    # 👔 Boss: 📥 Kirim / 📤 Chiqim / 🥗 Oziq-ovqat — 1 bosishda; 💳 qarzlar (🏪 Do'kon qarzi, ✅ Qarz yopish)
-    Role.BOSS: ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts", "btn_workers", "btn_report_ai", "btn_voice_help"),
+    # 👤 Admin: ombor kirim / chiqimi -> qarzlar va davomat -> qoldiq va oziq-ovqat -> boshqaruv
+    Role.ADMIN: ("btn_inflow", "btn_outflow", "btn_debts", "btn_attendance", "btn_deficit", "btn_shop", "btn_manage",
+                 "btn_voice_help"),
+    # 👔 Boss: hisobot, qarzlar, qoldiqlar, ishchilar tepada; yozish amallari bitta «⚙️ Operatsiyalar» ichida
+    Role.BOSS: ("btn_report_ai", "btn_debts", "btn_deficit", "btn_workers", "btn_ops", "btn_voice_help"),
     Role.WORKER: ("btn_my", "btn_my_pay"),
-    Role.MASTER: ("btn_m_take", "btn_m_stock", "btn_m_mine"),     # 🧰 Usta: faqat o'z chiqimi
+    Role.MASTER: ("btn_m_take", "btn_m_stock", "btn_m_mine", "btn_voice_help"),     # 🧰 Usta: faqat o'z chiqimi
 }
+# ⚙️ Operatsiyalar (faqat Boss): kundalik yozuvlar bitta ichki menyuda
+_OPS: Dict[Role, Tuple[str, ...]] = {Role.BOSS: ("btn_inflow", "btn_outflow", "btn_ops_food")}
 # Ikkinchi ekran (⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 Hisobot): (ruxsat, kalit) — faqat ruxsati borlari
 _SECOND: Tuple[Tuple[Optional[Permission], str], ...] = (
     (Permission.MANAGE_WAREHOUSE, "btn_products"),
@@ -84,7 +90,21 @@ def second_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[
     return kb.as_markup(resize_keyboard=True)
 
 
+def ops_menu_kb(t: Dict[str, str], role: Optional[Role]) -> Optional[ReplyKeyboardMarkup]:
+    """⚙️ Operatsiyalar: 📥 Kirim, 📤 Chiqim, 🍽 Oziq-ovqat xarajatlari + ⬅️ Orqaga. Bunday bo'limi yo'q rol — None."""
+    keys = _OPS.get(role) if role is not None else None
+    if not keys:
+        return None
+    kb = ReplyKeyboardBuilder()
+    for key in keys:
+        kb.add(KeyboardButton(text=t[key]))
+    kb.adjust(2)
+    kb.row(KeyboardButton(text=t["btn_ops_back"]))
+    return kb.as_markup(resize_keyboard=True)
+
+
 def all_menu_keys(role: Optional[Role]) -> List[str]:
     """Shu rolga ko'rinadigan barcha tugmalar (test va yordam uchun)."""
     main = list(_MAIN.get(role, ()) if role is not None else _fallback_main(role))
-    return main + [k for k in _second_keys(role, main) if k not in main]
+    ops = list(_OPS.get(role, ())) if role is not None else []
+    return main + ops + [k for k in _second_keys(role, main) if k not in main + ops]

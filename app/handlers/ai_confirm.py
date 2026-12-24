@@ -1042,6 +1042,19 @@ async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=N
     return ok, result
 
 
+async def _chain_linking(message: Message, t: Dict[str, str], draft: Draft, repo, warehouse, attendance,
+                         settings) -> None:
+    """🎙 «Alini usta qil» tasdiqlangach ham darhol «Qaysi ustaga / ishchiga biriktirmoqchisiz?» ochiladi."""
+    if draft.kind not in ("user_approve", "user_set_role") or repo is None:
+        return
+    from app.handlers.linking import Source, open_picker
+    try:
+        await open_picker(message, t, await repo.get(int(draft.payload["uid"])),
+                          Source(warehouse, attendance, settings), edit=False)
+    except Exception:
+        logger.exception("Bog'lash ro'yxatini ochib bo'lmadi")
+
+
 def was_cash_kb(t: Dict[str, str], links: List[Dict[str, Any]]) -> Optional[InlineKeyboardMarkup]:
     """Yozilgandan keyin: [💵 Naqd edi (qarz emas)] — Приход qoladi, qarzdan olinadi."""
     if not links:
@@ -1181,9 +1194,11 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
         await callback.message.edit_reply_markup(reply_markup=None)
     except Exception:
         pass
-    _, result = await run_confirmed(draft, t, user, warehouse=warehouse, flows=flows, shop=shop, pending=pending,
+    ok, result = await run_confirmed(draft, t, user, warehouse=warehouse, flows=flows, shop=shop, pending=pending,
                                     settings=settings, bot=bot, repo=repo, audit=audit, attendance=attendance,
                                     att_store=att_store, debts=debts)
+    if ok:
+        await _chain_linking(callback.message, t, draft, repo, warehouse, attendance, settings)
     after = was_cash_kb(t, draft.links) if any(has_permission(user.role, x) for x in WR) else None
     if after is None:
         await callback.message.edit_text(f"{card}\n\n{result}")
@@ -1308,6 +1323,8 @@ async def on_batch(callback: CallbackQuery, callback_data: AiBatchCb, t: Dict[st
             done += ok
             failed += not ok
             await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{result}")
+            if ok:
+                await _chain_linking(callback.message, t, draft, repo, warehouse, attendance, settings)
     key = "ai_batch_done" if callback_data.a == "ok" else "ai_batch_cancelled"
     text = t[key].format(n=done, failed=failed, skipped=skipped)
     try:

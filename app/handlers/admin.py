@@ -1,4 +1,3 @@
-from datetime import date, datetime, timedelta
 from app.services.textfix import esc as escape
 
 from aiogram import Bot, F, Router
@@ -7,11 +6,10 @@ from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 
 from app.core.permissions import Permission, Role
 from app.filters.permission import HasPermission
-from app.config import Settings
+from app.handlers.linking import Source, open_picker
 from app.keyboards.callbacks import AccessCb
 from app.keyboards.inline import (
     confirm_delete_kb,
-    link_names_kb,
     request_kb,
     user_card_kb,
     users_list_kb,
@@ -21,7 +19,6 @@ from app.services.webapp_menu import sync_menu_button
 from app.locales.texts import LANG_NAMES, all_texts, get_texts
 from app.models import STATUS_PENDING, User
 from app.services.access import safe_send
-from app.services.attendance import AttendanceService
 from app.storage.users import UserRepository
 
 router = Router(name="admin")
@@ -96,7 +93,7 @@ async def open_user(callback: CallbackQuery, callback_data: AccessCb, t: dict[st
 
 @router.callback_query(AccessCb.filter(F.action == "approve"))
 async def approve(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str],
-                  repo: UserRepository, bot: Bot) -> None:
+                  repo: UserRepository, bot: Bot, warehouse=None, attendance=None, settings=None) -> None:
     target = await repo.get(callback_data.uid)
     if target is None or target.status != STATUS_PENDING:
         await callback.answer(t["already_processed"], show_alert=True)
@@ -108,10 +105,12 @@ async def approve(callback: CallbackQuery, callback_data: AccessCb, t: dict[str,
         return
 
     await repo.activate(target.id, role)
-    await callback.message.edit_text(
-        t["approved_text"].format(name=escape(target.full_name), role=t[f"role_{role.value}"])
-    )
+    updated = await repo.get(target.id)
+    done = t["approved_text"].format(name=escape(target.full_name), role=t[f"role_{role.value}"])
     await callback.answer()
+    # 🧰 Usta / 👷 Ishchi: darhol «Qaysi ustaga / ishchiga biriktirmoqchisiz?»
+    if not await open_picker(callback.message, t, updated, Source(warehouse, attendance, settings), head=done):
+        await callback.message.edit_text(done)
 
     ut = get_texts(target.lang)
     await safe_send(
@@ -119,7 +118,7 @@ async def approve(callback: CallbackQuery, callback_data: AccessCb, t: dict[str,
         ut["role_assigned_user"].format(role=ut[f"role_{role.value}"]),
         reply_markup=main_menu_kb(ut, role),
     )
-    await sync_menu_button(bot, await repo.get(target.id))
+    await sync_menu_button(bot, updated)
 
 
 @router.callback_query(AccessCb.filter(F.action == "reject"))
@@ -137,7 +136,8 @@ async def reject(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, 
 
 @router.callback_query(AccessCb.filter(F.action == "set"))
 async def change_role(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str],
-                      user: User, repo: UserRepository, bot: Bot, warehouse=None) -> None:
+                      user: User, repo: UserRepository, bot: Bot, warehouse=None, attendance=None,
+                      settings=None) -> None:
     target = await repo.get(callback_data.uid)
     if target is None or target.role is None:
         await callback.answer(t["already_processed"], show_alert=True)
@@ -159,10 +159,13 @@ async def change_role(callback: CallbackQuery, callback_data: AccessCb, t: dict[
     if warehouse is not None:
         from app.services.warehouse import sync_responsible
         await sync_responsible(warehouse, repo)                 # 👥 Справочник «Ответственные»
-    await callback.message.edit_text(
-        _card_text(t, updated), reply_markup=user_card_kb(t, updated, is_self=False)
-    )
     await callback.answer()
+    if not await open_picker(callback.message, t, updated, Source(warehouse, attendance, settings),
+                             head=t["ai_done_user_role"].format(name=escape(target.full_name),
+                                                                role=t[f"role_{role.value}"])):
+        await callback.message.edit_text(
+            _card_text(t, updated), reply_markup=user_card_kb(t, updated, is_self=False)
+        )
 
     ut = get_texts(target.lang)
     await safe_send(
@@ -210,7 +213,7 @@ async def delete_user(callback: CallbackQuery, callback_data: AccessCb, t: dict[
     await safe_send(bot, target.id, ut["access_revoked_user"], reply_markup=ReplyKeyboardRemove())
 
 
-# ---------------- 📱 telefon va 🧰 Usta profili ----------------
+# ---------------- 📱 telefon (🔗 ismni bog'lash — linking.py) ----------------
 @router.callback_query(AccessCb.filter(F.action == "phone"))
 async def ask_phone(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str], repo: UserRepository,
                     state: FSMContext) -> None:
@@ -224,91 +227,3 @@ async def ask_phone(callback: CallbackQuery, callback_data: AccessCb, t: dict[st
     await callback.message.answer(t["phone_admin_prompt"].format(
         name=escape(target.full_name), phone=escape(target.phone or "—")))
     await callback.answer()
-
-
-async def _masters(warehouse) -> list[str]:
-    from app.services.warehouse import MASTER
-    try:
-        return list(await warehouse.directory(MASTER)) if warehouse is not None else []
-    except Exception:
-        return []
-
-
-@router.callback_query(AccessCb.filter(F.action == "mlink"))
-async def show_master_list(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str],
-                           repo: UserRepository, warehouse=None) -> None:
-    target = await repo.get(callback_data.uid)
-    if target is None:
-        await callback.answer(t["already_processed"], show_alert=True)
-        return
-    names = await _masters(warehouse)
-    if not names:
-        await callback.answer(t["mlink_none"], show_alert=True)
-        return
-    await callback.message.edit_text(t["mlink_title"].format(name=escape(target.full_name)),
-                                     reply_markup=link_names_kb(t, target.id, names, action="mset"))
-    await callback.answer()
-
-
-@router.callback_query(AccessCb.filter(F.action == "mset"))
-async def set_master_link(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str], user: User,
-                          repo: UserRepository, warehouse=None) -> None:
-    target = await repo.get(callback_data.uid)
-    names = await _masters(warehouse)
-    try:
-        name = names[int(callback_data.role)]
-    except (ValueError, IndexError):
-        name = None
-    if target is None or name is None:
-        await callback.answer(t["already_processed"], show_alert=True)
-        return
-    await repo.set_master_name(target.id, name)
-    updated = await repo.get(target.id)
-    await callback.message.edit_text(
-        _card_text(t, updated), reply_markup=user_card_kb(t, updated, is_self=target.id == user.id))
-    await callback.answer(t["mlink_done"].format(name=target.full_name, master=name))
-
-
-# ---------------- ishchini yo'qlama jadvalidagi ism bilan bog'lash ----------------
-async def _sheet_names(attendance: AttendanceService, today: date) -> list[str]:
-    prev = today.replace(day=1) - timedelta(days=1)
-    for year, month in ((today.year, today.month), (prev.year, prev.month)):
-        names = await attendance.worker_names(year, month)
-        if names:
-            return names
-    return []
-
-
-@router.callback_query(AccessCb.filter(F.action == "link"))
-async def show_link_list(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str],
-                         repo: UserRepository, attendance: AttendanceService, settings: Settings) -> None:
-    target = await repo.get(callback_data.uid)
-    if target is None or target.role != Role.WORKER:
-        await callback.answer(t["already_processed"], show_alert=True)
-        return
-    names = await _sheet_names(attendance, datetime.now(settings.timezone).date())
-    if not names:
-        await callback.answer(t["link_none"], show_alert=True)
-        return
-    await callback.message.edit_text(
-        t["link_title"].format(name=escape(target.full_name)), reply_markup=link_names_kb(t, target.id, names))
-    await callback.answer()
-
-
-@router.callback_query(AccessCb.filter(F.action == "linkset"))
-async def set_link(callback: CallbackQuery, callback_data: AccessCb, t: dict[str, str], user: User,
-                   repo: UserRepository, attendance: AttendanceService, settings: Settings) -> None:
-    target = await repo.get(callback_data.uid)
-    names = await _sheet_names(attendance, datetime.now(settings.timezone).date())
-    try:
-        name = names[int(callback_data.role)]
-    except (ValueError, IndexError):
-        name = None
-    if target is None or target.role != Role.WORKER or name is None:
-        await callback.answer(t["already_processed"], show_alert=True)
-        return
-    await repo.set_worker_name(target.id, name)
-    updated = await repo.get(target.id)
-    await callback.message.edit_text(
-        _card_text(t, updated), reply_markup=user_card_kb(t, updated, is_self=target.id == user.id))
-    await callback.answer(t["link_done"].format(name=target.full_name, sheet=name))

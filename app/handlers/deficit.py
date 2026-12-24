@@ -32,7 +32,7 @@ KINDS = (KIND_ALL, KIND_DEFICIT)
 
 
 def _menu_kb(t: dict[str, str], user: User, kind: str):
-    # Yuklab olish tugmasi faqat DOWNLOAD_REPORTS ruxsati borlarga ko'rinadi; 📊 Dashboard — Boss/Admin/Sklad
+    # Yuklab olish tugmasi faqat DOWNLOAD_REPORTS ruxsati borlarga ko'rinadi; 📊 Dashboard — faqat Boss/Admin
     return deficit_menu_kb(t, can_download=has_permission(user.role, Permission.DOWNLOAD_REPORTS), kind=kind,
                            dashboard=user.role in DASHBOARD_ROLES)
 

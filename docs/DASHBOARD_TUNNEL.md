@@ -19,7 +19,8 @@ The fix has three layers:
 2. **`scripts/sync_tunnel_url.sh`** finds the current tunnel URL in `journalctl -u ziyo_tunnel` and
    checks `<url>/healthz`. If the URL changed, it:
    - updates `.env` and `data/webapp_url.txt` atomically;
-   - calls Telegram `setChatMenuButton` (the token is never printed);
+   - resets the bot-wide default Menu button to the command list, so only Boss and Admin (who get a per-chat
+     button from the bot) see the Dashboard (the token is never printed);
    - restarts `ziyo_bot`.
 3. **The dashboard page handles network failures.** Requests time out after 15 s. An offline banner
    with **Qayta urinish** keeps the last data on screen. The page is served with

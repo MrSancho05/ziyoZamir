@@ -16,7 +16,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.core.permissions import Permission, Role, has_permission
-from app.keyboards.reply import main_menu_kb, second_menu_kb
+from app.keyboards.reply import main_menu_kb, ops_menu_kb, second_menu_kb
 from app.locales.texts import all_texts
 from app.models import User
 
@@ -105,7 +105,18 @@ async def test_mode_toggle(callback: CallbackQuery, t: Dict[str, str], user: Use
         await callback.message.answer(text, reply_markup=kb)
 
 
-@router.message(F.text.in_(all_texts("btn_main_back")))
+@router.message(F.text.in_(all_texts("btn_ops")))
+async def open_ops(message: Message, t: Dict[str, str], user: User, state: FSMContext) -> None:
+    """⚙️ Operatsiyalar (Boss): 📥 Kirim / 📤 Chiqim / 🍽 Oziq-ovqat xarajatlari — har biri o'z bo'limiga olib boradi."""
+    await state.clear()
+    kb = ops_menu_kb(t, user.role)
+    if kb is None:                                   # boshqa rol: eski klaviatura / qo'lda yozilgan matn
+        await message.answer(t["no_permission"], reply_markup=main_menu_kb(t, user.role, user.real_role))
+        return
+    await message.answer(t["menu_ops_title"], reply_markup=kb)
+
+
+@router.message(F.text.in_(all_texts("btn_main_back") | all_texts("btn_ops_back")))
 async def back_main(message: Message, t: Dict[str, str], user: User, state: FSMContext) -> None:
     await state.clear()
     await message.answer(t["menu_main_title"], reply_markup=main_menu_kb(t, user.role, user.real_role))

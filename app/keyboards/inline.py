@@ -74,7 +74,7 @@ def inspect_menu_kb(t: dict[str, str]) -> InlineKeyboardMarkup:
 
 def deficit_menu_kb(t: dict[str, str], can_download: bool, kind: str = "def",
                     dashboard: bool = False) -> InlineKeyboardMarkup:
-    """Ro'yxatni ko'rish hammaga; yuklab olish tugmasi faqat ruxsati borlarga; 📊 Dashboard — Boss/Admin/Sklad."""
+    """Ro'yxatni ko'rish hammaga; yuklab olish tugmasi faqat ruxsati borlarga; 📊 Dashboard — faqat Boss/Admin."""
     buttons = [_btn(t["btn_view"], PageCb(page=0, kind=kind))]
     if can_download:
         buttons.append(_btn(t["btn_download_file"], MenuCb(action="download", kind=kind)))
@@ -136,9 +136,10 @@ def user_card_kb(t: dict[str, str], target: User, is_self: bool) -> InlineKeyboa
             mark = "✅ " if target.role == r else ""
             buttons.append(_btn(f"{mark}{t['role_' + r.value]}",
                                 AccessCb(action="set", uid=target.id, role=r.value)))
-        if target.role == Role.WORKER:
-            buttons.append(_btn(t["btn_link"], AccessCb(action="link", uid=target.id)))
-    buttons.append(_btn(t["btn_mlink"], AccessCb(action="mlink", uid=target.id)))   # 🧰 istalgan foydalanuvchi
+    if target.role in (Role.WORKER, Role.MASTER):       # 🔗 Ishchi — faqat ishchilar, Usta — faqat ustalar ro'yxati
+        buttons.append(_btn(t["btn_link"], AccessCb(action="link", uid=target.id)))
+    else:                                               # 🧰 o'zi ham mahsulot oladigan Admin / Boss / Skladchi
+        buttons.append(_btn(t["btn_mlink"], AccessCb(action="mlink", uid=target.id)))
     buttons.append(_btn(t["btn_phone_edit"], AccessCb(action="phone", uid=target.id)))
     if not is_self:
         buttons.append(_btn(t["btn_delete"], AccessCb(action="del", uid=target.id)))
@@ -282,11 +283,6 @@ def shop_calendar_kb(t: dict[str, str], month_label: str, weekday_labels: list[s
 # ---------- Ishchi: mening davomatim ----------
 def my_kb(t: dict[str, str]) -> InlineKeyboardMarkup:
     return _kb([[_btn(t["my_btn_this"], MyCb(action="this")), _btn(t["my_btn_prev"], MyCb(action="prev"))]])
-
-
-def link_names_kb(t: dict[str, str], uid: int, names: list[str], action: str = "linkset") -> InlineKeyboardMarkup:
-    buttons = [_btn(_short(name), AccessCb(action=action, uid=uid, role=str(i))) for i, name in enumerate(names)]
-    return _grid(buttons, [[_btn(t["back"], AccessCb(action="open", uid=uid))]])
 
 
 # ---------- Boss/Admin hisobotlari: joyida tahrirlanadigan tugmalar ----------

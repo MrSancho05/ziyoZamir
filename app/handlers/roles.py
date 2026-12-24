@@ -1,18 +1,22 @@
-"""❓ /help — faol rolga ruxsat etilgan amallar."""
+"""❓ /help — faol rolga ruxsat etilgan amallar; 🎤 /voice_help — rolga xos ovozli buyruqlar."""
 from __future__ import annotations
 
+import logging
 from typing import Dict, Optional
 
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from app.core.permissions import Permission, Role, has_permission
+from app.core.permissions import Role
+from app.keyboards.callbacks import VgCb
 from app.keyboards.reply import main_menu_kb
 from app.locales.texts import all_texts
 from app.models import User
+from app.services import voice_guide
 
+logger = logging.getLogger(__name__)
 router = Router(name="roles")
 
 
@@ -34,39 +38,44 @@ async def show_help(message: Message, t: Dict[str, str], user: User) -> None:
     await message.answer(text, reply_markup=main_menu_kb(t, user.role, real_role=user.real_role))
 
 
-# ---------------- 🎤 Ovozli buyruqlar (/voice_help) ----------------
-VOICE_LINES = (                     # (matn kaliti, kerakli ruxsatlardan bittasi) — `Tool.allow` bilan bir xil
-    ("vh_find", (Permission.MAKE_OUTFLOW,)),
-    ("vh_in", (Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS)),
-    ("vh_debt", (Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS)),
-    ("vh_out", (Permission.MAKE_OUTFLOW,)),
-    ("vh_sal_get", (Permission.VIEW_ATTENDANCE,)),
-    ("vh_sal_set", (Permission.MANAGE_WORKERS,)),
-    ("vh_att", (Permission.MARK_ATTENDANCE,)),
-    ("vh_hol", (Permission.MARK_ATTENDANCE,)),
-)
-
-
-def voice_help_text(t: Dict[str, str], role: Optional[Role], ai_on: bool = True) -> str:
-    """Faqat shu rol bajara oladigan buyruqlar: so'z tartibi (nusxa olish mumkin) + bitta misol."""
-    lines = [t[k] for k, perms in VOICE_LINES if any(has_permission(role, p) for p in perms)]
-    tail = [t["vh_tail"]]
-    if any(has_permission(role, p) for p in (Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS)):
-        tail.append(t["vh_tail_store"])
-    if not ai_on:
-        tail.append(t["vh_off"])
-    return "\n\n".join([t["vh_title"], "\n".join(lines), "\n".join(tail)])
+# ---------------- 🎤 Ovozli buyruqlar (/voice_help): rolga xos, ixcham ----------------
+def voice_help_kb(t: Dict[str, str], role: Optional[Role], opened: str = "") -> Optional[InlineKeyboardMarkup]:
+    """Bo'lim tugmalari (📦 Ombor, 💰 Qarzlar ...); bo'lim ochiq bo'lsa — faqat ⬅️ Orqaga."""
+    if opened:
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=t["back"], callback_data=VgCb().pack())]])
+    buttons = [InlineKeyboardButton(text=t["vg_cat_" + c], callback_data=VgCb(c=c).pack())
+               for c in voice_guide.categories(role)]
+    if not buttons:
+        return None
+    return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i + 2] for i in range(0, len(buttons), 2)])
 
 
 @router.message(Command("voice_help"))
 @router.message(F.text.in_(all_texts("btn_voice_help")))
 async def voice_help(message: Message, t: Dict[str, str], user: User, state: Optional[FSMContext] = None,
                      ai_agent=None) -> None:
-    from app.services.ai_agent import ai_allowed
-    if not ai_allowed(user.role):
-        await message.answer(t["no_permission"])
-        return
     if state is not None:
         await state.clear()
-    await message.answer(voice_help_text(t, user.role, bool(getattr(ai_agent, "enabled", False))),
-                         reply_markup=main_menu_kb(t, user.role, real_role=user.real_role))
+    if voice_guide.guide_for(user.role) is None:            # Ishchi: ovozli buyruqlar yo'q
+        await message.answer(t["no_permission"], reply_markup=main_menu_kb(t, user.role, real_role=user.real_role))
+        return
+    await message.answer(voice_guide.core_text(t, user.role, bool(getattr(ai_agent, "enabled", False))),
+                         reply_markup=voice_help_kb(t, user.role))
+
+
+@router.callback_query(VgCb.filter())
+async def voice_help_category(callback: CallbackQuery, callback_data: VgCb, t: Dict[str, str], user: User,
+                              ai_agent=None) -> None:
+    """Bo'lim o'sha xabar ichida ochiladi. Rol o'zgargan bo'lsa — yangi rolning bosh kartasi ko'rsatiladi."""
+    if voice_guide.guide_for(user.role) is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    await callback.answer()
+    text = voice_guide.category_text(t, user.role, callback_data.c) if callback_data.c else ""
+    kb = voice_help_kb(t, user.role, opened=callback_data.c if text else "")
+    try:
+        await callback.message.edit_text(
+            text or voice_guide.core_text(t, user.role, bool(getattr(ai_agent, "enabled", False))), reply_markup=kb)
+    except Exception:
+        logger.debug("Qo'llanma kartasini almashtirib bo'lmadi", exc_info=True)

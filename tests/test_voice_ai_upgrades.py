@@ -771,6 +771,7 @@ BUTTON_TOOLS = {
     "btn_workers": ["draft_worker"],
     "btn_outflow": ["draft_outflow"],
     "btn_shop": ["draft_shop_expense"],
+    "btn_ops_food": ["draft_shop_expense"],
     "shop_btn_past": ["draft_shop_expense"],
     "shop_btn_adjust_today": ["draft_food_entry_change", "draft_shop_expense"],
     "shop_btn_send": ["draft_send_shop_report"],
@@ -826,7 +827,7 @@ INLINE = {
                        "lookup_adjust"],
     Role.MASTER: [],
 }
-OPENERS = {"btn_more", "btn_manage", "btn_products", "btn_voice_help"}          # faqat menyu ochadi (ichidagilar alohida sanaladi)
+OPENERS = {"btn_more", "btn_manage", "btn_products", "btn_voice_help", "btn_ops"}          # faqat menyu ochadi (ichidagilar alohida sanaladi)
 
 
 def coverage(role):

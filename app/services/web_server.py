@@ -10,8 +10,8 @@ Marshrutlar:
     GET  /healthz             -> {"status": "ok", "service": "ziyo_dashboard"} (autentifikatsiyasiz, tunnel nazorati)
 
 Xavfsizlik: /api/* faqat Telegram imzolagan `initData` bilan ishlaydi (X-Telegram-Init-Data sarlavhasi yoki
-fayl yuklash uchun `?auth=`; bot tokeni bilan HMAC-SHA256 tekshiriladi) va faqat bazadagi faol BOSS, ADMIN yoki
-SKLAD nazoratchisi uchun. Sklad qarz / xarajat raqamlarini ko'rmaydi (VIEW_DEBTS / VIEW_EXPENSES). Yozuvlar
+fayl yuklash uchun `?auth=`; bot tokeni bilan HMAC-SHA256 tekshiriladi) va faqat bazadagi faol BOSS yoki
+ADMIN uchun (Skladchi, Usta va Ishchi — 403). Yozuvlar
 botdagi «✅ Tasdiqlash» bilan AYNAN bir xil yo'ldan o'tadi (`ai_confirm.execute`): ruxsatlar, Sheets chegaralari,
 kunlik hisob, Boss xabari, audit va keshlar. Sahifaning o'zida hech qanday maxfiy ma'lumot yo'q.
 
@@ -79,7 +79,7 @@ OTHER_KEY = "_other"                # 🍩 «Boshqa»: kategoriyasi aniqlanmagan
 CACHE_TTL = 20.0                    # yozuvlardan keyin cache_bus darhol tozalaydi; bu — qo'lda tahrir uchun
 INIT_DATA_MAX_AGE = 24 * 3600
 MAX_BACK = 60                       # orqaga eng ko'p 60 davr
-ALLOWED_ROLES = (Role.BOSS, Role.ADMIN, Role.STOREKEEPER)
+ALLOWED_ROLES = (Role.BOSS, Role.ADMIN)          # 🔒 Skladchi / Usta / Ishchi — Dashboard yopiq (403)
 ENTRY_KINDS = ("inflow", "outflow", "food", "debt_purchase", "other", "debt_pay")
 
 

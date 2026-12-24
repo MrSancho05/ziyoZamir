@@ -15,7 +15,7 @@ import app.handlers  # noqa: E402,F401
 from aiogram.fsm.context import FSMContext  # noqa: E402
 from aiogram.fsm.storage.base import StorageKey  # noqa: E402
 from aiogram.fsm.storage.memory import MemoryStorage  # noqa: E402
-from aiogram.types import MenuButtonDefault, MenuButtonWebApp  # noqa: E402
+from aiogram.types import MenuButtonCommands, MenuButtonWebApp  # noqa: E402
 
 from app.core.permissions import ROLE_PERMISSIONS, Permission, Role, has_permission  # noqa: E402
 from app.handlers import ai_confirm, debt_manage as dm  # noqa: E402
@@ -79,18 +79,18 @@ class T1MenuButton(unittest.TestCase):
         self.assertIn("lang=ru", btn.web_app.url)
         self.assertNotEqual(get_texts("ru")["menu_btn_dashboard"], get_texts("uz")["menu_btn_dashboard"])
 
-    def test_everyone_else_gets_default(self):
+    def test_everyone_else_gets_commands(self):
         for role in (Role.STOREKEEPER, Role.MASTER, Role.WORKER, None, "nonsense"):
             ok, calls = self.sync(role)
             self.assertTrue(ok)
-            self.assertIsInstance(calls[0][1], MenuButtonDefault, role)
+            self.assertIsInstance(calls[0][1], MenuButtonCommands, role)
 
     def test_inactive_user_loses_button(self):
         bot = FakeMenuBot()
         u = user(Role.BOSS)
         u.is_active = False
         run(webapp_menu.sync_menu_button(bot, u))
-        self.assertIsInstance(bot.calls[0][1], MenuButtonDefault)
+        self.assertIsInstance(bot.calls[0][1], MenuButtonCommands)
 
     def test_disabled_without_https_and_errors_are_swallowed(self):
         set_webapp_url("")
@@ -117,7 +117,7 @@ class T1MenuButton(unittest.TestCase):
         self.assertIsInstance(bot.calls[0][1], MenuButtonWebApp)
         bot2 = FakeMenuBot()
         run(start.cmd_start(Msg(), T, user(Role.STOREKEEPER, 9), repo, bot2))
-        self.assertIsInstance(bot2.calls[0][1], MenuButtonDefault)
+        self.assertIsInstance(bot2.calls[0][1], MenuButtonCommands)
 
 
 class T1bNoReplyDashboardButton(unittest.TestCase):

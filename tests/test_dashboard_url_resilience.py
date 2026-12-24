@@ -130,7 +130,7 @@ class ActiveUrl(unittest.TestCase):
         self.assertEqual(W.dashboard_rows(t)[0][0].web_app.url, "https://second.trycloudflare.com/dashboard?lang=uz")
         btn = WM.menu_button_for(Role.BOSS, "uz")
         self.assertEqual(btn.web_app.url, "https://second.trycloudflare.com/dashboard?lang=uz")
-        self.assertEqual(WM.menu_button_for(Role.WORKER, "uz").type, "default")
+        self.assertEqual(WM.menu_button_for(Role.WORKER, "uz").type, "commands")
 
     def test_missing_url_graceful_message(self):
         W.set_webapp_url("")
@@ -192,7 +192,8 @@ class ActiveUrl(unittest.TestCase):
             except asyncio.CancelledError:
                 pass
         run(scenario())
-        urls = [u for _c, u in calls]
+        self.assertEqual({u for c, u in calls if c is None}, {None})     # umumiy tugma hech qachon Dashboard emas
+        urls = [u for c, u in calls if c is not None]
         self.assertEqual(urls[0], "https://one.trycloudflare.com/dashboard?lang=uz")
         self.assertIn("https://two.trycloudflare.com/dashboard?lang=uz", urls)
         self.assertEqual(len(urls), 2, urls)          # only on start and on change — no spam
@@ -359,6 +360,8 @@ class TunnelScript(unittest.TestCase):
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
             self.assertEqual((app / "data" / "webapp_url.txt").read_text().strip(),
                              "https://new-tunnel-42.trycloudflare.com/dashboard")
+            self.assertIn('{"menu_button":{"type":"commands"}}', calls)     # umumiy tugma — Dashboard emas
+            self.assertNotIn("web_app", calls)
             self.assertIn("systemctl restart ziyo_tunnel", calls)       # was inactive
             self.assertIn("systemctl restart ziyo_bot", calls)
             self.assertIn("https://new-tunnel-42.trycloudflare.com/healthz", calls)

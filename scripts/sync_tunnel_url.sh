@@ -11,7 +11,8 @@
 #   5. manzil O'ZGARGAN bo'lsa:
 #        • .env dagi WEBAPP_URL=<url>/dashboard ni atomar yangilaydi (boshqa qatorlarga tegmaydi)
 #        • data/webapp_url.txt ni yozadi (bot uni qayta ishga tushmasdan ham o'qiydi)
-#        • Telegram setChatMenuButton (standart Menu tugmasi) ni yangilaydi — BOT_TOKEN hech qachon chiqarilmaydi
+#        • Telegram UMUMIY Menu tugmasini oddiy buyruqlar menyusiga qaytaradi (Dashboard — faqat Boss/Admin da);
+#          BOT_TOKEN hech qachon chiqarilmaydi
 #        • ziyo_bot ni qayta ishga tushiradi (Boss/Admin uchun shaxsiy Menu tugmalari ham yangilanadi)
 #
 # Foydalanish:  sudo /home/opc/ziyoZamir/scripts/sync_tunnel_url.sh [--force] [--dry-run]
@@ -26,7 +27,6 @@ TUNNEL_SERVICE="${TUNNEL_SERVICE:-ziyo_tunnel}"
 HEALTH_TRIES="${HEALTH_TRIES:-12}"
 ENV_FILE="$APP_DIR/.env"
 URL_FILE="$APP_DIR/data/webapp_url.txt"
-MENU_TEXT="${MENU_TEXT:-Dashboard}"
 FORCE=0
 DRY_RUN=0
 for arg in "$@"; do
@@ -139,15 +139,16 @@ chown --reference="$(dirname "$URL_FILE")" "$TMP_URL" 2>/dev/null || true
 mv -f "$TMP_URL" "$URL_FILE"
 log ".env va data/webapp_url.txt yangilandi"
 
-# ---- 5c. Telegram setChatMenuButton (standart tugma). Token faqat curl ning stdin konfiguratsiyasida ----
+# ---- 5c. Umumiy (chat_id siz) Menu tugmasi = buyruqlar: bu yerda Dashboard qo'yilsa, uni Ishchi va Skladchi ham
+#      ko'rardi. Boss/Admin tugmasini bot o'zi har chatga alohida qo'yadi. Token faqat curl ning stdin konfiguratsiyasida
 BOT_TOKEN_VALUE="$(grep -E '^[[:space:]]*BOT_TOKEN=' "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '[:space:]"'"'" || true)"
 if [ -n "$BOT_TOKEN_VALUE" ]; then
-  BODY="$(printf '{"menu_button":{"type":"web_app","text":"%s","web_app":{"url":"%s"}}}' "$MENU_TEXT" "$NEW_WEBAPP_URL")"
+  BODY='{"menu_button":{"type":"commands"}}'
   # URL (token bilan) protsesslar ro'yxatida (ps) ko'rinmasligi uchun `--config -` orqali beriladi; javob chiqarilmaydi
   RESP="$(printf 'url = "https://api.telegram.org/bot%s/setChatMenuButton"\n' "$BOT_TOKEN_VALUE" \
           | curl -s --max-time 15 --config - -H 'Content-Type: application/json' -d "$BODY" 2>/dev/null || true)"
   if printf '%s' "$RESP" | grep -q '"ok":true'; then
-    log "Telegram Menu tugmasi yangilandi"
+    log "Umumiy Menu tugmasi: buyruqlar (Dashboard faqat Boss/Admin da)"
   else
     log "Ogohlantirish: setChatMenuButton muvaffaqiyatsiz (bot qayta ishga tushganda baribir yangilanadi)"
   fi

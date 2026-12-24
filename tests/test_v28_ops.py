@@ -11,7 +11,7 @@ REPO = sys.argv[1] if len(sys.argv) > 1 and __import__("os").path.isdir(sys.argv
 sys.path.insert(0, REPO)
 import app.handlers  # noqa: E402,F401
 from app.core.permissions import Permission, Role, has_permission  # noqa: E402
-from app.keyboards.reply import main_menu_kb  # noqa: E402
+from app.keyboards.reply import main_menu_kb, ops_menu_kb  # noqa: E402
 from app.locales.texts import get_texts  # noqa: E402
 from app.services import cascade  # noqa: E402
 
@@ -30,8 +30,9 @@ class T1Boss(unittest.TestCase):
     def test_boss_menu_has_ops(self):
         for lang in ("uz", "ru", "cyrl"):
             t = get_texts(lang)
-            texts = [b.text for row in main_menu_kb(t, Role.BOSS).keyboard for b in row]
-            for k in ("btn_inflow", "btn_outflow", "btn_shop", "btn_debts"):
+            texts = [b.text for kb in (main_menu_kb(t, Role.BOSS), ops_menu_kb(t, Role.BOSS))
+                     for row in kb.keyboard for b in row]
+            for k in ("btn_inflow", "btn_outflow", "btn_ops_food", "btn_debts"):
                 self.assertIn(t[k], texts)
 
     def test_ai_tools_for_boss(self):

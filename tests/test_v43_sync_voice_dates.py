@@ -24,9 +24,7 @@ import test_zero_corruption_all_sheets as Z  # noqa: E402
 
 from app.core.permissions import Role  # noqa: E402
 from app.handlers import ai_confirm, fallback, warehouse as hw  # noqa: E402
-from app.handlers.roles import voice_help, voice_help_text  # noqa: E402
 from app.keyboards.callbacks import AiCb, AiStCb, WhCb  # noqa: E402
-from app.keyboards.reply import all_menu_keys, main_menu_kb  # noqa: E402
 from app.locales.texts import get_texts  # noqa: E402
 from app.services import ai_agent as AA, arrival_debt as AD, purchase_card as PC  # noqa: E402
 from app.services.drafts import DraftStore  # noqa: E402
@@ -352,26 +350,6 @@ class Cards(Base):
         m = Msg("Mobaksga o'zgartir")
         run(fallback.unknown_message(m, T, user(Role.ADMIN), fsm(), self.wh, self.agent, None, debts=self.debts))
         self.assertEqual(d.payload["supplier"], "Мобах")
-
-    def test_voice_help_per_role(self):
-        seen = {}
-        for lang in ("uz", "cyrl", "ru"):
-            t = get_texts(lang)
-            for role in (Role.BOSS, Role.ADMIN, Role.STOREKEEPER):
-                text = voice_help_text(t, role)
-                self.assertLess(len(text), 2500)
-                self.assertEqual(text.count("<code>"), text.count("</code>"))
-                self.assertIn("btn_voice_help", all_menu_keys(role))
-                self.assertIn(t["btn_voice_help"], [b.text for r in main_menu_kb(t, role).keyboard for b in r])
-                seen[role] = {k for k in ("vh_in", "vh_debt", "vh_out", "vh_sal_get", "vh_sal_set", "vh_att", "vh_hol")
-                              if t[k] in text}
-        base = {"vh_in", "vh_debt", "vh_out", "vh_sal_set"}
-        self.assertEqual(seen[Role.ADMIN], base | {"vh_sal_get", "vh_att", "vh_hol"})
-        self.assertEqual(seen[Role.BOSS], base | {"vh_sal_get"})                   # davomatni Boss belgilamaydi
-        self.assertEqual(seen[Role.STOREKEEPER], base | {"vh_att", "vh_hol"})      # maosh hisoboti Skladga yopiq
-        m = Msg("/voice_help")
-        run(voice_help(m, T, user(Role.WORKER), fsm()))
-        self.assertEqual(m.answers[-1].text, T["no_permission"])
 
     def test_documented_word_order_is_understood(self):
         stores = run(self.debts.stores())

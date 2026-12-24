@@ -13,7 +13,7 @@ _KEEP = {"google", "sheets", "telegram", "pdf", "csv", "excel", "akfix", "gemini
 _PROTECT = re.compile(r"(<[^>]+>|\{[^{}]*\}|&[a-zA-Z#0-9]+;|https?://\S+|(?<![\w/])/[a-z_]+|@\w+)")
 _WORD = re.compile(r"[A-Za-z][A-Za-z'‘’ʻ`ʼ]*")
 
-_DIGRAPHS = (("o'", "ў"), ("g'", "ғ"), ("sh", "ш"), ("ch", "ч"), ("yo", "ё"), ("yu", "ю"), ("ya", "я"))
+_DIGRAPHS = (("yo'", "йў"), ("o'", "ў"), ("g'", "ғ"), ("sh", "ш"), ("ch", "ч"), ("yo", "ё"), ("yu", "ю"), ("ya", "я"))
 _SINGLE = {"a": "а", "b": "б", "d": "д", "e": "е", "f": "ф", "g": "г", "h": "ҳ", "i": "и", "j": "ж", "k": "к",
            "l": "л", "m": "м", "n": "н", "o": "о", "p": "п", "q": "қ", "r": "р", "s": "с", "t": "т", "u": "у",
            "v": "в", "x": "х", "y": "й", "z": "з", "c": "с", "w": "в"}
@@ -40,11 +40,10 @@ def _word_to_cyr(word: str) -> str:
     while i < len(w):
         ch, lch = w[i], lw[i]
         upper = ch.isupper()
-        pair = lw[i:i + 2]
         piece = None
         for lat, cyr in _DIGRAPHS:
-            if pair == lat:
-                piece, i = cyr, i + 2
+            if lw.startswith(lat, i):
+                piece, i = cyr, i + len(lat)
                 break
         if piece is None and lw[i:i + 4] == "tsiy":
             piece, i = "ц", i + 2                         # -tsiya -> -ция (Инвентаризация)

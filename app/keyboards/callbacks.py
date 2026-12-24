@@ -127,3 +127,19 @@ class AiPg(CallbackData, prefix="ap"):
     a: str
     p: int = 0
     k: str = ""
+
+
+class VgCb(CallbackData, prefix="vg"):
+    """🎤 Ovozli buyruqlar: c = bo'lim (wh | debt | wk | rep | ops), bo'sh — bosh karta."""
+    c: str = ""
+
+
+class LnCb(CallbackData, prefix="ln"):
+    """🔗 Foydalanuvchini usta / ishchi ismiga bog'lash. a = ls (ro'yxat) | set | new | same | force | def | x;
+    k = m (Мастера) | w (yo'qlama jadvali); p — sahifa; r — ishchining jadvaldagi QATORI; h — ism nazorat kodi."""
+    a: str
+    uid: int = 0
+    k: str = "m"
+    p: int = 0
+    r: int = 0
+    h: str = ""

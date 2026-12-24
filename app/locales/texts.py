@@ -3305,19 +3305,6 @@ _V43_TEXTS = {
         "ai_d_outflow": ("📤 <b>Chiqim (Расход)</b>\n📦 {name} — {qty} {unit}\n👷 {who}{purpose}\n"
                          "📊 Qoldiq: {stock} → {after}\n📅 Sana: {date}"),
         "btn_voice_help": "🎤 Ovozli buyruqlar",
-        "vh_title": "🎤 <b>Ovozli buyruqlar</b>\nAyting yoki yozing (so'zlar tartibi shunday):",
-        "vh_find": "🔎 Qidirish: <code>[Mahsulot]</code>\n   <i>Petlya</i>",
-        "vh_in": "📥 Kirim (Приход): <code>[Mahsulot] [soni] [narx] keldi</code>\n   <i>Petlya 10 ta 5000 keldi</i>",
-        "vh_debt": ("💳 Qarzga xarid (Долг): <code>[Do'kon] [mahsulot] [soni] [summa] keldi</code>\n"
-                    "   <i>Mobaks petlya 10 ta 50 ming keldi</i>"),
-        "vh_out": "📤 Chiqim (Расход): <code>[Mahsulot] [soni] ketdi</code>\n   <i>Petlya 5 ta ketdi</i>",
-        "vh_sal_get": "💰 Oylik ko'rish: <code>[Ism] oyligi</code>\n   <i>Behruz oyligi</i>",
-        "vh_sal_set": ("✏️ Oylik o'zgartirish: <code>[Ism] oyligi [yangi summa]</code>\n"
-                       "   <i>Behruz oyligi 3 mln</i>"),
-        "vh_att": "📝 Davomat: <code>[Ism] [sana] keldi/kelmadi</code>\n   <i>Behruz 20-dekabr kelmadi</i>",
-        "vh_hol": "📅 Dam kunlari: <code>[sana1] - [sana2] dam</code>\n   <i>28.12.2026 - 31.12.2026 dam</i>",
-        "vh_tail": "💡 Boshqa kun bo'lsa sanasini ham ayting: <i>«Petlya 10 ta 20-dekabrda keldi»</i> (aytilmasa — bugun).",
-        "vh_tail_store": ("💡 Karta ochiq turganda: <i>«Mobaksga o'zgartir»</i> yoki <i>«naqdga olingan»</i>."),
         "vh_off": "⚠️ AI yordamchi hozir o'chirilgan — buyruqlar ishlamaydi, tugmalardan foydalaning.",
     },
     "ru": {
@@ -3362,22 +3349,140 @@ _V43_TEXTS = {
         "ai_d_outflow": ("📤 <b>Расход</b>\n📦 {name} — {qty} {unit}\n👷 {who}{purpose}\n"
                          "📊 Остаток: {stock} → {after}\n📅 Дата: {date}"),
         "btn_voice_help": "🎤 Голосовые команды",
-        "vh_title": "🎤 <b>Голосовые команды</b>\nСкажите или напишите (порядок слов такой):",
-        "vh_find": "🔎 Поиск: <code>[Товар]</code>\n   <i>Петля</i>",
-        "vh_in": "📥 Приход: <code>[Товар] [кол-во] [цена] пришло</code>\n   <i>Петля 10 шт 5000 пришло</i>",
-        "vh_debt": ("💳 Покупка в долг: <code>[Магазин] [товар] [кол-во] [сумма] пришло</code>\n"
-                    "   <i>Мобакс петля 10 шт 50 тыс пришло</i>"),
-        "vh_out": "📤 Расход: <code>[Товар] [кол-во] ушло</code>\n   <i>Петля 5 шт ушло</i>",
-        "vh_sal_get": "💰 Оклад: <code>[Имя] оклад</code>\n   <i>Бехруз оклад</i>",
-        "vh_sal_set": "✏️ Изменить оклад: <code>[Имя] оклад [новая сумма]</code>\n   <i>Бехруз оклад 3 млн</i>",
-        "vh_att": "📝 Посещаемость: <code>[Имя] [дата] пришел/не пришел</code>\n   <i>Бехруз 20 декабря не пришел</i>",
-        "vh_hol": "📅 Выходные: <code>[дата1] - [дата2] выходной</code>\n   <i>28.12.2026 - 31.12.2026 выходной</i>",
-        "vh_tail": "💡 Если не сегодня, назовите дату: <i>«Петля 10 шт 20 декабря пришло»</i>.",
-        "vh_tail_store": "💡 Пока карточка открыта: <i>«измени на Мобакс»</i> или <i>«оплачено наличными»</i>.",
         "vh_off": "⚠️ AI-помощник сейчас выключен — команды не работают, пользуйтесь кнопками.",
     },
 }
 for _lang, _texts in _V43_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
+# v45: ⚙️ Operatsiyalar, 🎤 rolga xos ixcham qo'llanma (vg_* : «belgi nomi|qolip|misol|misol»), 🤔 yo'riqnoma, 🔗 bog'lash
+_V45_TEXTS = {
+    "uz": {
+        "btn_ops": "⚙️ Operatsiyalar",
+        "btn_ops_food": "🍽 Oziq-ovqat xarajatlari",
+        "btn_ops_back": "⬅️ Orqaga",
+        "menu_ops_title": "⚙️ <b>Operatsiyalar</b>\nKerakli bo'limni tanlang.",
+        "vg_title": "🎤 <b>Ovozli buyruqlar</b>\nShunchaki ayting yoki yozing. Masalan:",
+        "vg_cat_wh": "📦 Ombor",
+        "vg_cat_debt": "💰 Qarzlar",
+        "vg_cat_wk": "👷 Ishchilar",
+        "vg_cat_rep": "📊 Hisobotlar",
+        "vg_cat_ops": "⚙️ Operatsiyalar",
+        "vg_tip_wh": "💡 Boshqa kun bo'lsa, sanasini ham ayting: <i>Petlya 10 ta 20-dekabrda keldi</i>",
+        "vg_tip_debt": "💡 Karta ochiq turganda <i>naqdga olingan</i> desangiz, qarzga yozilmaydi.",
+        "vg_find": "🔎 Qoldiq|[mahsulot] qoldiq|Petlya qoldiq|Samorez qoldiq",
+        "vg_low": "⚠️ Tanqis tovarlar||Tanqislar",
+        "vg_value": "🏷 Ombor qiymati||Ombordagi tovar qiymati qancha",
+        "vg_in": "📥 Kirim|[mahsulot] [soni] [narx] keldi|Petlya 10 ta 5000 keldi|Samorez 100 ta keldi",
+        "vg_out": "📤 Chiqim|[mahsulot] [soni] ketdi|Petlya 5 ta ketdi|Samadga 10 petlya",
+        "vg_credit": "💳 Qarzga xarid|[do'kon] [mahsulot] [soni] [summa] keldi|Mobaks petlya 10 ta 50 ming keldi",
+        "vg_food": "🍽 Oziq-ovqat|oziq-ovqat [summa]|Oziq-ovqat 450 ming",
+        "vg_report": "📊 Hisobot|[davr] hisoboti|Shu oy hisoboti|Kecha qancha chiqim bo'ldi",
+        "vg_advice": "💡 Maslahat||Biznes bo'yicha maslahat ber",
+        "vg_debts": "💰 Barcha qarzlar||Qarzlar",
+        "vg_debt_store": "🏪 Do'kon qarzi|[do'kon] qarzi|Mobaks qarzi",
+        "vg_pay": "✅ Qarz to'lash|[do'kon]ga [summa] to'landi|Mobaksga 2 mln to'landi|Mobaks yopildi",
+        "vg_sal_get": "💵 Oylik|[ism] oyligi|Behruz oyligi",
+        "vg_sal_set": "✏️ Oylikni o'zgartirish|[ism] oyligi [yangi summa]|Behruz oyligi 3 mln",
+        "vg_att_rep": "📅 Davomat hisoboti|[davr] davomati|Shu oy davomati|Behruz shu oy necha kun keldi",
+        "vg_att": "📝 Bitta ishchi davomati|[ism] [sana] keldi / kelmadi|Behruz bugun kelmadi|Behruz 20-dekabr keldi",
+        "vg_att_all": "📋 Hamma uchun|hamma keldi, [ism] yo'q|Hamma keldi, Sardor yo'q",
+        "vg_hol": "🌴 Dam kunlari|[sana] - [sana] dam|28.12.2026 - 31.12.2026 dam",
+        "vg_m_take": "📤 Material olish|[soni] [mahsulot] oldim|2 ta petlya oldim|10 ta samorez oldim",
+        "vg_m_mine": "📋 Olganlarim||Mening olganlarim",
+        "hint_topic": "🤔 To'liq tushunmadim. {label} uchun shunday ayting:",
+        "hint_none": "🤔 Tushunmadim. Qisqaroq aytib ko'ring, masalan:",
+        "hint_role": "🤔 Bu amal sizning rolingizda yo'q. Siz masalan shunday aytishingiz mumkin:",
+        "lk_ask_m": "👤 <b>{name}</b>\n<b>Qaysi ustaga biriktirmoqchisiz?</b>",
+        "lk_ask_w": "👤 <b>{name}</b>\n<b>Qaysi ishchiga biriktirmoqchisiz?</b>",
+        "lk_total": "Ro'yxatda: {n} ta",
+        "lk_page": "Ro'yxatda: {n} ta · {page}/{pages}-sahifa",
+        "lk_new_m": "➕ Yangi usta yaratish",
+        "lk_new_w": "➕ Yangi ishchi yaratish",
+        "lk_empty_m": "Ustalar ro'yxati hozircha bo'sh — yangisini yarating.",
+        "lk_empty_w": "Joriy oyda ishchilar yo'q — yangisini yarating.",
+        "lk_error": "⚠️ Ro'yxatni o'qib bo'lmadi. Birozdan keyin qayta urinib ko'ring.",
+        "lk_save_error": "⚠️ Jadvalga yozib bo'lmadi — hech kim bog'lanmadi. Qayta urinib ko'ring.",
+        "lk_btn_retry": "🔄 Qayta urinish",
+        "lk_row": "{name} · {row}-qator",
+        "lk_name_m": "🧰 Yangi ustaning ismini yozing:",
+        "lk_name_bad": "⚠️ Ism 2 tadan 60 tagacha belgidan iborat bo'lsin. Qaytadan yozing:",
+        "lk_similar": "⚠️ Ro'yxatda shunga o'xshash «{existing}» bor. Shu odammi?",
+        "lk_btn_same": "🔗 Ha, «{existing}» ga bog'lash",
+        "lk_btn_force": "➕ Yo'q, «{name}» ni yangi yaratish",
+        "lk_exists": "⚠️ «{name}» ismli ishchi ro'yxatda bor. Farqlash uchun boshqacha yozing (masalan «{name} 2») yoki borini tanlang.",
+        "lk_done": "✅ Bog'landi: {name} → {target}",
+        "lk_created_m": "✅ «{target}» «Мастера» ro'yxatiga qo'shildi va <b>{name}</b> ga bog'landi.",
+        "lk_created_w": "✅ «{target}» yo'qlama jadvaliga qo'shildi ({row}-qator, {salary}) va <b>{name}</b> ga bog'landi.",
+        "lk_same_name": ("Jadvalda «{target}» ismi {n} ta qatorda aynan bir xil yozilgan — bot ularni ajrata olmaydi. "
+                         "Avval jadvalda birini farqlab yozing (masalan «{target} 2»)."),
+        "lk_changed": "Ro'yxat o'zgargan — yangilandi, qaytadan tanlang.",
+        "lk_wrong_role": "Bu foydalanuvchining roli o'zgargan.",
+    },
+    "ru": {
+        "btn_ops": "⚙️ Операции",
+        "btn_ops_food": "🍽 Расходы на питание",
+        "btn_ops_back": "⬅️ Назад",
+        "menu_ops_title": "⚙️ <b>Операции</b>\nВыберите раздел.",
+        "vg_title": "🎤 <b>Голосовые команды</b>\nПросто скажите или напишите. Например:",
+        "vg_cat_wh": "📦 Склад",
+        "vg_cat_debt": "💰 Долги",
+        "vg_cat_wk": "👷 Рабочие",
+        "vg_cat_rep": "📊 Отчёты",
+        "vg_cat_ops": "⚙️ Операции",
+        "vg_tip_wh": "💡 Если не сегодня, назовите дату: <i>Петля 10 шт 20 декабря пришло</i>",
+        "vg_tip_debt": "💡 Пока карточка открыта, скажите <i>оплачено наличными</i> — в долг не запишется.",
+        "vg_find": "🔎 Остаток|[товар] остаток|Петля остаток|Саморез остаток",
+        "vg_low": "⚠️ Дефицит||Дефицит",
+        "vg_value": "🏷 Стоимость склада||Какая стоимость товара на складе",
+        "vg_in": "📥 Приход|[товар] [кол-во] [цена] пришло|Петля 10 шт 5000 пришло|Саморез 100 шт пришло",
+        "vg_out": "📤 Расход|[товар] [кол-во] ушло|Петля 5 шт ушло",
+        "vg_credit": "💳 Покупка в долг|[магазин] [товар] [кол-во] [сумма] пришло|Мобакс петля 10 шт 50 тыс пришло",
+        "vg_food": "🍽 Питание|питание [сумма]|Питание 450 тыс",
+        "vg_report": "📊 Отчёт|отчёт за [период]|Отчёт за этот месяц|Какой расход был вчера",
+        "vg_advice": "💡 Совет||Дай совет по бизнесу",
+        "vg_debts": "💰 Все долги||Долги",
+        "vg_debt_store": "🏪 Долг магазину|[магазин] долг|Мобакс долг",
+        "vg_pay": "✅ Оплата долга|[магазин] [сумма] оплачено|Мобакс 2 млн оплачено",
+        "vg_sal_get": "💵 Оклад|[имя] оклад|Бехруз оклад",
+        "vg_sal_set": "✏️ Изменить оклад|[имя] оклад [новая сумма]|Бехруз оклад 3 млн",
+        "vg_att_rep": "📅 Отчёт по посещаемости|посещаемость за [период]|Посещаемость за этот месяц|Сколько дней отработал Бехруз в этом месяце",
+        "vg_att": "📝 Посещаемость рабочего|[имя] [дата] пришел / не пришел|Бехруз сегодня не пришел|Бехруз 20 декабря пришел",
+        "vg_att_all": "📋 Сразу для всех|все пришли, кроме [имя]|Все пришли, кроме Сардора",
+        "vg_hol": "🌴 Выходные|[дата] - [дата] выходной|28.12.2026 - 31.12.2026 выходной",
+        "vg_m_take": "📤 Взять материал|взял [кол-во] [товар]|Взял 2 петли|Взял 10 саморезов",
+        "vg_m_mine": "📋 Что я взял||Мои взятые",
+        "hint_topic": "🤔 Не совсем понял. {label} — скажите так:",
+        "hint_none": "🤔 Не понял. Попробуйте короче, например:",
+        "hint_role": "🤔 Это действие недоступно для вашей роли. Вы можете сказать, например:",
+        "lk_ask_m": "👤 <b>{name}</b>\n<b>К какому мастеру привязать?</b>",
+        "lk_ask_w": "👤 <b>{name}</b>\n<b>К какому рабочему привязать?</b>",
+        "lk_total": "В списке: {n}",
+        "lk_page": "В списке: {n} · стр. {page}/{pages}",
+        "lk_new_m": "➕ Создать нового мастера",
+        "lk_new_w": "➕ Создать нового рабочего",
+        "lk_empty_m": "Список мастеров пока пуст — создайте нового.",
+        "lk_empty_w": "В этом месяце рабочих нет — создайте нового.",
+        "lk_error": "⚠️ Не удалось прочитать список. Попробуйте ещё раз чуть позже.",
+        "lk_save_error": "⚠️ Не удалось записать в таблицу — никто не привязан. Попробуйте ещё раз.",
+        "lk_btn_retry": "🔄 Повторить",
+        "lk_row": "{name} · строка {row}",
+        "lk_name_m": "🧰 Напишите имя нового мастера:",
+        "lk_name_bad": "⚠️ Имя должно быть от 2 до 60 символов. Напишите ещё раз:",
+        "lk_similar": "⚠️ В списке уже есть похожее имя «{existing}». Это тот же человек?",
+        "lk_btn_same": "🔗 Да, привязать к «{existing}»",
+        "lk_btn_force": "➕ Нет, создать «{name}»",
+        "lk_exists": "⚠️ Рабочий «{name}» уже есть в списке. Напишите имя иначе (например «{name} 2») или выберите существующего.",
+        "lk_done": "✅ Привязано: {name} → {target}",
+        "lk_created_m": "✅ «{target}» добавлен в список «Мастера» и привязан к <b>{name}</b>.",
+        "lk_created_w": "✅ «{target}» добавлен в табель (строка {row}, {salary}) и привязан к <b>{name}</b>.",
+        "lk_same_name": ("Имя «{target}» записано в таблице одинаково в {n} строках — бот не сможет их различить. "
+                         "Сначала измените одно из них в таблице (например «{target} 2»)."),
+        "lk_changed": "Список изменился — обновлён, выберите ещё раз.",
+        "lk_wrong_role": "Роль этого пользователя изменилась.",
+    },
+}
+for _lang, _texts in _V45_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
 # Ўзбекча (кирилл): o'zbek lotin matnlaridan qoidaviy transliteratsiya (HTML, {o'rinbosarlar}, /buyruqlar, rus
@@ -3402,6 +3507,13 @@ TEXTS["cyrl"].update({
 })
 TEXTS["uz"]["lang_changed"] = "Til o'zbekcha (lotin) ga o'zgartirildi 🇺🇿"
 LANG_NAMES.update({"uz": "O'zbekcha (Lotin) 🇺🇿", "cyrl": "Ўзбекча (Кирилл) 🇺🇿", "ru": "Русский 🇷🇺"})
+# «yo'» avval «ёъ» bo'lib o'girilardi (📝 Ёъқлама): telefonda qolgan eski kirill tugmalar ham ishlayveradi
+for _k, _v in TEXTS["cyrl"].items():
+    if _k.startswith("btn_") and "йў" in _v.lower():
+        LEGACY_TEXTS.setdefault(_k, set()).add(_v.replace("Йў", "Ёъ").replace("йў", "ёъ"))
+
+# 🍽 Boss ⚙️ Operatsiyalar ichidagi nom ham o'sha 🥗 oziq-ovqat bo'limini ochadi
+LEGACY_TEXTS.setdefault("btn_shop", set()).update(TEXTS[_l]["btn_ops_food"] for _l in TEXTS)
 for _table in (MONTHS, WEEKDAYS, SEASONS, WEEKDAYS_SHORT):
     _table["cyrl"] = [_to_cyrl(x) for x in _table["uz"]]
 

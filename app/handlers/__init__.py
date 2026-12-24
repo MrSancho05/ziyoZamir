@@ -13,6 +13,7 @@ from app.handlers import (
     fallback,
     history,
     language,
+    linking,
     master,
     my_attendance,
     other_expenses,
@@ -31,6 +32,7 @@ router.include_routers(
     voice.router,       # 🎙 ovoz / audio — har qanday holatda AI agentga (FSM bekor qilinadi)
     roles.router,       # ❓ Yordam
     workers.router,     # 👷 Ishchilar: qo'shish / o'chirish (Boss, Admin, Sklad) — joriy oy bloki
+    linking.router,     # 🔗 Usta / Ishchini jadvaldagi ismga bog'lash + ➕ yaratish (Admin)
     profile.router,     # 📱 telefonni tasdiqlash (request_contact) / Admin: telefonni tahrirlash
     master.router,      # 🧰 Usta: faqat 3 tugma va o'z chiqimi (boshqa bo'limlardan OLDIN)
     debt_manage.router,   # 🏪 / 💳 tugmali CRUD (Boss, Admin) — AI siz

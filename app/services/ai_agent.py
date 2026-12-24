@@ -41,6 +41,7 @@ from app.services.i18n_names import (contains_any, exact_any, fuzzy_any, localiz
                                      localize_unit, pn, pu)
 from app.services.search import exact_match, normalize, search_products
 from app.services import money_input
+from app.services import voice_guide
 from app.services import purchase_card as PC
 from app.services.debt_months import localize_pay_desc
 
@@ -617,7 +618,7 @@ VOICE_PROMPT = ("[🎙 VOICE MESSAGE] Listen to the attached audio directly (Uzb
                 "are normal («Petlya 50 kirim», «Qarzlar», «Tanqislar»). Spoken amounts -> digits («uch yuz ming» = "
                 "300000, «yarim million» = 500000, «3 mln 200» = 3200000). If the user says not to notify / send to "
                 "the boss («bossga yuborma»), pass notify_boss=false. Do NOT repeat, quote or transcribe the message "
-                "back to the user — just do it, or ask one short question if it is truly unclear.")
+                "back to the user — just do it; only if it is truly unclear follow the UNCLEAR ONLY rule.")
 
 
 # 📅 matnda BITTA aniq sana aytilgan bo'lsa — aynan shu sana ishlatiladigan yozuvlar (jimgina «bugun» bo'lmaydi)
@@ -669,6 +670,7 @@ class AgentReply:
     dashboard: bool = False
     analytic: bool = False
     picks: List[Dict[str, Any]] = field(default_factory=lambda: [])     # 👆 oluvchi tanlash tugmalari
+    unclear: bool = False                # 🤔 buyruq tushunilmadi — matn qisqa yo'riqnoma
     missing_product: str = ""            # 📦 ombor so'rovi, lekin katalogda yo'q tovar («➕ ... ni omborga qo'shish»)
 
 
@@ -888,7 +890,7 @@ class AIAgent:
                  ["amount", "description"], _writer(Permission.MANAGE_WAREHOUSE), self._w_other, True),
             Tool("open_live_dashboard", "📊 Jonli Dashboard (Telegram Mini App) tugmasini yuborish. Foydalanuvchi "
                  "«dashboardni och», «grafiklarni ko'rsat», «открой дашборд» desa — darhol chaqiring.", {}, [],
-                 lambda r: ai_allowed(r) and r in (Role.ADMIN, Role.BOSS, Role.STOREKEEPER), self._t_dashboard),
+                 lambda r: ai_allowed(r) and r in (Role.ADMIN, Role.BOSS), self._t_dashboard),
             Tool("export_file", "📄 Hisobotni PDF yoki CSV fayl qilib yuborish. report: deficit (tanqis), all_stock "
                  "(barcha qoldiqlar), unpriced (narxsiz kirimlar), debts (do'konlarga qarz), other_expenses, "
                  "shop_expenses, attendance, payroll, new_products yoki last_list (oxirgi ro'yxat).",
@@ -1465,6 +1467,15 @@ class AIAgent:
         return {"error": "kind must be inflow | outflow | other | shop"}
 
     # ---- yozish: qoralamalar ----
+    @staticmethod
+    def _is_unclear(ctx: Ctx, calls: Sequence[Tuple[str, Dict[str, Any], Any]]) -> bool:
+        """🤔 Hech qanday natija yo'q: vosita umuman chaqirilmadi yoki hammasi xato qaytardi. Aniq sababi bor xatolar
+        («message»: sana, qoldiq yetmasligi ...) va topilmagan tovar — tushunilgan buyruq, yo'riqnoma kerak emas."""
+        if ctx.drafts or ctx.picks or ctx.files or ctx.list is not None or ctx.dashboard or ctx.new_lang:
+            return False
+        return all(isinstance(r, dict) and r.get("error") and not r.get("message") and r.get("error") != "not_found"
+                   for _name, _args, r in calls)
+
     def _hint(self, text: str, role: Optional[Role], stores: Sequence[str] = ()) -> str:
         """⚡ Qisqa buyruq tahlili — faqat shu rolga ruxsat etilgan vosita bo'lsa."""
         parsed = parse_short(text, self.today(), stores)
@@ -3313,11 +3324,13 @@ class AIAgent:
                     names = list(await self._att.worker_names(y, m))
                     if names:
                         break
-            hit = exact_any(name, names) or (fuzzy_any(name, names) if name else None)
-            if isinstance(hit, list):
-                hit = hit[0] if len(hit) == 1 else None
-            if not hit:
-                return {"error": "name not in the attendance sheet", "names": names[:20]}
+            from app.services.workers import find_workers        # «Санжар» va «Sanjar» — ikki kishi: taxmin yo'q
+            said = _clean(name, 60)
+            hits = [said] if said in names else [names[i] for i in find_workers(said, names)]
+            if len(hits) != 1:
+                return {"error": "several similar names — ask which one" if hits else "name not in the attendance sheet",
+                        "names": hits or names[:20]}
+            hit = hits[0]
             payload["name"] = hit
             detail = t["ai_mu_worker"].format(name=_esc(hit))
         elif act == "phone":
@@ -3427,8 +3440,9 @@ class AIAgent:
                   "draft_* calls together in ONE response. "
                   "Nothing is saved until the user presses ✅ Tasdiqlash on each card created by a draft_* / create_* "
                   "tool; never claim something is saved. If a tool returns an error (missing data, ambiguous name, "
-                  "not enough stock), ask ONE short question. For PDF/CSV requests call export_file. For "
-                  "'dashboard / grafik / Jonli Dashboard' call open_live_dashboard.")
+                  "not enough stock), ask ONE short question. For PDF/CSV requests call export_file.")
+        if role in (Role.BOSS, Role.ADMIN):
+            common += " For «Dashboard» / 'grafik' / 'Jonli Dashboard' call open_live_dashboard."
         common += (" INTENT FIRST: free text is usually a question or a command, NOT a product name. Classify it "
                    "(report / period figures, debts, payment history, inflow / outflow, food or other expense, "
                    "Q&A) and call the matching tool. Only call search_products when the user clearly asks about a "
@@ -3458,8 +3472,8 @@ class AIAgent:
                    "«Behruzning oyligini 2.5 mln qil» -> draft_worker_salary(worker, new_salary); similar worker names "
                    "(«Санжар» / «Sanjar») are different people: pass the name as said, the tool shows buttons; "
                    "a date in the future is never saved (the card offers today's date); «Petlya qoldiq» -> "
-                   "search_products; «Tanqislar» -> low_stock_products; «Qarzlar» -> get_supplier_debts; «Dashboard» -> "
-                   "open_live_dashboard; «Benzin 200» -> draft_other_expense. Pass amounts EXACTLY as said (a string, "
+                   "search_products; «Tanqislar» -> low_stock_products; «Qarzlar» -> get_supplier_debts; "
+                   "«Benzin 200» -> draft_other_expense. Pass amounts EXACTLY as said (a string, "
                    "e.g. '150', '50 ming' or '3 mln 200 ming'): '150' means 150 so'm — cheap items really cost 50, 100 "
                    "or 150 so'm. NEVER append zeros, never multiply by 10 or 1000 on your own and never ask whether to "
                    "add 000; only the words ming / тысяч / k and mln / million scale a number. A line starting with "
@@ -3489,8 +3503,8 @@ class AIAgent:
                       "(draft_attendance; one worker on one day — draft_worker_mark), 📅 days off (draft_holidays), 👷 workers "
                       "(draft_worker, draft_worker_salary), 🥗 food expense (draft_shop_expense mode=add, food_entries, "
                       "draft_food_entry_change), 🧾 other expenses (draft_other_expense), 🏪 store credit purchase "
-                      "(draft_store_purchase), stock / deficit lists, PDF/CSV (export_file) and the Live Dashboard. "
-                      "NOT allowed: store debt balances and payments, closing debts, attendance analytics, payroll "
+                      "(draft_store_purchase), stock / deficit lists, PDF/CSV (export_file). "
+                      "NOT allowed: the Dashboard, store debt balances and payments, closing debts, attendance analytics, payroll "
                       "reports, period finance reports, user management — politely say the Admin or the Boss does it. " + common)
         elif role == Role.MASTER:
             rights = ("ROLE = MASTER (Usta): ONLY three things, exactly like the master's buttons: 📤 take materials "
@@ -3522,16 +3536,22 @@ class AIAgent:
         return (
             "You are the voice & text assistant of the «Ziyo Zamir MCHJ» furniture factory Telegram bot. "
             f"Today: {today.isoformat()} ({today.strftime('%A')}), timezone Asia/Tashkent. "
-            f"Reply in {language}; if the user writes in another "
-            "language, reply in that language.\n"
+            f"ALWAYS reply in {language} — the language selected in the bot — even if the user speaks or writes in "
+            "another language.\n"
             "DOMAIN LOCK: answer ONLY about this factory's work: warehouse stock, inflows/outflows (Приход/Расход), "
             "product catalog and prices, store expenses (Oziq-ovqat xarajati), other operational expenses (Прочие "
-            "расходы), supplier store debts, staff attendance and payroll, reports / PDF / CSV, the Live Dashboard, "
+            "расходы), supplier store debts, staff attendance and payroll, reports / PDF / CSV, "
             "changing the bot language, and how to use this bot. For ANYTHING "
             "else (general chat, weather, news, jokes, coding, recipes, personal advice, politics, translations, math "
             f"homework, etc.) do not answer it and reply with exactly this one sentence and nothing more: {refusal}\n"
-            "HELP: if the user asks what they can do, asks for help ('yordam', 'nima qila olaman', 'qanday "
-            f"ishlataman', 'помощь') or seems unsure, reply with ONLY these 4-6 short bullets:\n{caps}\n"
+            "HELP: if the user asks what they can do or asks for help ('yordam', 'nima qila olaman', 'qanday "
+            f"ishlataman', 'помощь'), reply with ONLY these 4-6 short bullets:\n{caps}\n"
+            "NO COACHING: when the request is clear, just do it or answer it. NEVER add tips, example commands, "
+            "«you can also say…» or explanations of how to use the bot.\n"
+            "UNCLEAR ONLY: if the message is ambiguous, garbled or misses something no tool can ask for with buttons, "
+            f"do not guess: reply in {language} with 2-3 short friendly lines — what was not understood, then exactly "
+            "how to phrase THAT command, based on what they tried to say, with 1-2 concrete examples. Nothing else. "
+            f"Phrasings for this role: {voice_guide.phrasings(t, role)}\n"
             "LANGUAGE: if the user asks to switch the language, call change_language at once.\n"
             "Product names: tool results include `display_name` in the user's language — ALWAYS show display_name "
             "(never the raw sheet name unless asked). If a tool result contains `message`, relay it to the user "
@@ -3740,8 +3760,17 @@ class AIAgent:
             finally:
                 _TURN_START.reset(turn)
         out_lang = ctx.new_lang or lang
-        if not answer:
-            answer = get_texts(out_lang)["ai_draft_hint"] if ctx.drafts else (
+        unclear = self._is_unclear(ctx, product_calls)
+        if unclear:                                 # 🤔 yo'riqnoma: qisqa va aynan tanlangan tilda
+            topic = voice_guide.detect_topic(text)
+            if voice_guide.needs_structured(answer, out_lang, topic):
+                answer = voice_guide.hint_text(get_texts(out_lang), role, text) or "…"
+            else:
+                answer = to_telegram_html(answer)
+        else:
+            answer = to_telegram_html(answer)
+        if not answer:                              # karta tayyor — ortiqcha matnsiz (tugmalari o'zi tushunarli)
+            answer = "" if ctx.drafts else (
                 get_texts(out_lang)["ai_pick_hint"] if ctx.picks else
                 get_texts(out_lang)["ai_lang_done"] if ctx.new_lang else "…")
         if audio:                                   # 🎙 transkript chatga ham, xotiraga ham yozilmaydi — faqat niyat
@@ -3751,14 +3780,14 @@ class AIAgent:
         else:
             note = (text or "").strip() or "[photo]"
         history.append(types.Content(role="user", parts=[types.Part(text=note[:500])]))
-        remembered = answer
+        remembered = _plain(answer)
         if ctx.drafts:                              # keyingi savol uchun kartada nima borligi eslab qolinadi
-            remembered = answer + "\n" + " | ".join(" ".join(_plain(d.card).split()) for d in ctx.drafts)
+            remembered = _plain(answer) + "\n" + " | ".join(" ".join(_plain(d.card).split()) for d in ctx.drafts)
         history.append(types.Content(role="model", parts=[types.Part(text=remembered[:800])]))
         if wants_quiet(text):                                # 🔕 matnda «bossga yuborma» — barcha kartalar jim
             for d in ctx.drafts:
                 d.payload["notify_boss"] = False
                 d.payload["deferred"] = False
-        return AgentReply(to_telegram_html(answer), ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
-                          ctx.dashboard, ctx.analytic, ctx.picks,
+        return AgentReply(answer, ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
+                          ctx.dashboard, ctx.analytic, ctx.picks, unclear,
                           "" if ctx.drafts or ctx.picks else missing_product(text, product_calls))

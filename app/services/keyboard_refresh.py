@@ -61,18 +61,20 @@ def compute_keyboard_signature(webapp_url: str, keyboards: Optional[Iterable[Rep
     `keyboards` berilmasa — barcha rollar × barcha tillar menyulari (umumiy imzo)."""
     from app.config import normalize_webapp_url
     if keyboards is None:
-        from app.keyboards.reply import main_menu_kb, second_menu_kb
-        keyboards = [f(get_texts(lang), role) for role in Role for lang in LANGS for f in (main_menu_kb, second_menu_kb)]
-    payload = {"url": normalize_webapp_url(webapp_url) or "", "kb": [keyboard_layout(k) for k in keyboards]}
+        from app.keyboards.reply import main_menu_kb, ops_menu_kb, second_menu_kb
+        keyboards = [f(get_texts(lang), role) for role in Role for lang in LANGS
+                     for f in (main_menu_kb, second_menu_kb, ops_menu_kb)]
+    payload = {"url": normalize_webapp_url(webapp_url) or "", "kb": [keyboard_layout(k) for k in keyboards if k is not None]}
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:SIG_LEN]
 
 
 def user_signature(webapp_url: str, user, kb: Optional[ReplyKeyboardMarkup] = None) -> str:
-    """Asosiy + ikkinchi menyu: 🛠 Boshqaruv ichidagi tugma o'zgarsa ham (masalan, Admin) klaviatura yangilanadi."""
-    from app.keyboards.reply import second_menu_kb
-    second = second_menu_kb(get_texts(getattr(user, "lang", None) or "uz"), user.role)
-    return compute_keyboard_signature(webapp_url, [kb or user_keyboard(user), second])
+    """Asosiy + ichki menyular (🛠 Boshqaruv / ⚙️ Qo'shimcha / ⚙️ Operatsiyalar): ichidagi tugma o'zgarsa ham yangilanadi."""
+    from app.keyboards.reply import ops_menu_kb, second_menu_kb
+    t = get_texts(getattr(user, "lang", None) or "uz")
+    return compute_keyboard_signature(webapp_url, [kb or user_keyboard(user), second_menu_kb(t, user.role),
+                                                   ops_menu_kb(t, user.role)])
 
 
 def _current_url() -> str:
