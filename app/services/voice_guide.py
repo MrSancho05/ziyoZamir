@@ -41,21 +41,29 @@ GUIDES: Dict[Role, Guide] = {
 }
 
 # «Nima demoqchi edi?» — tartib muhim (birinchi mos kelgani). Bandlardan rolga ochiq birinchisi tanlanadi.
+_STORES = r"do'?kon|mobaks|mobax|alkan|дўкон|магазин|мобах|мобакс|алкан|фурнимакс|корасарой|фарход|рустам\s+д"
 _TOPICS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    (r"oylik|oylig|maosh|ish\s*haq|ойлик|ойлиг|маош|иш\s*ҳақ|оклад|зарплат", ("sal_get",)),
+    # aniq maosh so'zlari -> hisobot so'zlari («oylik hisobot» — hisobot) -> qolganlari
+    (r"oylig|maosh|avans|ish\s*haq|ойлиг|маош|аванс|иш\s*ҳақ|оклад|зарплат", ("sal_get",)),
+    (r"hisob[ao]t|[hx]isobot|otch[yo]?[oe]?t|svodka|ҳисобот|хисобот|отч[её]т|сводк|foyda|фойда|прибыл|statistika|статистик",
+     ("report", "att_rep")),
+    (r"oylik|ойлик|\bavto\b|\bавто\b", ("sal_get",)),
     (r"\bdam\b|dam\s*(?:ol|kun)|bayram|ishlamaymiz|\bдам\b|байрам|ишламаймиз|выходн|праздник", ("hol",)),
     (r"olganlarim|олганларим|мои\s+взят|я\s+взял", ("m_mine",)),
     (r"hamma\s+kel|ҳамма\s+кел|хамма\s+кел|все\s+приш", ("att_all", "att_rep")),
-    (r"kelmadi|kelmagan|davomat|yo'?qlama|келмади|келмаган|давомат|йўқлама|не\s+приш|посещаем", ("att", "att_rep")),
-    (r"oziq|ovqat|bozorlik|tushlik|озиқ|овқат|бозорлик|тушлик|питани|продукты", ("food",)),
+    (r"necha\s+kun|неча\s+кун|сколько\s+дней|kelmadi|kelmagan|davomat|yo'?qlama|келмади|келмаган|давомат|йўқлама|не\s+приш|посещаем", ("att", "att_rep")),
+    (r"oziq|ovqat|bozorlik|tushlik|obed|xarajat|харажат|озиқ|овқат|бозорлик|тушлик|обед|питани|продукты|расходы",
+     ("food",)),
     (r"to'?la(?:n|d|sh|y)|yopil|yopish|тўла|ёпил|ёпиш|оплат|погас|закры", ("pay", "debts", "credit")),
-    (r"qarz|nasiya|қарз|насия|долг", ("debts", "credit")),
+    (r"qarz|nasiya|dolg|қарз|насия|долг", ("debts", "credit")),
+    (r"(?=.*(?:kel|кел|приш)).*(?:" + _STORES + ")", ("credit",)),
+    (_STORES, ("debt_store", "debts", "credit")),
     (r"ketdi|ketgan|chiqim|berdim|berildi|oldim|ishlatdi|кетди|кетган|чиқим|бердим|берилди|олдим|ишлатди|"
      r"расход|уш[её]л|ушл[оаи]|выда[йтл]|взял", ("m_take", "out")),
     (r"keldi|kelgan|kirim|keltir|келди|келган|кирим|келтир|приход|приш[её]л|пришл[оаи]|привез", ("in",)),
     (r"tanqis|kam\s+qol|танқис|кам\s+қол|дефицит|заканчива", ("low", "find")),
-    (r"qoldi|nechta|bormi|bor\s+mi|қолди|нечта|борми|остат|остал|сколько", ("find",)),
-    (r"hisobot|foyda|xarajat|statistika|ҳисобот|хисобот|фойда|харажат|статистика|отч[её]т|прибыл", ("report",)),
+    (r"qoldi|qoldig|nechta|bormi|bor\s+mi|ombor|sklad|petlya|shurup|samorez|mdf|kromka|қолди|қолдиғ|нечта|борми|омбор|"
+     r"склад|остат|остал|сколько|петл|шуруп|саморез|мдф|кромк", ("find", "in", "out")),
 )
 _COMPILED = tuple((re.compile(rx, re.IGNORECASE), ids) for rx, ids in _TOPICS)
 _SAL_SET = re.compile(r"\d")
@@ -140,7 +148,7 @@ def hint_text(t: Dict[str, str], role: Optional[Role], text: str = "", ai_on: bo
     else:
         core = guide_for(role).core
         shown = " · ".join(f"<i>{esc(_item(t, i)[2][0])}</i>" for i in core[:2])
-        lines = [t["hint_role" if wanted else "hint_none"], shown]
+        lines = [t["hint_role_only"]] if wanted else [t["hint_none"], shown]
     if not ai_on:
         lines.append(t["vh_off"])
     return "\n".join(lines)
@@ -173,3 +181,49 @@ def needs_structured(answer: str, lang: str, topic: Sequence[str]) -> bool:
     """AI yo'riqnomasi bo'sh, boshqa tilda yoki (aniq buyruqqa) juda uzun — tayyor qisqa yo'riqnoma ishlatiladi."""
     a = str(answer or "").strip()
     return not a or a == "…" or wrong_script(a, lang) or (bool(topic) and len(a) > 600)
+
+
+# ---------------- ⛔ «faqat Ziyo Zamir» — FAQAT aniq mavzudan tashqari savolga ----------------
+_OFF = re.compile(
+    r"ob[\s-]?havo|об[\s-]?ҳаво|об[\s-]?хаво|погод|weather|hazil|latifa|anekdot|ҳазил|латифа|анекдот|шутк|joke|"
+    r"retsept|рецепт|recipe|\bkino|\bfilm|кино|фильм|movie|siyosat|saylov|сиёсат|сайлов|политик|выборы|"
+    r"python|javascript|kod\s+yoz|код\s+ёз|напиши\s+код|futbol|футбол|poytaxt|пойтахт|столиц|"
+    r"she'r|шеър|стих|qo'shiq|қўшиқ|песн|tarjima|таржима|переведи", re.IGNORECASE)
+_REFUSAL = re.compile(r"faqat\s+ziyo|фақат\s+(?:ziyo|зиё)|ziyo\s+zamir\s+masala|только\s+на\s+рабочие|"
+                      r"ziyo\s+zamir.{0,90}savollar", re.IGNORECASE | re.DOTALL)
+_APOS = str.maketrans({"‘": "'", "’": "'", "`": "'", "ʻ": "'", "ʼ": "'"})
+
+
+def is_off_topic(text: str) -> bool:
+    """Qat'iy: aniq begona mavzu va hech qanday ish kalit so'zi yo'q. Ovoz (matn yo'q) — hech qachon."""
+    s = str(text or "").translate(_APOS)
+    return bool(_OFF.search(s)) and not detect_topic(s)
+
+
+def is_refusal(answer: str) -> bool:
+    return bool(_REFUSAL.search(str(answer or "").translate(_APOS)))
+
+
+_DOMAIN = {"report": "rep", "advice": "rep", "sal_get": "sal", "sal_set": "sal", "att": "att", "att_all": "att",
+           "att_rep": "att", "hol": "att", "debts": "debt", "debt_store": "debt", "pay": "debt", "credit": "debt",
+           "food": "food", "in": "wh", "out": "wh", "find": "wh", "low": "wh", "value": "wh", "m_take": "wh",
+           "m_mine": "wh"}
+_EXAMPLE = re.compile(r"«([^»]+)»|\"([^\"]+)\"|<i>([^<]+)</i>|<code>([^<]+)</code>")
+
+
+def _domains(text: str) -> set:
+    return {_DOMAIN[i] for i in detect_topic(text) if i in _DOMAIN}
+
+
+def off_domain_examples(answer: str, topic: Sequence[str]) -> bool:
+    """AI javobidagi misollar foydalanuvchi mavzusiga aloqasiz bo'limdan."""
+    want = {_DOMAIN[i] for i in topic if i in _DOMAIN}
+    if "debt" in want:
+        want.add("wh")                                     # qarzga xarid misolida «keldi» bo'ladi
+    if not want:
+        return False
+    for groups in _EXAMPLE.findall(str(answer or "")):
+        found = _domains(next(g for g in groups if g))
+        if found and not found & want:
+            return True
+    return False

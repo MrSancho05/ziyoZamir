@@ -538,7 +538,7 @@ class T4BatchConfirm(unittest.TestCase):
         self.assertEqual([c for c in self.wh.calls if c[0] == "add_category"],
                          [("add_category", "Kat 0"), ("add_category", "Kat 1"), ("add_category", "Kat 2")])
         self.assertEqual(len(cb.bot.edits), 3)
-        self.assertEqual(cb.message.text, T["ai_batch_done"].format(n=3, failed=0, skipped=0))
+        self.assertEqual(cb.message.text, "✅ Bajarildi")
         self.assertEqual(self.store._items, {})
         again = self._batch("ok", bid)                                       # ikkinchi bosish — hech narsa
         self.assertEqual(again.alerts, [T["ai_draft_expired"]])
@@ -551,7 +551,7 @@ class T4BatchConfirm(unittest.TestCase):
         run(ai_confirm.on_draft(cb, AiCb(a="ok", d=drafts[0].id), T, self.u, warehouse=self.wh,
                                 settings=SimpleNamespace(timezone=TZ), ai_agent=self.agent))
         res = self._batch("ok", bid)
-        self.assertEqual(res.message.text, T["ai_batch_done"].format(n=1, failed=0, skipped=1))
+        self.assertEqual(res.message.text, "✅ Bajarildi")
         self.assertEqual(len([c for c in self.wh.calls if c[0] == "add_category"]), 2)
 
     def test_permission_checked_per_card(self):
@@ -561,14 +561,15 @@ class T4BatchConfirm(unittest.TestCase):
         msg = Msg(uid=sk.id)
         bid = run(ai_confirm.send_drafts(msg, T, drafts))
         res = self._batch("ok", bid, who=sk)
-        self.assertEqual(res.message.text, T["ai_batch_done"].format(n=1, failed=1, skipped=0))
+        self.assertEqual(res.message.text, "\n".join(
+            [T["ai_batch_partial"], "• rm — Hozirgi rolingiz bu amalni bajara olmaydi.", T["ai_batch_rest_ok"]]))
 
     def test_cancel_all_and_foreign_user(self):
         _, bid = self._send(self._drafts(2))
         other = self._batch("ok", bid, who=user(Role.ADMIN, uid=99))
         self.assertEqual(other.alerts, [T["ai_draft_foreign"]])
         res = self._batch("no", bid)
-        self.assertEqual(res.message.text, T["ai_batch_cancelled"].format(n=2, failed=0, skipped=0))
+        self.assertEqual(res.message.text, T["ai_batch_cancelled"].format(n=2))
         self.assertEqual(self.store._items, {})
         self.assertEqual(self.wh.calls, [])
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime
+from app.services.textfix import drop_zero_skipped
 from app.services.textfix import esc as escape
 from typing import Dict, Optional
 
@@ -445,7 +446,7 @@ async def rollover_card(t: Dict[str, str], warehouse, year: int):
     if p.nothing:
         return t["ro_nothing"].format(year=year, old=year - 1), False
     names = ", ".join(n for n, *_x in p.carried[:5])
-    return t["ro_confirm"].format(year=year, old=year - 1, n=len(p.carried), value=_n(p.carried_value),
+    return drop_zero_skipped(t["ro_confirm"], len(p.skipped_no_price)).format(year=year, old=year - 1, n=len(p.carried), value=_n(p.carried_value),
                                   names=escape(names) or "—", skipped=len(p.skipped_no_price),
                                   rows_in=p.old_rows.get(warehouse.inflow_tab, 0),
                                   rows_out=p.old_rows.get(warehouse.outflow_tab, 0)), True
@@ -472,7 +473,7 @@ async def rollover_go(callback: CallbackQuery, callback_data: MnCb, t: Dict[str,
         await callback.message.answer(t["error"])
         return
     cache_bus.invalidate_all()
-    await callback.message.answer(t["ro_done"].format(year=callback_data.y, n=len(res.carried),
+    await callback.message.answer(drop_zero_skipped(t["ro_done"], len(res.skipped_no_price)).format(year=callback_data.y, n=len(res.carried),
                                                       value=_n(res.carried_value), skipped=len(res.skipped_no_price),
                                                       old=callback_data.y - 1))
 

@@ -341,7 +341,7 @@ class T3Hints(V42.Base):
             self.assertIn(t["vg_in"].split("|")[2], h)
             self.assertFalse(VG.wrong_script(h, lang))
             denied = VG.hint_text(t, Role.MASTER, said)                      # usta kirim qila olmaydi
-            self.assertTrue(denied.startswith(t["hint_role"]))
+            self.assertEqual(denied, t["hint_role_only"])          # boshqa mavzu misoli yo'q
         self.assertEqual(VG.hint_text(T, Role.WORKER, "petlya keldi"), "")
         self.assertTrue(VG.hint_text(T, Role.BOSS, "asdf qwer").startswith(T["hint_none"]))
         self.assertIn("Behruz oyligi 3 mln", VG.hint_text(T, Role.ADMIN, "behruz oyligi 3 qil"))

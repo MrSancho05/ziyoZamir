@@ -78,3 +78,8 @@ try:
             return await make_request(bot, method)
 except Exception:                                                  # aiogram yo'q (testlar)
     EntityFixMiddleware = None  # type: ignore
+
+
+def drop_zero_skipped(template: str, skipped: int) -> str:
+    """Narxsiz tovar bo'lmasa «⛔ ... 0 ta» qatori umuman chiqmaydi."""
+    return template if skipped else "\n".join(ln for ln in template.split("\n") if not ln.startswith("⛔"))

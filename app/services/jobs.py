@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from aiogram import Bot
 from aiogram.types import BufferedInputFile
 
+from app.services.textfix import drop_zero_skipped
 from app.core.permissions import Role
 from app.keyboards.inline import attendance_start_kb, digest_kb, report_toggle_kb, shop_enter_kb
 from app.keyboards.warehouse import flows_reminder_kb, unpriced_reminder_kb
@@ -613,7 +614,7 @@ class OpsScheduler:
             return
         for user in await self._repo.list_by_role(Role.ADMIN):
             t = get_texts(user.lang)
-            await safe_send(self._bot, user.id, t["ro_done"].format(
+            await safe_send(self._bot, user.id, drop_zero_skipped(t["ro_done"], len(res.skipped_no_price)).format(
                 year=now.year, n=len(res.carried), value=f"{round(res.carried_value):,}".replace(",", " "),
                 skipped=len(res.skipped_no_price), old=now.year - 1))
 

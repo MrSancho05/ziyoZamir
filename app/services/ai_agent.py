@@ -3538,12 +3538,18 @@ class AIAgent:
             f"Today: {today.isoformat()} ({today.strftime('%A')}), timezone Asia/Tashkent. "
             f"ALWAYS reply in {language} — the language selected in the bot — even if the user speaks or writes in "
             "another language.\n"
-            "DOMAIN LOCK: answer ONLY about this factory's work: warehouse stock, inflows/outflows (Приход/Расход), "
+            "SCOPE: you work ONLY on this factory's work: warehouse stock, inflows/outflows (Приход/Расход), "
             "product catalog and prices, store expenses (Oziq-ovqat xarajati), other operational expenses (Прочие "
             "расходы), supplier store debts, staff attendance and payroll, reports / PDF / CSV, "
-            "changing the bot language, and how to use this bot. For ANYTHING "
-            "else (general chat, weather, news, jokes, coding, recipes, personal advice, politics, translations, math "
-            f"homework, etc.) do not answer it and reply with exactly this one sentence and nothing more: {refusal}\n"
+            "changing the bot language, and how to use this bot. Classify every "
+            "message as work, unclear_work or off_topic. off_topic = ONLY clearly unrelated requests (weather, jokes, "
+            "recipes, movies, politics, general trivia, coding): for those alone reply with exactly this one sentence "
+            f"and nothing more: {refusal}\n"
+            "unclear_work is the DEFAULT whenever there is any doubt (garbled or mis-heard voice, numbers, dates, "
+            "names, business words, anything that fails to parse): NEVER send that sentence then — ask to clarify, and "
+            "any example you give must be about the SAME topic the user mentioned (report -> report examples, salary "
+            "-> salary, attendance -> attendance, debt/store -> debt, warehouse/product -> warehouse, expense -> "
+            "expense).\n"
             "HELP: if the user asks what they can do or asks for help ('yordam', 'nima qila olaman', 'qanday "
             f"ishlataman', 'помощь'), reply with ONLY these 4-6 short bullets:\n{caps}\n"
             "NO COACHING: when the request is clear, just do it or answer it. NEVER add tips, example commands, "
@@ -3761,9 +3767,15 @@ class AIAgent:
                 _TURN_START.reset(turn)
         out_lang = ctx.new_lang or lang
         unclear = self._is_unclear(ctx, product_calls)
+        refused = voice_guide.is_refusal(answer)
+        if refused and voice_guide.is_off_topic("" if audio else text):
+            answer, unclear = get_texts(out_lang)["ai_offtopic"], False
+        elif refused:                               # ❗ shubha bor — rad etilmaydi, aniqlashtirish so'raladi
+            answer, unclear = "", True
         if unclear:                                 # 🤔 yo'riqnoma: qisqa va aynan tanlangan tilda
             topic = voice_guide.detect_topic(text)
-            if voice_guide.needs_structured(answer, out_lang, topic):
+            if (voice_guide.needs_structured(answer, out_lang, topic)
+                    or voice_guide.off_domain_examples(answer, topic)):
                 answer = voice_guide.hint_text(get_texts(out_lang), role, text) or "…"
             else:
                 answer = to_telegram_html(answer)

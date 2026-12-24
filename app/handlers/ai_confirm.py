@@ -9,10 +9,12 @@ jurnali va barcha keshlar (cache_bus: ombor, «Прочие расходы», Jo
 from __future__ import annotations
 
 import asyncio
+import re
 import logging
 import secrets
 import time
 from datetime import date, datetime
+from app.services.textfix import drop_zero_skipped
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -648,7 +650,7 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         res = await rollover_new_year(warehouse, int(p["year"]), bot=bot, repo=repo, flows=flows, shop=shop)
         if res.nothing:
             raise DraftFailed(t["ro_nothing"].format(year=p["year"], old=int(p["year"]) - 1))
-        return t["ro_done"].format(year=p["year"], n=len(res.carried), value=_n(res.carried_value),
+        return drop_zero_skipped(t["ro_done"], len(res.skipped_no_price)).format(year=p["year"], n=len(res.carried), value=_n(res.carried_value),
                                    skipped=len(res.skipped_no_price), old=int(p["year"]) - 1)
     if kind in ("store_add", "store_rename", "store_del", "debt_edit", "debt_del"):
         if debts is None:
@@ -1254,6 +1256,15 @@ async def _drop_kb(bot: Optional[Bot], msg: Tuple[int, int]) -> None:
         logger.debug("Eski karta tugmalarini olib bo'lmadi", exc_info=True)
 
 
+def _problem(draft: Draft, reason: str) -> str:
+    """Bajarilmagan karta: qisqa nomi (kartaning birinchi 2 qatori) va aniq sababi."""
+    lines = [ln.strip() for ln in re.sub(r"<[^>]+>", "", draft.card or "").splitlines() if ln.strip()]
+    name = " · ".join(lines[:2])[:90] or draft.kind
+    why = re.sub(r"<[^>]+>", "", reason or "").strip().lstrip("⚠️⛔ ").strip()
+    why = re.sub(r"^(Bajarilmadi|Бажарилмади|Не выполнено):\s*", "", why)
+    return f"• {name} — {why}"
+
+
 async def _edit_card(bot: Optional[Bot], chat_id, message_id, text: str) -> None:
     if bot is None or chat_id is None or message_id is None:
         return
@@ -1296,37 +1307,42 @@ async def on_batch(callback: CallbackQuery, callback_data: AiBatchCb, t: Dict[st
             pass
         store = getattr(ai_agent, "drafts", None) or DRAFTS
         bot = bot or getattr(callback, "bot", None)
-        done = failed = skipped = 0
+        done = 0
+        problems: List[str] = []                    # faqat bajarilmaganlar: «karta — sabab»
         for draft_id, chat_id, message_id in batch["cards"]:
             draft = store.get(draft_id)
             if draft is None or draft.user_id != user.id:
-                skipped += 1                       # allaqachon alohida tasdiqlangan / bekor qilingan
-                continue
+                continue                           # allaqachon alohida tasdiqlangan / bekor qilingan — aytilmaydi
             if callback_data.a != "ok":
                 store.take(draft_id)
                 await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{t['ai_cancelled']}")
                 done += 1
                 continue
             if draft.payload.get("future_iso") or PC.needs_store(draft):     # 🏪 do'koni tanlanmagan / 📅 kelajak sana — faqat o'z kartasidagi tugma bilan
-                skipped += 1
+                why = t["ai_batch_need_store" if PC.needs_store(draft) else "ai_batch_future"]
+                problems.append(_problem(draft, why))
                 continue
             if not allowed(user, draft):
-                failed += 1
+                problems.append(_problem(draft, t["ai_draft_denied"]))
                 await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{t['ai_draft_denied']}")
                 continue
             if store.take(draft_id) is None:
-                skipped += 1
                 continue
             ok, result = await run_confirmed(draft, t, user, warehouse=warehouse, flows=flows, shop=shop,
                                              pending=pending, settings=settings, bot=bot, repo=repo, audit=audit,
                                              attendance=attendance, att_store=att_store, debts=debts)
             done += ok
-            failed += not ok
+            if not ok:
+                problems.append(_problem(draft, result))
             await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{result}")
             if ok:
                 await _chain_linking(callback.message, t, draft, repo, warehouse, attendance, settings)
-    key = "ai_batch_done" if callback_data.a == "ok" else "ai_batch_cancelled"
-    text = t[key].format(n=done, failed=failed, skipped=skipped)
+    if callback_data.a != "ok":
+        text = t["ai_batch_cancelled"].format(n=done)
+    elif problems:
+        text = "\n".join([t["ai_batch_partial"], *problems] + ([t["ai_batch_rest_ok"]] if done else []))
+    else:
+        text = t["ai_batch_done"]
     try:
         await callback.message.edit_text(text)
     except Exception:
