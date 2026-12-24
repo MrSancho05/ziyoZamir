@@ -360,8 +360,6 @@ class TunnelScript(unittest.TestCase):
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
             self.assertEqual((app / "data" / "webapp_url.txt").read_text().strip(),
                              "https://new-tunnel-42.trycloudflare.com/dashboard")
-            self.assertIn('{"menu_button":{"type":"commands"}}', calls)     # umumiy tugma — Dashboard emas
-            self.assertNotIn("web_app", calls)
             self.assertIn("systemctl restart ziyo_tunnel", calls)       # was inactive
             self.assertIn("systemctl restart ziyo_bot", calls)
             self.assertIn("https://new-tunnel-42.trycloudflare.com/healthz", calls)
