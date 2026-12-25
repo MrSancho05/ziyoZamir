@@ -16,8 +16,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
+from app.services import product_clean as PQ
 from app.services.product_query import is_staple_query, normalize_query, staple_code
-from app.services.i18n_names import contains_any, exact_any, fuzzy_any, localize_product_name, pn, pu
+from app.services.i18n_names import localize_product_name, pn, pu
 from app.services.resolve import canonical_unit, is_known_unit
 from app.services.search import exact_match, normalize
 from app.services.textfix import esc
@@ -97,12 +98,13 @@ def match(query: str, catalog: Sequence[Any]) -> Any:
         code = staple_code(query)
         same = [n for n in names if is_staple_query(n) and staple_code(n) == code]
         return by[same[0]] if len(same) == 1 else None
-    hit = exact_match(query, names) or exact_any(query, names)
+    hit = PQ.exact(query, names)
     if hit:
         return by[hit]
+    query = PQ.clean(query)
     if len(normalize(query)) < 3:
         return None
-    hits = contains_any(query, names)
+    hits = PQ.partial(query, names)
     if len(hits) == 1:
         return by[hits[0]]
     if hits:
@@ -114,7 +116,7 @@ def match(query: str, catalog: Sequence[Any]) -> Any:
         if not any(re.findall(r"\d+", k) == re.findall(r"\d+", q) for k in keys):
             return 0.0                                        # «Profil 20» != «Profil 30»
         return max(difflib.SequenceMatcher(None, q, k).ratio() for k in keys)
-    good = [n for n in fuzzy_any(query, names, limit=3) if score(n) >= FUZZY_MIN]
+    good = [n for n in PQ.similar(query, names, limit=3) if score(n) >= FUZZY_MIN]
     return by[good[0]] if len(good) == 1 else None
 
 

@@ -150,7 +150,8 @@ def resolve(query: str, candidates: Iterable[str], threshold: float = THRESHOLD)
 # ---------------- 📏 o'lchov birliklari ----------------
 _UNIT_SYNONYMS = {
     "шт": ("dona", "дона", "ta", "та", "sht", "shtuk", "shtuka", "штук", "штука", "шт", "шт.", "pcs", "pc", "дан"),
-    "кг": ("kg", "кг", "kilo", "kilogramm", "kilogram", "килограмм", "кило"),
+    "кг": ("kg", "кг", "kilo", "kilogramm", "kilogram", "килограмм", "кило",
+           "kram", "крам"),   # «kram» — ovozdan noto'g'ri eshitilgan «kg»
     "рулон": ("rulon", "рулон", "o'ram", "oram", "ўрам", "орам", "roll"),
     "м": ("metr", "метр", "m", "м", "metre", "meter"),
     "л": ("litr", "литр", "l", "л", "liter", "litre"),

@@ -107,16 +107,14 @@ def _pu(t: Dict[str, str], unit: str) -> str:
 
 async def _find(warehouse, query: str) -> List[Any]:
     """Katalogdan: aniq (uz / кирилл / рус) -> qism-so'z -> o'xshash. Product ro'yxati."""
-    from app.services.i18n_names import contains_any, exact_any, fuzzy_any
-    from app.services.search import exact_match
+    from app.services import product_clean as PQ
     catalog = await warehouse.catalog()
     by = {p.name: p for p in catalog}
     names = list(by)
-    exact = exact_match(query, names) or exact_any(query, names)
+    exact = PQ.exact(query, names)
     if exact:
         return [by[exact]]
-    hits = sorted(contains_any(query, names), key=lambda n: (len(n), n.casefold()))[:MAX_HITS]
-    hits = hits or fuzzy_any(query, names, limit=3)
+    hits = PQ.partial(query, names)[:MAX_HITS] or PQ.similar(query, names, limit=3)
     return [by[n] for n in hits if n in by]
 
 

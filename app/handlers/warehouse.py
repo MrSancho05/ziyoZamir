@@ -35,12 +35,13 @@ from app.services import kromka, money_input
 from app.services.flows import FlowsService
 from app.services.i18n_names import names as loc_names
 from app.services.i18n_names import script_conflict
-from app.services.i18n_names import (contains_any, exact_any, fuzzy_any, localize_product_name, localize_unit,
+from app.services.i18n_names import (localize_product_name, localize_unit,
                                      pn, pu)
 from app.services.categories import examples as cat_examples
 from app.services.categories import label as cat_label
 from app.services.categories import suggest as suggest_category
-from app.services.search import exact_match, normalize, search_products
+from app.services import product_clean as PQ
+from app.services.search import exact_match, normalize
 from app.services.warehouse import (
     ADJ_IN_NOTE,
     ADJ_OUT_NOTE,
@@ -419,20 +420,21 @@ async def search_text(message: Message, t: Dict[str, str], state: FSMContext,
     await state.update_data(q=query, view="pick", np_cat_hint=None)
 
     # uch yozuvda: kanonik (rus), o'zbek lotin va kirill ko'rinishi — kanonik nomga qaytadi
-    exact = exact_match(query, names) or exact_any(query, names)
+    exact = PQ.exact(query, names)                   # 🧹 «Mix mahsuloti», «Salaska 50dan»
     if exact:
         await state.update_data(opts=[exact])
         await _pick(message, t, state, warehouse, exact, edit=False)
         return
 
-    hits = contains_any(query, names)
-    hits.sort(key=lambda n: (len(n), n.casefold()))
+    hits = PQ.partial(query, names)
     allow_new = flow in (FLOW_IN, FLOW_OUT) and not data.get("lite")
     if hits:
         hits = hits[:8]
         text = t["wh_results"].format(query=escape(query))
     else:
-        hits = fuzzy_any(query, names, limit=3)
+        hits = PQ.similar(query, names, limit=3)
+        query = PQ.new_name(query) or query              # ➕ yangi mahsulot toza nom bilan
+        await state.update_data(q=query)
         if not hits and allow_new:
             # hech narsa topilmadi: shu nom bilan darhol yangi mahsulot qo'shishni taklif qilamiz
             await state.update_data(opts=[])

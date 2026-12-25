@@ -21,8 +21,8 @@ from app.locales.texts import get_texts
 from app.services.ai_agent import AgentBusy, AgentCooldown, AgentDenied, ai_allowed, is_trivial
 from app.services.lang_switch import detect as detect_language_switch
 from app.services.categories import label as cat_label
-from app.services.i18n_names import contains_any, exact_any, fuzzy_any, pn, pu
-from app.services.search import exact_match, normalize, search_products
+from app.services.i18n_names import pn, pu
+from app.services import product_clean as PQ
 
 logger = logging.getLogger(__name__)
 router = Router(name="fallback")
@@ -163,7 +163,7 @@ async def _lookup(message: Message, t: dict[str, str], user: User, state: FSMCon
         logger.exception("Erkin qidiruv: katalogni o'qib bo'lmadi")
         return ""
     names = [p.name for p in catalog]
-    exact = exact_match(query, names) or exact_any(query, names)       # uz / кирилл / рус
+    exact = PQ.exact(query, names)                                     # uz / кирилл / рус, «-dan», «mahsuloti»
     if not exact:
         return ""
     hits: List[str] = [exact]

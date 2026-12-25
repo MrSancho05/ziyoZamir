@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+from app.services import product_clean as PQ
 from app.services.product_query import is_staple_query, normalize_query, staple_code
 from app.services.textfix import esc as _esc
 from app.utils.formatting import format_uzs
@@ -39,7 +40,7 @@ from app.services.categories import suggest as suggest_category
 from app.services.drafts import DRAFT_TTL, DRAFTS, Draft, DraftStore  # noqa: F401  (Draft — tashqi importlar uchun)
 from app.services.resolve import is_system_adjustment
 from app.services.i18n_names import script_conflict
-from app.services.i18n_names import (contains_any, exact_any, fuzzy_any, localize_product_name,
+from app.services.i18n_names import (exact_any, fuzzy_any, localize_product_name,
                                      localize_unit, pn, pu)
 from app.services.search import exact_match, normalize, search_products
 from app.services import money_input
@@ -645,13 +646,13 @@ NEW_PRODUCT = "__new__"
 
 
 def _new_name(name: Any) -> str:
-    s = _clean(name, 60)
+    s = _clean(PQ.new_name(_clean(name, 80)), 60)
     if len(s) < 3 or not re.search(r"[A-Za-zА-Яа-яЎўҚқҒғҲҳ]{2}", s) or _NOT_PRODUCT_RE.search(s):
         return ""
     return s[:1].upper() + s[1:]
 
 
-_NEW_UNITS = {"ta": "шт", "та": "шт", "dona": "шт", "дона": "шт", "шт": "шт", "kg": "кг", "кг": "кг",
+_NEW_UNITS = {"kram": "кг", "крам": "кг", "kilo": "кг", "kilogramm": "кг", "kilogram": "кг", "ta": "шт", "та": "шт", "dona": "шт", "дона": "шт", "шт": "шт", "kg": "кг", "кг": "кг",
               "pachka": "пачка", "пачка": "пачка", "metr": "м", "m": "м", "м": "м", "quti": "каробка",
               "korobka": "каробка", "коробка": "каробка", "litr": "литр", "литр": "литр", "rulon": "рулон",
               "рулон": "рулон", "komplekt": "компл", "комплект": "компл", "list": "лист", "лист": "лист",
@@ -672,7 +673,7 @@ def missing_product(text: str, calls: Sequence[Tuple[str, Dict[str, Any], Any]])
         if not isinstance(result, dict):
             continue
         if result.get("error") == "not_found" or (name == "search_products" and result.get("matches") == []):
-            query = _clean(args.get(_PRODUCT_TOOLS[name]), 60)
+            query = _clean(PQ.new_name(args.get(_PRODUCT_TOOLS[name]) or ""), 60)
             if query and not _NOT_PRODUCT_RE.search(query):
                 return query
     return ""
@@ -1192,6 +1193,10 @@ class AIAgent:
         names = [p.name for p in catalog]
         by = {p.name: p for p in catalog}
         query = normalize_query(query)                                      # 12.8 lik ruchka / ef 15 skoba
+        hit = exact_match(query, names) or exact_any(query, names)
+        if hit:
+            return by[hit], []
+        query = normalize_query(PQ.clean(query))                            # 🧹 «mahsuloti», «kram», «48 kg»
         code = staple_code(query) if is_staple_query(query) else ""
         if code:
             staples = [n for n in names if is_staple_query(n)]
@@ -1202,12 +1207,9 @@ class AIAgent:
             near = [n for n in staples if staple_code(n)[:len(code)] == code] or \
                    [n for n in staples if re.sub(r"\D", "", staple_code(n)) == digits]
             return None, (near or staples)[:PICK_HITS]
-        exact = exact_match(query, names) or exact_any(query, names)        # uz / кирилл / рус
-        if exact:
-            return by[exact], []
-        hits = sorted(contains_any(query, names), key=len) or fuzzy_any(query, names, limit=3)
-        if len(hits) == 1:
-            return by[hits[0]], []
+        hit, hits = PQ.find(query, names)          # 🧹 qo'shimchalar («50dan») ham katalogga qarab kesiladi
+        if hit:
+            return by[hit], []
         return None, hits[:PICK_HITS]
 
     # ---- til ----
@@ -1559,9 +1561,9 @@ class AIAgent:
         labels = [f"{localize_product_name(c, ctx.lang)} ({_n(by[c].stock)} {localize_unit(by[c].unit, ctx.lang)})"
                   for c in cands]
         query = args.get(param)
-        if tool == "draft_inflow" and not contains_any(normalize_query(query), list(by)):
+        if tool == "draft_inflow" and not PQ.partial(normalize_query(query), list(by)):
             options.append(NEW_PRODUCT)                      # faqat o'xshashlari bor: yangi tovar ham bo'lishi mumkin
-            labels.append(t["np_pick_new"].format(name=_clean(query, 40)))
+            labels.append(t["np_pick_new"].format(name=_clean(PQ.new_name(query), 40)))
         if quiet:
             args["notify_boss"] = "false"
         if ctx.said_cash and tool in ("draft_inflow", "draft_store_purchase"):
@@ -1956,10 +1958,13 @@ class AIAgent:
                          pack: Any = None) -> Any:
         t = get_texts(ctx.lang)
         name = _clean(name, 100)
+        catalog = await self._wh.catalog(force=True)
+        names = [p.name for p in catalog]
+        dup = PQ.exact(name, names)
+        if not dup and not kromka.is_kromka(name):
+            name = PQ.new_name(name)                      # 🧹 «mahsulot», «kram», «-dan» siz saqlanadi
         if len(name) < 2:
             return {"error": "name required"}
-        catalog = await self._wh.catalog(force=True)
-        dup = exact_match(name, [p.name for p in catalog])
         if dup:
             return {"error": "already_exists", "name": dup}
         cats = await self._wh.all_categories()
@@ -2064,12 +2069,12 @@ class AIAgent:
         if not rows:
             return {"error": "no unpriced inflows"}
         names = sorted({r.name for r in rows})
-        exact = exact_match(product, names)
+        exact = PQ.exact(product, names)
         if exact:
             name = exact
         else:
-            q = normalize(product).replace(" ", "")
-            hits = [n for n in names if q and q in normalize(n).replace(" ", "")] or search_products(product, names, 3)
+            q = normalize(PQ.clean(product)).replace(" ", "")
+            hits = [n for n in names if q and q in normalize(n).replace(" ", "")] or search_products(PQ.clean(product), names, 3)
             if len(hits) != 1:
                 return {"error": "ambiguous" if hits else "not_found_in_unpriced", "unpriced_products": hits or names[:15]}
             name = hits[0]
@@ -2996,8 +3001,8 @@ class AIAgent:
                     line = lines[0]
                     catalog = await self._wh.catalog()
                     found, cands = self._match_product(line.query, catalog)
-                    if not (contains_any(normalize_query(line.query), cands) or is_staple_query(line.query)):
-                        cands = search_products(line.query, cands, limit=PICK_HITS, cutoff=0.7)   # faqat juda o'xshash
+                    if not (PQ.partial(normalize_query(line.query), cands) or is_staple_query(line.query)):
+                        cands = search_products(PQ.clean(line.query), cands, limit=PICK_HITS, cutoff=0.7)   # faqat juda o'xshash
                     if found is None and cands:
                         units = {p.name: p.unit for p in catalog}
                         return await self._product_pick(
@@ -3545,6 +3550,9 @@ class AIAgent:
                   "not enough stock), ask ONE short question. For PDF/CSV requests call export_file.")
         if role in (Role.BOSS, Role.ADMIN):
             common += " For «Dashboard» / 'grafik' / 'Jonli Dashboard' call open_live_dashboard."
+        common += (" PRODUCT NAMES: «mahsulot/mahsuloti/tovar/material/товар» and case endings («-dan», «-ni», «-ga») "
+                   "are grammar, not part of the name and not a separate thing: «Mix mahsuloti 48 kg» -> "
+                   "product=Mix, «kram» means kg; «Salaska 50dan» -> product='Salaska 50'.")
         common += (" INTENT FIRST: free text is usually a question or a command, NOT a product name. Classify it "
                    "(report / period figures, debts, payment history, inflow / outflow, food or other expense, "
                    "Q&A) and call the matching tool. Only call search_products when the user clearly asks about a "

@@ -2215,13 +2215,15 @@ class WarehouseService:
         """Mahsulot (kirill/lotin, xato yozilgan ham) va sana bo'yicha; eng yangisi birinchi."""
         from app.services import sheet_sync
         await sheet_sync.ensure_fresh()
-        from app.services.search import exact_match, normalize, search_products
+        from app.services.search import normalize, search_products
         entries = await self._sheets.run(self._entries_sync, kind)
         if day is not None:
             entries = [e for e in entries if e.day == day]
         if name:
+            from app.services import product_clean as PQ
             names = sorted({e.name for e in entries})
-            exact = exact_match(name, names)
+            exact = PQ.exact(name, names)
+            name = PQ.clean(name)
             if exact:
                 keep = {exact}
             else:
