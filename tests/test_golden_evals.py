@@ -16,7 +16,7 @@ from mirror_env import MirrorWorld  # noqa: E402
 from app.core.permissions import Role  # noqa: E402
 from app.locales.texts import get_texts  # noqa: E402
 from app.services import ai_agent as AA, credit_inflow as CI, money_input as MI, purchase_card as PC  # noqa: E402
-from app.services import product_query as PQ, voice_guide as VG  # noqa: E402
+from app.services import i18n_names, product_query as PQ, voice_guide as VG  # noqa: E402
 from app.services.product_catalog import CANON  # noqa: E402
 from app.services.store_resolver import resolve_store_name  # noqa: E402
 from app.utils.date_text import mentioned_day  # noqa: E402
@@ -112,6 +112,9 @@ class Buttons(MirrorWorld):
 
     def setUp(self):
         super().setUp()
+        old = dict(i18n_names._OVERRIDES)                      # boshqa testlar qoldirgan nomlar aralashmasin
+        self.addCleanup(lambda: (i18n_names._OVERRIDES.clear(), i18n_names._OVERRIDES.update(old)))
+        i18n_names._OVERRIDES.clear()
         tab = next(x for x in self.g.tabs.values() if x.title == "Остатки и Расходы")
         for i, n in enumerate(CANON, start=5):
             for c, v in enumerate([n[0], "Фурнитура", "шт", 20, 1000, 0, "", 20000]):
