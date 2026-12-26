@@ -9,6 +9,7 @@ from app.services import cache_bus
 from app.locales.texts import MONTHS
 from app.services.attendance import RED, WHITE, LayoutError, TemplateMissingError, _fill
 from app.services.attendance_grid import cell_ref, months_in_range
+from app.services.local_book import is_local
 from app.services.shop_grid import (
     ShopBlock,
     ShopStats,
@@ -87,7 +88,8 @@ class ShopService:
             return
         from app.services import audit_trail
         try:
-            with audit_trail.quiet():                    # 🧾 audit — «shop» yozuvining o'zi yetarli
+            from app.services import undo
+            with audit_trail.quiet(), undo.nested():     # 🧾 audit / ↩️ — «shop» yozuvining o'zi yetarli
                 await self.food_sync.day_changed(day, amount)
         except Exception:
             logger.exception("🥗 Oziq-ovqat qarzini Магазин bilan sinxronlab bo'lmadi: %s", day)
@@ -97,10 +99,18 @@ class ShopService:
         await audit_trail.log(action, day.isoformat(), details)
 
     async def set_day(self, day: date, amount: int, create: bool) -> None:
+        found = await self.get_day(day)
         await self._sheets.run(self._set_day, day, amount, create)
+        self._undo(day, found[1] if found and found[0] else None)
         await self._food(day, amount)
         await self._audit("shop", day, amount=amount)
         cache_bus.invalidate_all()                       # Dashboard / hisobotlar darhol yangi summa bilan
+
+    @staticmethod
+    def _undo(day: date, old: int | None) -> None:
+        from app.services import undo
+        if not _FOOD_BUSY.get():
+            undo.note(k="shop", day=day.isoformat(), old=old)
 
     async def clear_day(self, day: date) -> int:
         old = await self._sheets.run(self._clear_day, day)
@@ -113,6 +123,7 @@ class ShopService:
         """Kiritilgan summaga delta qo'shadi (manfiy bo'lsa ayiradi). (eski, yangi) qaytaradi.
         O'qish va yozish bitta qulf ostida bajariladi."""
         res = await self._sheets.run(self._adjust_day, day, delta)
+        self._undo(day, res[0])
         await self._food(day, res[1])
         await self._audit("shop", day, old=res[0], amount=res[1], delta=delta)
         cache_bus.invalidate_all()
@@ -229,6 +240,8 @@ class ShopService:
     def _sync_colors(self, ws, block: ShopBlock, year: int, month: int) -> None:
         """Ranglar: ish kunlari — oq (#FFFFFF); yakshanba — qizil, summa yozilsa — och sariq (#FFF2CC).
         Faqat o'zgargan kunlar yoziladi (birinchi marta hammasi)."""
+        if is_local(ws):                                   # lokal nusxada rang yo'q — fon ishchisi bo'yaydi
+            return
         try:
             dim = calendar.monthrange(year, month)[1]
             key = (year, month)
@@ -257,6 +270,8 @@ class ShopService:
 
     def _paint_once(self, ws, block: ShopBlock, year: int, month: int, reset: bool) -> None:
         """Yakshanba qatorlarini qizil qiladi (dastur ishlagan davrda har oy blokini bir marta)."""
+        if is_local(ws):
+            return
         if reset:
             self._marks.pop((year, month), None)         # blok tozalandi: sariqlar ham yo'q
         if (year, month) in self._painted:

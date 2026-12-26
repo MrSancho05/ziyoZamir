@@ -2446,7 +2446,6 @@ _V23_TEXTS = {
         "mlink_done": "✅ {name} — {master}",
         "btn_m_take": "➖ Mahsulot olish",
         "btn_m_stock": "📦 Ombor qoldig'i",
-        "btn_m_mine": "📋 Mening olganlarim",
         "m_take_prompt": "➖ Qaysi mahsulotni oldingiz? Nomini yozing (masalan: <i>2 ta petlya</i>).",
         "m_stock_prompt": "📦 Qaysi mahsulot qoldig'ini ko'rmoqchisiz? Nomini yozing.",
         "m_stock_title": "📦 <b>Ombor qoldig'i</b>",
@@ -2461,8 +2460,6 @@ _V23_TEXTS = {
         "m_cancelled": "❌ Bekor qilindi",
         "m_no_stock": "❌ Omborda yetarli emas: <b>{product}</b> — faqat {stock} {unit}.",
         "m_not_linked": "⚠️ Profilingiz hali ustaga bog'lanmagan. Admin 🛠 Boshqaruv → 👥 orqali bog'lashi kerak.",
-        "m_mine_title": "📋 <b>{name}</b> — oxirgi olganlaringiz:",
-        "m_mine_empty": "📋 Hozircha olgan mahsulotlaringiz yo'q.",
         "m_help": "🧰 Mahsulot olish uchun yozing: <i>2 ta petlya oldim</i>\nYoki pastdagi tugmalardan foydalaning.",
         "m_voice_fail": "⚠️ Ovozni tushunib bo'lmadi. Yozib yuboring: <i>2 ta petlya oldim</i>",
         "nt_food_add": "🥗 <b>Oziq-ovqat xarajati</b> ({date})\n💵 Summa: <b>{amount:uzs}</b> (Qarzga yozildi)\n👤 Kiritdi: {who}",
@@ -2540,7 +2537,6 @@ _V23_TEXTS = {
         "mlink_done": "✅ {name} — {master}",
         "btn_m_take": "➖ Взять товар",
         "btn_m_stock": "📦 Остаток на складе",
-        "btn_m_mine": "📋 Что я взял",
         "m_take_prompt": "➖ Какой товар вы взяли? Напишите название (например: <i>2 петли</i>).",
         "m_stock_prompt": "📦 Остаток какого товара показать? Напишите название.",
         "m_stock_title": "📦 <b>Остаток на складе</b>",
@@ -2555,8 +2551,6 @@ _V23_TEXTS = {
         "m_cancelled": "❌ Отменено",
         "m_no_stock": "❌ На складе недостаточно: <b>{product}</b> — только {stock} {unit}.",
         "m_not_linked": "⚠️ Ваш профиль ещё не привязан к мастеру. Админ должен привязать его в 🛠 Управление → 👥.",
-        "m_mine_title": "📋 <b>{name}</b> — последнее, что вы взяли:",
-        "m_mine_empty": "📋 Пока вы ничего не брали.",
         "m_help": "🧰 Чтобы взять товар, напишите: <i>взял 2 петли</i>\nИли используйте кнопки ниже.",
         "m_voice_fail": "⚠️ Не удалось распознать голос. Напишите: <i>взял 2 петли</i>",
         "nt_food_add": "🥗 <b>Расход на питание</b> ({date})\n💵 Сумма: <b>{amount:uzs}</b> (записано в долг)\n👤 Внёс: {who}",
@@ -2724,12 +2718,12 @@ _V30_TEXTS = {
         "dash_sent_chat": "✅ «{name}» Telegram chatingizga yuborildi",
         "dash_export_caption": "📄 {title}\n📅 {period}\n🕒 {stamp} (Asia/Tashkent)",
         "caps_ai_tail": "🤖 Savolingizni yozing yoki 🎙 ovozli xabar yuboring — AI yordamchi rolingiz tugmalaridagi barcha amallarni bajaradi (har biri ✅ bilan tasdiqlanadi). Til: «Tilni rus tiliga o'zgartir» yoki /lang.",
-        "m_ai_hint": "🤖 Ovoz yoki matn bilan yozing: «2 ta petlya oldim», «petlya qoldig'i qancha?», «mening olganlarim».",
+        "m_ai_hint": "🤖 Ovoz yoki matn bilan yozing: «2 ta petlya oldim», «petlya qoldig'i qancha?».",
         "caps_storekeeper": ("📦 <b>Sklad nazoratchisi sifatida (tugma yoki 🤖 ovoz/matn):</b>\n• ➕ Kirim, ➖ Chiqim, "
                              "📦 Mahsulotlar, narx va qoldiq tuzatish\n• 📝 Yo'qlama: «hamma keldi, Ali kelmadi»\n"
                              "• 🥗 Oziq-ovqat va 🧾 Boshqa xarajatlar\n• 🏪 Do'kondan qarzga xarid\n• 📄 PDF / CSV, ⚠️ tanqis mahsulotlar"),
         "caps_master": ("🧰 <b>Usta sifatida (tugma yoki 🤖 ovoz/matn):</b>\n• 📤 «2 ta petlya oldim» — chiqim kartasi\n"
-                        "• 📦 «Petlya qoldig'i qancha?» — qoldiq (narxsiz)\n• 📋 «Mening olganlarim» — o'z chiqimlaringiz"),
+                        "• 📦 «Petlya qoldig'i qancha?» — qoldiq (narxsiz)"),
     },
     "ru": {
         "dg_btn_stores": "🏪 Управление магазинами",
@@ -3427,7 +3421,6 @@ _V45_TEXTS = {
         "vg_att_all": "📋 Hamma uchun|hamma keldi, [ism] yo'q|Hamma keldi, Sardor yo'q",
         "vg_hol": "🌴 Dam kunlari|[sana] - [sana] dam|28.12.2026 - 31.12.2026 dam",
         "vg_m_take": "➖ Material olish|[soni] [mahsulot] oldim|2 ta petlya oldim|10 ta samorez oldim",
-        "vg_m_mine": "📋 Olganlarim||Mening olganlarim",
         "hint_topic": "🤔 To'liq tushunmadim. {label} uchun shunday ayting:",
         "hint_none": "🤔 Tushunmadim. Qisqaroq aytib ko'ring, masalan:",
         "hint_role": "🤔 Bu amal sizning rolingizda yo'q. Siz masalan shunday aytishingiz mumkin:",
@@ -3490,7 +3483,6 @@ _V45_TEXTS = {
         "vg_att_all": "📋 Сразу для всех|все пришли, кроме [имя]|Все пришли, кроме Сардора",
         "vg_hol": "🌴 Выходные|[дата] - [дата] выходной|28.12.2026 - 31.12.2026 выходной",
         "vg_m_take": "➖ Взять материал|взял [кол-во] [товар]|Взял 2 петли|Взял 10 саморезов",
-        "vg_m_mine": "📋 Что я взял||Мои взятые",
         "hint_topic": "🤔 Не совсем понял. {label} — скажите так:",
         "hint_none": "🤔 Не понял. Попробуйте короче, например:",
         "hint_role": "🤔 Это действие недоступно для вашей роли. Вы можете сказать, например:",
@@ -3824,6 +3816,100 @@ for _k, _v in list(TEXTS["uz"].items()):
         for _a, _b in _PLAIN:
             _v = _v.replace(_a, _b)
         TEXTS["uz"][_k] = _v
+
+# v52: Sklad / Usta menyusi, ↩️ Undo, 🕕 kechki savol, 🔄 sinxron holati
+_relabel("btn_shop", "🥗 Oziq-ovqat", "🥗 Питание")
+_relabel("btn_attendance", "📝 Yo'qlama", "📝 Перекличка")
+_relabel("btn_other_exp", "🧾 Boshqa xarajatlar", "🧾 Прочие расходы")
+LEGACY_TEXTS.setdefault("btn_h_more", set()).update({"🎤 Yordam", "🎤 Ёрдам", "🎤 Помощь"})
+LEGACY_TEXTS.setdefault("btn_h_stock", set()).update({"📊 Qoldiq & Tanqis", "📊 Қолдиқ & Танқис", "📊 Остатки и дефицит"})
+LEGACY_TEXTS["btn_old_mine"] = {"📋 Mening olganlarim", "📋 Менинг олганларим", "📋 Что я взял"}      # Usta: olib tashlangan
+for _l in ("uz", "ru"):
+    TEXTS[_l].pop("btn_h_stock", None)
+    TEXTS[_l].pop("btn_h_help", None)
+TEXTS["uz"].update({
+    "btn_h_more": "⚙️ Qo'shimcha", "hb_sync": "🔄 Sinxron holati",
+    "un_btn": "↩️ Bekor qilish",
+    "un_done": "↩️ Bekor qilindi — oldingi holat tiklandi.",
+    "un_late": "Vaqt o'tdi — endi bekor qilib bo'lmaydi.",
+    "un_failed": "⚠️ To'liq bekor bo'lmadi. Yana bir marta bosing.",
+    "un_negative": "«{name}» sarflab bo'lingan (qoldi: {stock} {unit}) — kirimni bekor qilib bo'lmaydi.",
+    "ck_ask": "Bugun ombordan kirim yoki chiqim bo'ldimi?",
+    "ck_more": "Bugun {n} ta amal yozildi — yana qo'shish bormi?",
+    "ck_none": "✅ Bugun yo'q", "ck_thanks": "✅ Rahmat, yozib qo'ydim.",
+    "sy_title": "🔄 <b>Google jadval bilan aloqa</b>",
+    "sy_ok": "✅ Hammasi yetkazilgan.",
+    "sy_pending": "⏳ Yuborilmoqda: <b>{n}</b> ta yozuv.",
+    "sy_offline": "📡 Google hozir javob bermayapti. Navbatda: <b>{n}</b> ta yozuv — botda saqlangan, o'zi yuboriladi.",
+    "sy_failed": "🔴 Yuborilmadi: <b>{n}</b> ta yozuv (botda saqlangan).\n{error}",
+    "sy_last": "Oxirgi yozuv: {time}",
+    "sy_btn_retry": "🔁 Qayta yuborish", "sy_btn_refresh": "🔄 Yangilash",
+    "sy_alert": "🔴 <b>Google jadvalga yozilmadi</b>\nYozuv botda saqlangan, yo'qolmaydi.\n{error}",
+})
+TEXTS["ru"].update({
+    "btn_h_more": "⚙️ Дополнительно", "hb_sync": "🔄 Синхронизация",
+    "un_btn": "↩️ Отменить",
+    "un_done": "↩️ Отменено — прежнее состояние восстановлено.",
+    "un_late": "Время вышло — отменить уже нельзя.",
+    "un_failed": "⚠️ Отменено не полностью. Нажмите ещё раз.",
+    "un_negative": "«{name}» уже израсходован (осталось: {stock} {unit}) — приход отменить нельзя.",
+    "ck_ask": "Сегодня был приход или расход со склада?",
+    "ck_more": "Сегодня записано операций: {n}. Добавить ещё?",
+    "ck_none": "✅ Сегодня нет", "ck_thanks": "✅ Спасибо, записал.",
+    "sy_title": "🔄 <b>Связь с Google-таблицей</b>",
+    "sy_ok": "✅ Всё отправлено.",
+    "sy_pending": "⏳ Отправляется записей: <b>{n}</b>.",
+    "sy_offline": "📡 Google сейчас не отвечает. В очереди: <b>{n}</b> — сохранено в боте, уйдёт само.",
+    "sy_failed": "🔴 Не отправлено записей: <b>{n}</b> (сохранены в боте).\n{error}",
+    "sy_last": "Последняя запись: {time}",
+    "sy_btn_retry": "🔁 Отправить снова", "sy_btn_refresh": "🔄 Обновить",
+    "sy_alert": "🔴 <b>Не записано в Google-таблицу</b>\nЗапись сохранена в боте и не пропадёт.\n{error}",
+})
+
+# ✅ Ixcham natija kartalari: 3–4 qator, jadval / qator atamalarisiz
+TEXTS["uz"].update({
+    "ai_done": "✅ <b>Bajarildi!</b> {detail}",
+    "ai_done_inflow": "Omborga qo'shildi.",
+    "ai_done_outflow": "Omborda qoldi: <b>{stock} {unit}</b>.",
+    "ai_done_product": "Omborga qo'shildi.",
+    "ai_done_adjust": "Omborda endi: <b>{stock} {unit}</b>.",
+    "ai_done_other": "Boshqa xarajatlarga yozildi.",
+    "ai_done_deleted": "O'chirildi, qoldiq yangilandi.",
+    "ai_done_edited": "Yangilandi, qoldiq qayta hisoblandi.",
+    "ai_done_other_del": "Xarajat o'chirildi.",
+    "ai_done_other_edit": "Xarajat yangilandi.",
+    "ai_done_dir": "Ro'yxat yangilandi.",
+    "ai_done_debt_purchase": "Do'kon qarzi: <b>{debt:uzs}</b>.",
+    "ai_batch_done": "✅ <b>Bajarildi!</b>",
+    "wh_saved": "✅ <b>Bajarildi! {count} ta mahsulot yozildi</b>",
+    "wh_adj_done": "✅ <b>Bajarildi!</b>\n📦 {name}: {old} → <b>{new} {unit}</b> ({delta})",
+    "ox_saved": "✅ <b>Bajarildi!</b>\n🧾 {cat} — {desc}\n💵 <b>{amount:uzs}</b>",
+    "ox_food_saved": "✅ <b>Bajarildi!</b>\n🥗 Oziq-ovqat — {desc}\n💵 <b>{amount}</b>",
+    "shop_saved": "✅ <b>Bajarildi!</b> 🥗 {date}\n💵 <b>{amount:uzs}</b>\n🗓 Oy boshidan: <b>{month_total:uzs}</b>",
+    "shop_adj_saved": "✅ <b>Bajarildi!</b> 🥗 {date}\n💵 {old:uzs} → <b>{new:uzs}</b> ({change:uzs})\n🗓 Oy boshidan: <b>{month_total:uzs}</b>",
+    "m_saved": "✅ <b>Bajarildi!</b>",
+    "wk_mark_done": "👤 <b>{name}</b> — {date}: <b>{status}</b>\n💰 To'lanadi: <b>{payable}</b>",
+})
+TEXTS["ru"].update({
+    "ai_done": "✅ <b>Готово!</b> {detail}",
+    "ai_done_inflow": "Добавлено на склад.",
+    "ai_done_outflow": "Осталось на складе: <b>{stock} {unit}</b>.",
+    "ai_done_product": "Добавлено на склад.",
+    "ai_done_adjust": "Теперь на складе: <b>{stock} {unit}</b>.",
+    "ai_done_other": "Записано в прочие расходы.",
+    "ai_done_deleted": "Удалено, остаток обновлён.",
+    "ai_done_edited": "Обновлено, остаток пересчитан.",
+    "ai_done_debt_purchase": "Долг магазину: <b>{debt:uzs}</b>.",
+    "ai_batch_done": "✅ <b>Готово!</b>",
+    "wh_saved": "✅ <b>Готово! Записано товаров: {count}</b>",
+    "wh_adj_done": "✅ <b>Готово!</b>\n📦 {name}: {old} → <b>{new} {unit}</b> ({delta})",
+    "ox_saved": "✅ <b>Готово!</b>\n🧾 {cat} — {desc}\n💵 <b>{amount:uzs}</b>",
+    "ox_food_saved": "✅ <b>Готово!</b>\n🥗 Питание — {desc}\n💵 <b>{amount}</b>",
+    "shop_saved": "✅ <b>Готово!</b> 🥗 {date}\n💵 <b>{amount:uzs}</b>\n🗓 С начала месяца: <b>{month_total:uzs}</b>",
+    "shop_adj_saved": "✅ <b>Готово!</b> 🥗 {date}\n💵 {old:uzs} → <b>{new:uzs}</b> ({change:uzs})\n🗓 С начала месяца: <b>{month_total:uzs}</b>",
+    "m_saved": "✅ <b>Готово!</b>",
+    "wk_mark_done": "👤 <b>{name}</b> — {date}: <b>{status}</b>\n💰 К выплате: <b>{payable}</b>",
+})
 
 TEXTS["cyrl"] = {k: (_to_cyrl(v) if isinstance(v, str) else v) for k, v in TEXTS["uz"].items()}
 TEXTS["cyrl"].update({

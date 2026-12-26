@@ -17,7 +17,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
 from app.services import product_clean as PQ
-from app.services.product_query import is_staple_query, normalize_query, staple_code
+from app.services.product_query import is_staple_query, normalize_query, spoken_alias, staple_code
 from app.services.i18n_names import localize_product_name, pn, pu
 from app.services.resolve import canonical_unit, is_known_unit
 from app.services.search import exact_match, normalize
@@ -90,6 +90,12 @@ def parse_lines(description: str, store: str = "") -> List[Line]:
 
 
 def match(query: str, catalog: Sequence[Any]) -> Any:
+    """`_match`, topilmasa — og'zaki nomning katalogdagi ko'rinishi («Salaska» -> «Salazka») bilan yana bir marta."""
+    p = _match(query, catalog)
+    return p if p is not None or not spoken_alias(query) else _match(spoken_alias(query), catalog)
+
+
+def _match(query: str, catalog: Sequence[Any]) -> Any:
     """Katalogdagi YAGONA ishonchli mos mahsulot yoki None (noaniq bo'lsa ham None)."""
     names = [p.name for p in catalog]
     by = {p.name: p for p in catalog}

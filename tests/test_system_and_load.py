@@ -389,7 +389,7 @@ class T1Roles(unittest.TestCase):
         self.assertIn("audit_who_entered", names[Role.ADMIN])
         self.assertIn("draft_outflow", names[Role.STOREKEEPER])
         self.assertIn("draft_outflow", names[Role.MASTER])
-        self.assertIn("my_outflows", names[Role.MASTER])
+        self.assertNotIn("my_outflows", names[Role.MASTER])         # v52: «Mening olganlarim» olib tashlangan
         for banned in ("stock_value", "draft_inflow", "get_supplier_debts", "audit_who_entered", "draft_set_price"):
             self.assertNotIn(banned, names[Role.MASTER], banned)        # 🧰 Usta: narx / qarz / audit yo'q
         self.assertNotIn("audit_who_entered", names[Role.STOREKEEPER])

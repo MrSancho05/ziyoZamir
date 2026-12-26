@@ -47,6 +47,12 @@ class Settings:
     gemini_api_key: str = ""                        # 🤖 AI yordamchi (bo'sh bo'lsa o'chiq)
     gemini_model: str = "gemini-3.5-flash"              # asosiy model (GEMINI_PRIMARY_MODEL / GEMINI_MODEL)
     gemini_fallback_model: str = "gemini-3.5-flash-lite"   # asosiy 429 / 503 / 404 bersa
+    gemini_fast_model: str = "gemini-3.5-flash-lite"       # ⚡ qisqa matnli buyruqlar (ovoz — doim asosiy model)
+    checkin_at: time = time(18, 0)                          # 🕕 skladchiga kechki savol (SKLAD_CHECKIN_TIME)
+    backup_at: time = time(3, 30)                           # 💾 kunlik zaxira (BACKUP_TIME)
+    backup_keep: int = 10                                   # serverda saqlanadigan zaxiralar soni (7–14)
+    backup_chat_id: int = 0                                 # 0 — har bir ADMIN_IDS ga
+    undo_seconds: int = 30                                  # ↩️ Bekor qilish tugmasi muddati
     webapp_host: str = "0.0.0.0"
     webapp_port: int = 8080
     page_size: int = 10
@@ -137,6 +143,12 @@ def load_settings() -> Settings:
                       or "gemini-3.5-flash"),
         gemini_fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
         or "gemini-3.5-flash-lite",
+        gemini_fast_model=os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite").strip(),   # bo'sh — asosiy model
+        checkin_at=_parse_hm("SKLAD_CHECKIN_TIME", "18:00"),
+        backup_at=_parse_hm("BACKUP_TIME", "03:30"),
+        backup_keep=min(14, max(7, int(os.getenv("BACKUP_KEEP", "10") or 10))),
+        backup_chat_id=int(os.getenv("BACKUP_CHAT_ID", "0") or 0),
+        undo_seconds=min(60, max(10, int(os.getenv("UNDO_SECONDS", "30") or 30))),
     )
 
 

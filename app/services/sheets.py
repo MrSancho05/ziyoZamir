@@ -1040,6 +1040,20 @@ class SheetSchemaEngine:
         return total
 
 
+class LazySpreadsheet:
+    """Birinchi murojaatda ochiladi (ishga tushishda Google javob bermagan bo'lsa)."""
+
+    def __init__(self, opener: Callable[[], Any]) -> None:
+        self._open, self._ss = opener, None
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        if self._ss is None:
+            self._ss = self._open()
+        return getattr(self._ss, name)
+
+
 # =====================================================================================================
 # 🔌 Client
 # =====================================================================================================
@@ -1053,7 +1067,13 @@ class SheetsClient:
         # ⏳ Google Sheets: daqiqasiga 60 o'qish chegarasi (429) — so'rov darajasida kutib qayta yuboriladi
         # (butun amal qayta bajarilmaydi, yozuvlar ikki marta tushmaydi)
         gc = gspread.service_account(filename=str(settings.credentials_file), http_client=BackOffClient)
-        self._setup(gc.open(settings.spreadsheet_name), settings.timezone, settings.worksheet_name)
+        name = settings.spreadsheet_name
+        try:
+            book: Any = gc.open(name)
+        except Exception:                                     # Google vaqtincha javob bermadi — bot SQLite bilan ishlayveradi
+            logger.warning("Google Sheets ochilmadi, keyinroq qayta uriniladi", exc_info=True)
+            book = LazySpreadsheet(lambda: gc.open(name))
+        self._setup(book, settings.timezone, settings.worksheet_name)
 
     @classmethod
     def from_spreadsheet(cls, spreadsheet: Any, tz: Any = None, inventory_base: str = "Остатки и Расходы") -> "SheetsClient":
@@ -1067,12 +1087,40 @@ class SheetsClient:
         self._tz = tz
         self._titles: Dict[str, Tuple[float, bool]] = {}
         self._inventory_base = inventory_base
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.schema = SheetSchemaEngine(self._spreadsheet)
+        self.mirror: Any = None                               # write_behind.Mirror — ⚡ SQLite-first rejimi
+
+    @property
+    def remote(self) -> Any:
+        """Haqiqiy Google Sheets (fon sinxronizatsiyasi, migratsiyalar)."""
+        return self._spreadsheet
+
+    @property
+    def remote_lock(self) -> Any:
+        return self._lock
+
+    @property
+    def is_local(self) -> bool:
+        return self.mirror is not None and self.mirror.active
 
     @property
     def spreadsheet(self):
-        return self._spreadsheet
+        """Hozirgi amal ishlaydigan kitob: SQLite nusxasi (odatda) yoki Google Sheets (fon ishchisi / migratsiya)."""
+        from app.services.write_behind import active_book, is_direct_context
+        return active_book() or (self.mirror.book if self.is_local and not is_direct_context() else self._spreadsheet)
+
+    def attach(self, db: Any) -> Any:
+        """⚡ SQLite nusxasi va navbatni ulaydi (`mirror.start()` dan keyin barcha o'qish / yozish lokal)."""
+        from app.services.write_behind import Mirror
+        self.mirror = Mirror(self, db)
+        return self.mirror
+
+    def after_write(self) -> None:
+        self._after_write()
+
+    def locked(self, fn: Callable[..., Any], args: tuple, kwargs: dict) -> Any:
+        return self._locked(fn, args, kwargs)
 
     def _after_write(self) -> None:
         tracker = self._spreadsheet.tracker
@@ -1101,10 +1149,15 @@ class SheetsClient:
             return result
 
     async def run(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        if self.is_local:
+            return await self.mirror.run(fn, args, kwargs)
         return await asyncio.to_thread(self._locked, fn, args, kwargs)
 
     # ---------- 📅 yil qo'shimchali varaqlar: «Приход 2026», «Расход 2026», ... ----------
     def _exists(self, title: str) -> bool:
+        book = self.spreadsheet
+        if book is not self._spreadsheet:                    # lokal nusxa: xotiradan
+            return book.sheet(title) is not None
         hit = self._titles.get(title)
         if hit is not None and time.monotonic() - hit[0] < WORKSHEET_TTL:
             return hit[1]
@@ -1135,9 +1188,18 @@ class SheetsClient:
         if schema is not None:
             schema.forget()
 
+    @contextlib.asynccontextmanager
+    async def direct(self):
+        """Tuzilma ishlari bloki (yangi yil): SQLite rejimida ham hammasi Google Sheets ning o'zida bajariladi."""
+        if not self.is_local:
+            yield
+            return
+        async with self.mirror.direct():
+            yield
+
     async def get_records(self) -> list[dict[str, Any]]:
         title = self.year_title(self._inventory_base)
-        return await self.run(lambda: self._spreadsheet.worksheet(title).get_all_records())
+        return await self.run(lambda: self.spreadsheet.worksheet(title).get_all_records())
 
 
 # =====================================================================================================

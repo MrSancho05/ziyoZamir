@@ -4,7 +4,8 @@ from datetime import date, datetime
 from app.services.textfix import esc as escape
 
 from aiogram import Bot, F, Router
-from aiogram.types import CallbackQuery, Message
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from app.config import Settings
 from app.utils.dates import future_date_kb, validate_not_future_date
@@ -116,20 +117,29 @@ async def _build_draft(day: date, today: date, t: dict[str, str],
                            existing=any(m is not None for m in marks)), None
 
 
+async def _show(message: Message, text: str, kb: InlineKeyboardMarkup | None = None) -> None:
+    """Joyida almashadi (ekran to'lib ketmaydi); tahrirlab bo'lmasa — yangi xabar."""
+    try:
+        await message.edit_text(text, reply_markup=kb)
+    except TelegramBadRequest as exc:
+        if "not modified" not in str(exc):
+            await message.answer(text, reply_markup=kb)
+
+
 async def _open_today(message: Message, t: dict[str, str], lang: str, user: User,
                       store: UserStore, attendance: AttendanceService, settings: Settings,
                       att_store: AttendanceStore) -> None:
     day = _today(settings)
     if not is_markable_day(day):                       # faqat yakshanba
-        await message.answer(t["att_weekend"].format(weekday=weekday_name(lang, day.weekday())))
+        await _show(message, t["att_weekend"].format(weekday=weekday_name(lang, day.weekday())), attendance_menu_kb(t))
         return
     draft, error = await _build_draft(day, day, t, attendance)
     if draft is None:
-        await message.answer(error)
+        await _show(message, error, attendance_menu_kb(t))
         return
     store.set_draft(user.id, draft)
     sent = await att_store.is_sent(day)
-    await message.answer(_text(t, draft, sent), reply_markup=attendance_kb(t, draft, show_send=not sent))
+    await _show(message, _text(t, draft, sent), attendance_kb(t, draft, show_send=not sent))
 
 
 # ---------------- menyu ----------------

@@ -97,7 +97,7 @@ def _handle(s: str) -> str:
 _STAPLE = re.compile(r"skoba|скоба|скобы", re.I)
 _LETTERS = {"ef": "F", "эф": "F", "f": "F", "ф": "F", "ji": "G", "джи": "G", "g": "G", "г": "G", "jey": "J",
             "джей": "J", "j": "J", "ж": "J"}
-_CODE = re.compile(r"(?<!\w)(ef|эф|jey|джей|джи|ji|f|ф|g|г|j|ж)[\s\-]*(\d{1,2})(?:[\s\-]+(\d{2}))?(?![\w.,]\d)(?!\w)",
+_CODE = re.compile(r"(?<!\w)(ef|эф|jey|джей|джи|ji|f|ф|g|г|j|ж)[\s\-]*(\d{1,2})(?:[\s\-]*(\d{2}))?(?![\w.,]\d)(?!\w)",
                    re.I)
 
 
@@ -118,8 +118,27 @@ def staple_code(text: Any) -> str:
     return _code_sub(m) if m else ""
 
 
+# ---------------- so'zlashuvdagi nomlar ----------------
+_SLIDE = re.compile(r"(?<!\w)(?:sala[sz]k[aiy]|sal[ao]zk[aiy]|саласк[аиы]|сал[ао]зка)", re.I)     # «Salaska 50dan» -> «salazka 50dan»
+_EDGE = re.compile(r"kromka|кромк", re.I)
+_PVC = re.compile(r"(?<!\w)(?:pvx|pvc|пвх)(?!\w)", re.I)
+_BARE = re.compile(r"^\s*(9[.,]6|12[.,]8|16|19(?:[.,]2)?|22[.,]4|25[.,]6)\s*-?\s*(?:lik|li|лик|ли)\s*$", re.I)    # «16 lik» — tutqich
+
+
+def spoken_alias(text: Any) -> str:
+    """Aynan topilmasa — og'zaki nomning katalogdagi ko'rinishi; o'zgarmasa bo'sh satr."""
+    s = str(text or "")
+    out = _SLIDE.sub("salazka", s)
+    return out if out != s else ""
+
+
 def normalize_query(text: Any) -> str:
     s = str(text or "").translate(_APOS).strip()
+    if _BARE.match(s):
+        s = f"ruchka {s}"
+    if _EDGE.search(s):                                       # «Kromka PVX 1x35» — katalogda «Кромка 1×35»
+        s = _squash(_PVC.sub(" ", s))
+        s = re.sub(r"(\d)\s*[xXхХ*]\s*(\d)", r"\1×\2", s)
     s = _LEG_RU.sub(lambda m: "ножк" + m.group(1), s)
     s = rename_uz(s)
     s = rename_cyrl(s)

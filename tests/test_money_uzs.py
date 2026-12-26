@@ -294,11 +294,12 @@ class T4Flows(unittest.TestCase):
 
 class T5Keyboards(unittest.TestCase):
     def test_storekeeper_menus(self):
-        for lang, att, stock in (("uz", "📝 Yo'qlama", "📊 Qoldiqlar"), ("cyrl", None, None), ("ru", "📝 Посещаемость", "📊 Остатки")):
+        for lang, att, stock in (("uz", "📝 Yo'qlama", "📊 Qoldiqlar"), ("cyrl", None, None), ("ru", "📝 Перекличка", "📊 Остатки")):
             t = get_texts(lang)
             main = [b.text for r in main_menu_kb(t, Role.STOREKEEPER).keyboard for b in r]
-            self.assertEqual(main, [t[k] for k in ("btn_inflow", "btn_outflow", "btn_h_stock", "btn_h_help")])
+            self.assertEqual(main, [t[k] for k in ("btn_h_wh", "btn_attendance", "btn_shop", "btn_h_more")])
             inside = [t[k] for k in all_menu_keys(Role.STOREKEEPER)]
+            self.assertIn(t["btn_inflow"], inside)
             self.assertIn(t["btn_attendance"], inside)
             self.assertIn(t["btn_deficit"], inside)
             if att:

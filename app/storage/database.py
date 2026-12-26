@@ -2,7 +2,7 @@ import asyncio
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -137,6 +137,9 @@ CREATE TABLE IF NOT EXISTS report_cache (
 """
 
 
+PRAGMAS = ("PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA busy_timeout=5000", "PRAGMA foreign_keys=ON")
+
+
 class Database:
     """SQLite ulanishi. Chaqiruvlar alohida oqimda bajariladi, bot qotib qolmaydi."""
 
@@ -145,8 +148,10 @@ class Database:
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._lock = threading.Lock()
+        self.versions: dict[str, int] = {}                 # jadval -> yozuvlar hisobi (RAM keshlari shu bilan tekshiriladi)
         with self._lock:
-            self._conn.execute("PRAGMA journal_mode=WAL")
+            for pragma in PRAGMAS:
+                self._conn.execute(pragma)
             self._conn.executescript(SCHEMA)
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(users)")}
             if "worker_name" not in cols:      # eski bazani yangilash
@@ -167,6 +172,8 @@ class Database:
         with self._lock:
             cur = self._conn.execute(sql, params)
             self._conn.commit()
+            if cur.description is None and "users" in sql:
+                self.versions["users"] = self.versions.get("users", 0) + 1
             if mode == "one":
                 return cur.fetchone()
             if mode == "all":
@@ -174,6 +181,32 @@ class Database:
             if mode == "count":
                 return cur.rowcount
             return None
+
+    def transaction(self, fn: Callable[[sqlite3.Connection], Any]) -> Any:
+        """Sinxron (ishchi oqimda): `fn(conn)` dagi hamma yozuv yoki to'liq saqlanadi, yoki umuman saqlanmaydi."""
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                out = fn(self._conn)
+                self._conn.commit()
+                return out
+            except BaseException:
+                self._conn.rollback()
+                raise
+
+    def query(self, sql: str, params: Sequence[Any] = ()) -> list[sqlite3.Row]:
+        """Sinxron o'qish (ishchi oqimda)."""
+        with self._lock:
+            return self._conn.execute(sql, params).fetchall()
+
+    def snapshot(self, target: Path) -> None:
+        """Ishlab turgan bazaning izchil nusxasi (sqlite3 backup API)."""
+        dst = sqlite3.connect(str(target))
+        try:
+            with self._lock:
+                self._conn.backup(dst)
+        finally:
+            dst.close()
 
     async def execute(self, sql: str, params: Sequence[Any] = ()) -> None:
         await asyncio.to_thread(self._run, sql, params, "none")

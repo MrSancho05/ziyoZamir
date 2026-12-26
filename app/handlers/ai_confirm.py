@@ -14,7 +14,8 @@ import logging
 import secrets
 import time
 from datetime import date, datetime
-from app.services.i18n_names import localize_unit
+from app.services import undo
+from app.services.i18n_names import localize_unit, pu
 from app.services.textfix import drop_zero_skipped
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Tuple
@@ -154,6 +155,9 @@ def card_text(t: Dict[str, str], draft: Draft) -> str:
 def _no_tags(text: str) -> str:
     import re as _re
     return _re.sub(r"<[^>]+>", "", text)
+
+
+UNDO_KINDS = {"inflow", "outflow", "adjust", "other", "food_tx", "shop", "debt_pay", "debt_purchase", "worker_mark"}
 
 
 def tx_key(draft: Draft) -> str:
@@ -568,7 +572,7 @@ async def _execute_user(draft: Draft, t: Dict[str, str], user: User, repo: Optio
         await repo.activate(target.id, role)
         if bot is not None:
             await safe_send(bot, target.id, ut["role_assigned_user"].format(role=ut[f"role_{role.value}"]),
-                            reply_markup=main_menu_kb(ut, role))
+                            reply_markup=main_menu_kb(ut, role, phone=bool(getattr(target, "phone", None))))
             await sync_menu_button(bot, await repo.get(target.id))
         return t["approved_text"].format(name=name, role=t[f"role_{role.value}"])
     if kind == "user_reject":
@@ -585,7 +589,7 @@ async def _execute_user(draft: Draft, t: Dict[str, str], user: User, repo: Optio
                 logger.exception("«Ответственные» ni yangilab bo'lmadi")
         if bot is not None:
             await safe_send(bot, target.id, ut["role_changed_user"].format(role=ut[f"role_{role.value}"]),
-                            reply_markup=main_menu_kb(ut, role))
+                            reply_markup=main_menu_kb(ut, role, phone=bool(getattr(target, "phone", None))))
             await sync_menu_button(bot, await repo.get(target.id))
         return t["ai_done_user_role"].format(name=name, role=t[f"role_{role.value}"])
     if kind == "user_link_worker":
@@ -810,7 +814,7 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         after = await warehouse.product(p["name"], force=True)
         return t["ai_done_outflow"].format(tab=escape(warehouse.outflow_tab),
                                            stock=_n(after.stock if after else product.stock - p["qty"]),
-                                           unit=escape(product.unit))
+                                           unit=escape(pu(t, product.unit)))
 
     if kind == "adjust":
         from app.services.warehouse import NegativeStockError
@@ -826,7 +830,7 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
         await _sync_days([today], flows, settings)
         if _delta < 0:
             await _low_alert([p["name"]], warehouse, bot, repo, user)
-        return t["ai_done_adjust"].format(stock=_n(new_stock), unit=escape(product.unit))
+        return t["ai_done_adjust"].format(stock=_n(new_stock), unit=escape(pu(t, product.unit)))
 
     if kind in ("del_in", "del_out", "edit_in", "edit_out"):
         expect = p["expect"]
@@ -1027,9 +1031,11 @@ async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=N
     try:
         from app.services import audit_trail, boss_ledger
         with mute_boss(quiet), audit_trail.quiet(), boss_ledger.tx_scope(tx_key(draft)):
+            async with undo.operation(draft.id, draft.kind, user.id) as op:
             # 🔕 Boss xabarlari; 🧾 audit — pastda bitta yozuv; 🔁 amal ichidagi xabarlar takrorlanmaydi
-            detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
-                                   attendance=attendance, att_store=att_store, debts=debts)
+                detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
+                                       attendance=attendance, att_store=att_store, debts=debts)
+            draft.undo = op if draft.kind in UNDO_KINDS else None
         if deferred:
             result = t["ai_done"].format(detail=detail) + f"\n{t['ai_deferred_done']}"
         else:
@@ -1050,6 +1056,8 @@ async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=N
             logger.exception("Boss daftariga yozib bo'lmadi")
     except DraftFailed as e:
         result = e.text
+    except undo.Duplicate:
+        result = t["ai_draft_expired"]
     except Exception as exc:
         from app.services.supplier_debts import DebtSyncError
         if isinstance(exc, DebtSyncError):          # 🔴 Google Sheets yozilmadi — «✅» EMAS, aniq xabar
@@ -1233,6 +1241,7 @@ async def on_draft(callback: CallbackQuery, callback_data: AiCb, t: Dict[str, st
     if ok:
         await _chain_linking(callback.message, t, draft, repo, warehouse, attendance, settings)
     after = was_cash_kb(t, draft.links) if any(has_permission(user.role, x) for x in WR) else None
+    after = undo.with_undo(t, draft.undo, after)               # ↩️ 30 soniya
     if after is None:
         await callback.message.edit_text(f"{card}\n\n{result}")
     else:
@@ -1296,11 +1305,12 @@ def _problem(draft: Draft, reason: str) -> str:
     return f"• {name} — {why}"
 
 
-async def _edit_card(bot: Optional[Bot], chat_id, message_id, text: str) -> None:
+async def _edit_card(bot: Optional[Bot], chat_id, message_id, text: str, kb: Any = None) -> None:
     if bot is None or chat_id is None or message_id is None:
         return
     try:
-        await bot.edit_message_text(text, chat_id=chat_id, message_id=message_id)
+        await bot.edit_message_text(text, chat_id=chat_id, message_id=message_id,
+                                    **({"reply_markup": kb} if kb is not None else {}))
     except Exception:
         logger.debug("Kartani yangilab bo'lmadi", exc_info=True)
 
@@ -1365,7 +1375,7 @@ async def on_batch(callback: CallbackQuery, callback_data: AiBatchCb, t: Dict[st
             done += ok
             if not ok:
                 problems.append(_problem(draft, result))
-            await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{result}")
+            await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{result}", undo.with_undo(t, draft.undo))
             if ok:
                 await _chain_linking(callback.message, t, draft, repo, warehouse, attendance, settings)
     if callback_data.a != "ok":

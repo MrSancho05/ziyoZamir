@@ -268,8 +268,12 @@ class OtherExpensesService:
     async def add(self, day: date, category: str, description: str, amount: float, who: str) -> int:
         row = await self._sheets.run(self._add_sync, day, category, description, amount, who)
         self._ts = 0.0
+        from app.services import undo
+        undo.note(k="other", e={"row": row, "iso": day.isoformat(), "amount": float(amount), "tab": self.tab,
+                                "description": clean_text(description, 200), "category": category})
         if _is_food(category):                       # 🥗 oziq-ovqat — to'lanmagan qarz (🔴 Активный долг)
-            await self._mirror("added", day, description, amount, who)
+            with undo.nested():
+                await self._mirror("added", day, description, amount, who)
         cache_bus.invalidate_all()
         from app.services import audit_trail
         await audit_trail.log("other", description, {"date": day, "category": category, "amount": amount})

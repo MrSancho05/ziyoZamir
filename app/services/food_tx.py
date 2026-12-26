@@ -208,12 +208,12 @@ class FoodLedger:
     async def add(self, day: date, amount: float, description: str = "", who: str = "",
                   notify: bool = True) -> Dict[str, Any]:
         """➕ Yangi xarid: kun summasiga QO'SHILADI, katak izohiga yoziladi, qarz qatori (tx_id) yaratiladi."""
-        from app.services import audit_trail
+        from app.services import audit_trail, undo
         await self.ensure()
         who = who or actor.current().label
         desc = " ".join(str(description or "").split())[:150] or DEFAULT_DESC
         async with self._lock:
-            with audit_trail.quiet():
+            with audit_trail.quiet(), undo.nested():
                 old = await self._sheet_total(day)
                 await self._reconcile(day, old, who, LEGACY_DESC)        # varaqdagi oldingi summa bog'lanadi
                 tx_id = new_tx_id()
@@ -222,6 +222,7 @@ class FoodLedger:
                 total = sum(t["amount"] for t in await self.txs(day))
                 await self._sheet_set(day, total)
             await self._write_note(day)
+        undo.note(k="food", tx=tx_id)
         await audit_trail.log("food_add", day.isoformat(), {"tx_id": tx_id, "amount": amount, "description": desc,
                                                             "day_total": total})
         if notify:

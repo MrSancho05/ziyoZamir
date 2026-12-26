@@ -1,4 +1,4 @@
-"""🧰 Usta (Master) roli — juda sodda: ➖ Chiqim, 📊 Qoldiqlar, 🎤 Yordam (📋 Mening olganlarim shu yerda).
+"""🧰 Usta (Master) roli — juda sodda: ➖ Chiqim, 📊 Qoldiqlar, ⚙️ Qo'shimcha.
 
 * Usta faqat qoldiqni ko'radi (narxsiz) va FAQAT o'z chiqimini yozadi: oluvchi — Admin bog'lagan
   Справочник «Мастера» dagi ism (avtomatik, dublikatsiz). Kirim, narxlar, sozlamalar, boshqa ustalar — yopiq.
@@ -25,13 +25,13 @@ from app.keyboards.hubs import go
 from app.keyboards.reply import main_menu_kb
 from app.locales.texts import all_texts
 from app.models import User
-from app.services import voice_guide
+from app.services import undo, voice_guide
 
 logger = logging.getLogger(__name__)
 router = Router(name="master")
 
 MAX_HITS = 8
-MINE_LIMIT = 15
+TOP = 6                       # ⚡ shaxsiy tezkor tanlov
 PURPOSE = "Взял мастер (бот)"
 
 
@@ -58,6 +58,9 @@ class MasterFlow(StatesGroup):
 # ---------------- matnni tushunish ----------------
 _NUM = re.compile(r"(\d+(?:[.,]\d+)?)")
 _UNITS = r"(?:ta|tа|dona|донa|дона|шт\.?|штук[аи]?|та|kg|кг|metr|метр|m|м|pachka|пачка|qop|қоп|karobka|коробка)"
+_UNIT_AFTER = re.compile(rf"\s*{_UNITS}(?!\w)", re.IGNORECASE)
+_SIZE = re.compile(r"\s*-?\s*(?:lik|li|лик|ли)(?!\w)", re.IGNORECASE)
+_CODE = re.compile(r"(?<!\w)(?:ef|эф|f|ф|ji|джи|g|г|jey|джей|j|ж)[\s-]*(?:\d{1,2}[\s-]*)?$", re.IGNORECASE)
 _VERBS = re.compile(r"\b(oldim|oldik|olindi|oldi|olaman|olay|kerak|bering|beringlar|berasizmi|olib\s+ketdim|"
                     r"ishlatildi|ishlatdim|ishlatdik|ishlataman|sarfladim|sarflandi|sarfladik|qo'ydim|qoydim|"
                     r"o'rnatdim|ornatdim|ketdi|kerakli|ишлатилди|ишлатдим|сарфладим|қўйдим|ўрнатдим|"
@@ -73,9 +76,10 @@ _STOCK_WORDS = re.compile(r"\b(qoldi\w*|nechta|qancha|bormi|qolgan|қолди\w*
 def parse_take(text: str) -> Optional[Tuple[float, str]]:
     """«2 ta petlya oldim» / «petlya 2 dona» / «взял 3 шт петли» -> (2.0, «petlya»). Son bo'lmasa None."""
     s = " ".join(str(text or "").split())
-    m = _NUM.search(s)
-    if not m:
-        return None
+    nums = [m for m in _NUM.finditer(s) if not _SIZE.match(s, m.end()) and not _CODE.search(s[:m.start()])]
+    if not nums:
+        return None                                      # «16 lik ruchka», «ef 15 skoba» — o'lcham / kod, miqdor emas
+    m = next((x for x in nums if _UNIT_AFTER.match(s, x.end())), nums[0])       # «ruchka 128 dan 2 ta» — 2
     qty = float(m.group(1).replace(",", "."))
     if qty <= 0:
         return None
@@ -112,11 +116,20 @@ async def _find(warehouse, query: str) -> List[Any]:
     catalog = await warehouse.catalog()
     by = {p.name: p for p in catalog}
     names = list(by)
-    exact = PQ.exact(query, names)
+    exact, hits = PQ.lookup(query, names)
     if exact:
         return [by[exact]]
-    hits = PQ.partial(query, names)[:MAX_HITS] or PQ.similar(query, names, limit=3)
+    hits = hits[:MAX_HITS] or PQ.similar(query, names, limit=3)
     return [by[n] for n in hits if n in by]
+
+
+async def _is_name(warehouse, text: str, number: float) -> bool:
+    """Aytilgan raqam topilgan mahsulot nomida bormi."""
+    try:
+        hits = await _find(warehouse, text)
+    except Exception:
+        return False
+    return len(hits) == 1 and _qty(number) in re.findall(r"\d+(?:[.,]\d+)?", hits[0].name)
 
 
 def _kb(rows: List[List[InlineKeyboardButton]]) -> InlineKeyboardMarkup:
@@ -167,7 +180,7 @@ async def _offer(message: Message, t: Dict[str, str], state: FSMContext, warehou
 async def _chosen(message: Message, t: Dict[str, str], state: FSMContext, p, qty: Optional[float],
                   edit: bool = False) -> None:
     show = message.edit_text if edit else message.answer            # tugma bosildi — shu xabarda davom etadi
-    await state.update_data(name=p.name, unit=p.unit, stock=p.stock, cands=None)
+    await state.update_data(name=p.name, unit=p.unit, stock=p.stock, cands=None, op=undo.new_id())
     if qty is None:
         await state.set_state(MasterFlow.qty)
         await show(t["m_ask_qty"].format(product=escape(_pn(t, p.name)), stock=_qty(max(p.stock, 0)),
@@ -181,14 +194,15 @@ async def _chosen(message: Message, t: Dict[str, str], state: FSMContext, p, qty
 
 # ---------------- 3 ta tugma ----------------
 @router.message(F.text.in_(all_texts("btn_m_take") | all_texts("btn_outflow")))
-async def take_start(message: Message, t: Dict[str, str], state: FSMContext, warehouse=None) -> None:
+async def take_start(message: Message, t: Dict[str, str], state: FSMContext, warehouse=None,
+                     user: Optional[User] = None) -> None:
     """➖ Chiqim: nomi yoziladi / aytiladi yoki ⚡ eng ko'p olinadigan tovar 1 bosishda (qoldig'i bilan)."""
     await state.clear()
     await state.set_state(MasterFlow.take)
     top: List[Any] = []
     if warehouse is not None and hasattr(warehouse, "top_products"):
         try:
-            top = await warehouse.top_products("out", limit=MAX_HITS)
+            top = await warehouse.top_products("out", limit=TOP, user_id=user.id if user is not None else None)
         except Exception:
             logger.exception("Usta: tezkor tanlovni o'qib bo'lmadi")
     await state.update_data(cands=[p.name for p in top], qty=None)
@@ -206,28 +220,11 @@ async def stock_start(message: Message, t: Dict[str, str], state: FSMContext) ->
     await message.answer(t["m_stock_prompt"])
 
 
-@router.message(F.text.in_(all_texts("btn_m_mine")))
-async def mine(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse) -> None:
+@router.message(F.text.in_(all_texts("btn_old_mine")))
+async def old_button(message: Message, t: Dict[str, str], user: User, state: FSMContext) -> None:
+    """Telefonda qolgan eski tugma (bo'lim olib tashlangan): yangi klaviatura va qisqa yo'riqnoma."""
     await state.clear()
-    if not user.master_name:
-        await message.answer(t["m_not_linked"])
-        return
-    try:
-        entries = await warehouse.flow_entries("out", limit=100_000)
-    except Exception:
-        logger.exception("Usta: chiqimlarni o'qib bo'lmadi")
-        await message.answer(t["wh_save_error"])
-        return
-    key = " ".join(user.master_name.split()).casefold()
-    own = [e for e in entries if " ".join(str(e.party or "").split()).casefold() == key][:MINE_LIMIT]
-    if not own:
-        await message.answer(t["m_mine_empty"])
-        return
-    lines = [t["m_mine_title"].format(name=escape(user.master_name))]
-    for e in own:
-        d = e.day.strftime("%d.%m.%Y") if e.day else "—"
-        lines.append(f"• {d} — {escape(_pn(t, e.name))}: <b>{_qty(e.qty)}</b> {escape(_pu(t, e.unit))}")
-    await message.answer("\n".join(lines))
+    await message.answer(t["m_help"], reply_markup=main_menu_kb(t, user.role, user.real_role))
 
 
 # ---------------- holatlar ----------------
@@ -255,8 +252,11 @@ async def _show_stock(message: Message, t: Dict[str, str], warehouse, query: str
 
 @router.message(StateFilter(MasterFlow.take), F.text, ~F.text.startswith("/"))
 async def take_query(message: Message, t: Dict[str, str], state: FSMContext, warehouse) -> None:
-    parsed = parse_take(message.text or "")
-    query, qty = (parsed[1], parsed[0]) if parsed else (" ".join((message.text or "").split())[:60], None)
+    text = " ".join((message.text or "").split())
+    parsed = parse_take(text)
+    if parsed and not _UNIT_AFTER.search(text) and await _is_name(warehouse, text, parsed[0]):
+        parsed = None                                    # «Salaska 50» — 50 nomning o'zi, miqdor so'raladi
+    query, qty = (parsed[1], parsed[0]) if parsed else (text[:60], None)
     await _offer(message, t, state, warehouse, query, qty)
 
 
@@ -329,6 +329,7 @@ async def confirm(callback: CallbackQuery, t: Dict[str, str], user: User, state:
         await callback.answer()
         return
     await state.update_data(saving=True)
+    op = None
     try:
         p = await warehouse.product(name, force=True)
         if p is None:
@@ -339,8 +340,12 @@ async def confirm(callback: CallbackQuery, t: Dict[str, str], user: User, state:
             await callback.message.answer(t["m_no_stock"].format(product=escape(_pn(t, p.name)),
                                                                  stock=_qty(max(p.stock, 0)), unit=escape(_pu(t, p.unit))))
             return
-        await warehouse.save_outflow([OutflowItem(name=p.name, unit=p.unit, qty=qty, purpose=PURPOSE,
-                                                  recipient=user.master_name, stock_before=p.stock)])
+        async with undo.operation(data.get("op") or undo.new_id(), "outflow", user.id) as op:
+            await warehouse.save_outflow([OutflowItem(name=p.name, unit=p.unit, qty=qty, purpose=PURPOSE,
+                                                      recipient=user.master_name, stock_before=p.stock)])
+    except undo.Duplicate:
+        await callback.answer()
+        return
     except Exception:
         logger.exception("Usta chiqimini yozib bo'lmadi")
         await state.update_data(saving=False)
@@ -350,7 +355,7 @@ async def confirm(callback: CallbackQuery, t: Dict[str, str], user: User, state:
     await state.clear()
     await callback.answer()
     await callback.message.edit_text(card_text(t, p.name, qty, p.unit) + "\n\n" + t["m_saved"],
-                                     reply_markup=_kb([[go(t["wh_again_out"], "out"), go(t["wh_go_stock"], "stock")]]))
+                                     reply_markup=undo.with_undo(t, op, _kb([[go(t["wh_again_out"], "out"), go(t["wh_go_stock"], "stock")]])))
     if flows is not None:
         try:
             await flows.commit(datetime.now(settings.timezone).date())
@@ -366,7 +371,7 @@ async def confirm(callback: CallbackQuery, t: Dict[str, str], user: User, state:
 
 # ---------------- erkin matn / ovoz ----------------
 def _ai_on(ai_agent, user: Optional[User]) -> bool:
-    """🤖 Usta uchun AI (USE_AI): faqat 📤 o'z chiqimi, 📦 qoldiq (narxsiz), 📋 o'z chiqimlari."""
+    """🤖 Usta uchun AI (USE_AI): faqat 📤 o'z chiqimi va 📦 qoldiq (narxsiz)."""
     from app.services.ai_agent import ai_allowed
     return bool(ai_agent is not None and getattr(ai_agent, "enabled", False) and user is not None
                 and ai_allowed(user.role))
@@ -424,9 +429,6 @@ async def free_text(message: Message, t: Dict[str, str], state: FSMContext, ware
     if (_ai_on(ai_agent, user) and not is_trivial(text) and parse_take(text) is None
             and await _ask_ai(message, t, user, state, ai_agent, repo)):
         return                                   # 🤖 savol / buyruq — AI; «2 ta petlya oldim» — darhol karta (0 token)
-    if user is not None and parse_take(text) is None and "m_mine" in voice_guide.detect_topic(text):
-        await mine(message, t, user, state, warehouse)       # «mening olganlarim» — AI siz ham ishlaydi
-        return
     await _free_text(message, t, state, warehouse, text)
 
 

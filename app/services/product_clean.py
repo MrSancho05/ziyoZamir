@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import List, Optional, Sequence, Tuple
 
-from app.services.i18n_names import aliases, contains_any, exact_any, fuzzy_any
+from app.services.i18n_names import aliases, contains_any, exact_any, fuzzy_any, localize_product_name
 from app.services.search import exact_match, normalize
 
 _FILLER = re.compile(
@@ -106,7 +106,7 @@ def _word_hits(query: str, names: Sequence[str]) -> List[str]:
         return []
 
     def has(name: str) -> bool:
-        forms = {normalize(name)} | {normalize(a) for a in aliases(name)}
+        forms = {normalize(name), normalize(localize_product_name(name, "uz"))} | {normalize(a) for a in aliases(name)}
         tokens = {t for f in forms for t in f.split()}
         return all(w in tokens for w in words)
     return [n for n in names if has(n)]
@@ -149,6 +149,35 @@ def find(query: str, names: Sequence[str], limit: int = 3) -> Tuple[Optional[str
     if len(hits) == 1:
         return hits[0], []
     return None, hits
+
+
+_SIZED = re.compile(r"\d\s*-?\s*(?:lik|li|лик|ли)(?!\w)|\d[.,]\d", re.I)
+
+
+def lookup(query: str, names: Sequence[str]) -> Tuple[Optional[str], List[str]]:
+    """Tugmali oynalar uchun: (aniq nom, qism mosliklar) — ovozdagi bilan bir xil qoidalar («16 lik» — tutqich 160,
+    «ef 15 skoba» — F15, «Salaska 50dan» — Салазки 50, «kromka pvx»). «ruchka 16» dagi 16 — miqdor bo'lishi mumkin."""
+    from app.services import product_query as Q
+    hit = exact(query, names)
+    if hit:
+        return hit, []
+    handle = Q._HANDLE.search(str(query))
+    q = Q.normalize_query(query) if not handle or _SIZED.search(str(query)) else str(query)
+    hit = exact(q, names) if q != query else None
+    code = Q.staple_code(q) if not hit and Q.is_staple_query(q) else ""
+    if code:
+        staples = [n for n in names if Q.is_staple_query(n)]
+        same = [n for n in staples if Q.staple_code(n) == code]
+        return (same[0], []) if len(same) == 1 else (None, [n for n in staples if Q.staple_code(n).startswith(code)] or staples)
+    if hit:
+        return hit, []
+    alias = Q.spoken_alias(q)
+    if alias:
+        hit = exact(alias, names)
+        hits = [] if hit else partial(alias, names)
+        if hit or hits:
+            return hit, hits
+    return None, partial(q, names)
 
 
 # ---------------- yangi mahsulot nomi ----------------

@@ -98,6 +98,7 @@ class SheetSync:
         self._rows: Dict[str, int] = {}
         self._fmt_at = time.monotonic()
         self._fmt_busy = False
+        self._seen_version = -1
         self.auto_format = True                  # 💵 yangi qator / yangi varaq -> pul formati qayta qo'llanadi
 
     async def ensure_fresh(self, ttl: float = FRESH_TTL) -> None:
@@ -138,6 +139,12 @@ class SheetSync:
 
     async def _check(self) -> bool:
         self._last = time.monotonic()
+        mirror = getattr(self._wh._sheets, "mirror", None) if getattr(self._wh._sheets, "is_local", False) else None
+        if mirror is not None:                       # ⚡ SQLite rejimi: nusxa o'zgarmagan bo'lsa — tekshirishga hojat yo'q
+            self.auto_format = False                 # formatlarni har yozuvdan keyin fon ishchisi qo'yadi
+            if mirror.version == self._seen_version and self._fps:
+                return False
+            self._seen_version = mirror.version
         tabs = self._tabs()
         data = await self._wh._sheets.run(self._read_sync, tabs)
         fps = {k: _fp(v) for k, v in data.items()}

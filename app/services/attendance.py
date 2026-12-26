@@ -22,6 +22,7 @@ from app.services.attendance_grid import (
     mark_duplicates,
     months_in_range,
 )
+from app.services.local_book import is_local
 from app.services.payroll import (
     MonthReport,
     compute_pay,
@@ -240,7 +241,10 @@ class AttendanceService:
 
     async def set_mark(self, day: date, row: int, name: str, mark: str | None) -> MarkResult:
         """FAQAT (row, day) katagini yozadi. Qatordagi ism yozishdan oldin qayta tekshiriladi."""
-        return await self._run(self._set_mark, day, row, name, mark)
+        res = await self._run(self._set_mark, day, row, name, mark)
+        from app.services import undo
+        undo.note(k="mark", day=day.isoformat(), row=row, name=name, old=res.old)
+        return res
 
     # ---------------- 👷 ishchilar ro'yxati: FAQAT joriy oy bloki ----------------
     async def roster(self, today: date) -> Roster:
@@ -647,7 +651,7 @@ class AttendanceService:
                     span: tuple[int, int] | None = None) -> None:
         """Dastur ishlagan davrda har bir oy blokini bir marta bo'yaydi.
         Bo'yash xatosi yo'qlama olishga to'sqinlik qilmaydi."""
-        if (year, month) in self._painted:
+        if (year, month) in self._painted or is_local(ws):   # lokal nusxada rang yo'q — fon ishchisi bo'yaydi
             return
         self._painted.add((year, month))
         try:

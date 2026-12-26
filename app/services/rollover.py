@@ -444,7 +444,16 @@ def _carry_debts_sync(debts, new: int, balances: Sequence[Any]) -> int:
 
 
 async def rollover_new_year(wh, year: int, bot=None, repo=None, flows=None, shop=None) -> RolloverPlan:
-    """Asosiy kirish nuqtasi (jobs.py — 1-yanvar 00:05; Admin — tasdiqlash kartasi orqali)."""
+    """Asosiy kirish nuqtasi (jobs.py — 1-yanvar 00:05; Admin — tasdiqlash kartasi orqali). Yangi varaqlar Google
+    Sheets ning o'zida ochiladi (SQLite navbati avval bo'shatiladi), oxirida lokal nusxa to'liq yangilanadi."""
+    direct = getattr(wh._sheets, "direct", None)
+    if direct is None:
+        return await _rollover(wh, year, bot, repo, flows, shop)
+    async with direct():
+        return await _rollover(wh, year, bot, repo, flows, shop)
+
+
+async def _rollover(wh, year: int, bot=None, repo=None, flows=None, shop=None) -> RolloverPlan:
     from app.services import cache_bus
     new, old = year, year - 1
     p = await plan(wh, new)

@@ -50,7 +50,7 @@ ACTS: Dict[str, Act] = {
     "voice": Act("btn_voice_help", P.USE_AI),                         # Ishchida yo'q
     "roll": Act("btn_rollover", P.MANAGE_USERS),
     "lang": Act("btn_lang"),
-    "mine": Act("btn_m_mine", None, (Role.MASTER,)),
+    "sync": Act("hb_sync", P.MANAGE_USERS, (Role.ADMIN,)),            # 🔄 Google Sheets navbati
     "my": Act("btn_my", P.VIEW_OWN_ATTENDANCE),
     "mypay": Act("btn_my_pay", P.VIEW_OWN_ATTENDANCE),
     "myprev": Act("hb_prev", P.VIEW_OWN_ATTENDANCE),
@@ -62,20 +62,20 @@ _OFFICE: Dict[str, Rows] = {
     "wh": (("in", "out"), ("stock", "low"), ("products", "adj")),
     "fin": (("debts",), ("food",), ("other",), ("shopcheck",), ("report",)),
     "wk": (("att", "hol"), ("mark",), ("workers",), ("masters", "check")),
-    "mng": (("users",), ("ai",), ("voice",), ("roll",), ("lang",)),
+    "mng": (("users",), ("ai",), ("voice",), ("roll",), ("sync",), ("lang",)),
 }
 HUBS: Dict[Role, Dict[str, Rows]] = {
     Role.ADMIN: _OFFICE,
     Role.BOSS: _OFFICE,
     Role.STOREKEEPER: {
-        "stock": (("stock", "low"), ("manage",), ("hidden",), ("products", "adj")),
-        "help": (("att",), ("workers",), ("food",), ("other",), ("voice",), ("lang",)),
+        "wh": (("in", "out"), ("stock", "low"), ("manage", "hidden"), ("products", "adj")),
+        "more": (("workers",), ("other",), ("voice",), ("lang",)),
     },
-    Role.MASTER: {"help": (("mine",), ("voice",), ("lang",))},
+    Role.MASTER: {"more": (("voice",), ("lang",))},
     Role.WORKER: {"me": (("my",), ("mypay",)), "info": (("myprev", "stock"), ("lang", "help"))},
 }
-TITLES = {"wh": "btn_h_wh", "fin": "btn_h_fin", "wk": "btn_h_wk", "mng": "btn_manage", "stock": "btn_h_stock",
-          "help": "btn_h_help", "me": "btn_h_me", "info": "btn_h_info"}
+TITLES = {"wh": "btn_h_wh", "fin": "btn_h_fin", "wk": "btn_h_wk", "mng": "btn_manage", "more": "btn_h_more",
+          "me": "btn_h_me", "info": "btn_h_info"}
 # bo'limda alohida tugmasi yo'q amal: qaysi amal ichidan ochiladi
 _INSIDE = {"manage": "low", "hidden": "low", "mark": "workers", "hol": "workers", "masters": "products",
            "card": "stock"}

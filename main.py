@@ -77,6 +77,18 @@ async def main() -> None:
     warehouse.product_log = ProductLog(db)             # 🆕 yangi mahsulotlar (Boss hisobotlari uchun)
     warehouse.unpriced_store = UnpricedStore(db)       # narxsiz kirimlar: eslatmalar va 12:00 nazorati
     warehouse.other = OtherExpensesService(sheets, settings.other_expenses_tab, settings.timezone)
+    debts = SupplierDebtService(sheets, db, settings.timezone)
+    # ⚡ SQLite-first: nusxa + sync_queue. Oldingi ishga tushishdan qolgan yozuvlar AVVAL Google ga yetkaziladi —
+    # aks holda pastdagi solishtirish ularni «yo'q qator» deb ikkinchi marta yozib qo'yardi
+    from app.services.mirror_tables import Projector
+    mirror = sheets.attach(db)
+    mirror.register(warehouse=warehouse, debts=debts, other=warehouse.other, shop=shop, attendance=attendance, flows=flows)
+    await debts.ensure()
+    mirror.project = Projector(db, warehouse, debts, attendance, warehouse.other, shop)
+    try:
+        await mirror.drain(60)
+    except Exception:
+        logging.exception("🔄 Navbatdagi yozuvlarni yuborib bo'lmadi (fonda davom etadi)")
     try:
         await warehouse.other.ensure_sheet()           # «Прочие расходы» varag'i yo'q bo'lsa yaratiladi
     except Exception:
@@ -130,13 +142,13 @@ async def main() -> None:
     from app.services import ai_lists, test_mode
     await test_mode.go_live(db)                        # 🟢 jonli rejim: eski bazadagi test holati ham o'chiriladi
     await ai_lists.install(db)                         # 📄 ro'yxat retseptlari: sahifalar / PDF / CSV muddatsiz
-    debts = SupplierDebtService(sheets, db, settings.timezone)
     try:
         await debts.ensure_sheets()
     except Exception:
         logging.exception("Qarz varaqlarini tayyorlab bo'lmadi (keyingi yozishda qayta urinadi)")
     try:                                               # 🔄 SQLite <-> Sheets: «arvoh» qatorlar, yo'q yozuvlar
-        await debts.reconcile_debts_with_sheets()
+        if not mirror.pending():
+            await debts.reconcile_debts_with_sheets()
     except Exception:
         logging.exception("🔄 Qarzlarni Google Sheets bilan solishtirib bo'lmadi (Admin tugmasi bilan qayta)")
     warehouse.debts = debts
@@ -174,6 +186,9 @@ async def main() -> None:
     warehouse.deficit_tracker = DeficitTracker()
     warehouse.deficit_tracker.listener = stock_alerts.queue_deficit   # ⏱ 3 daqiqa: bitta yangilangan PDF
     warehouse.on_new_product = stock_alerts.on_new_product
+    # ⚡ shu yerdan boshlab barcha o'qish / yozish — SQLite nusxasida; Google Sheets fonda yangilanadi
+    await mirror.start()
+    mirror_task = asyncio.create_task(mirror.run_forever())
     try:
         await warehouse.catalog(force=True)            # boshlang'ich tanqislar (xabarsiz eslab qolinadi)
         await warehouse.directory("product")           # 🌐 Справочник uz / кирилл nomlari
@@ -186,8 +201,8 @@ async def main() -> None:
         try:
             ai_agent = AIAgent(settings.gemini_api_key, settings.gemini_model, settings.timezone, warehouse=warehouse,
                                flows=flows, shop=shop, attendance=attendance, pending=pending,
-                               fallback_model=settings.gemini_fallback_model, debts=debts, att_store=att_store,
-                               repo=repo)
+                               fallback_model=settings.gemini_fallback_model, fast_model=settings.gemini_fast_model,
+                               debts=debts, att_store=att_store, repo=repo)
             logging.info("AI yordamchi yoqildi: %s (zaxira: %s)", settings.gemini_model, settings.gemini_fallback_model)
         except Exception:
             logging.exception("AI yordamchini ishga tushirib bo'lmadi (bot usiz ishlaydi)")
@@ -208,6 +223,15 @@ async def main() -> None:
     # 🔄 eskirgan pastki klaviatura — keyingi xabarda /start siz yangilanadi (AccessMiddleware dan keyin)
     from app.services.keyboard_refresh import KeyboardRefreshMiddleware
     dp.message.outer_middleware(KeyboardRefreshMiddleware(repo))
+    from app.services.early_answer import AnswerGuard, EarlyAnswer
+    early = EarlyAnswer()                              # ⚡ sekin amalda ham tugma darhol «yengil»
+    dp.callback_query.outer_middleware(early)
+    bot.session.middleware(AnswerGuard(early))
+    from app.services import undo
+    from app.storage.usage import UsageStore
+    undo.install(db, settings.undo_seconds, warehouse=warehouse, debts=debts, shop=shop, attendance=attendance,
+                 att_store=att_store, ledger=food_ledger, sheets=sheets, flows=flows, settings=settings)
+    warehouse.usage = UsageStore(db)
 
     dp.include_router(router)
 
@@ -223,6 +247,12 @@ async def main() -> None:
                                 reminder_at=settings.attendance_reminder_at,
                                 deadline_at=settings.attendance_deadline_at)
     scheduler_task = asyncio.create_task(scheduler.run())
+
+    async def _backup(now) -> None:                    # 💾 data/ — .gitignore da; faqat Admin chatiga
+        from app.services import backup
+        chats = [settings.backup_chat_id] if settings.backup_chat_id else sorted(settings.admin_ids)
+        await backup.run(bot, db, chats, settings.db_path.parent / "backups", now, settings.backup_keep)
+
     ops = OpsScheduler(
         bot=bot, repo=repo, log=report_log, pending=pending, attendance=attendance, shop=shop, flows=flows,
         tz=settings.timezone, report_hour=settings.report_hour,
@@ -233,7 +263,8 @@ async def main() -> None:
         warehouse=warehouse, report_cache=report_cache, flows_reminder_at=settings.flows_reminder_at,
         digest_at=settings.digest_at, summary_at=settings.summary_at,
         unpriced_first_minutes=settings.unpriced_first_minutes, unpriced_warn_at=settings.unpriced_warn_at,
-        unpriced_deadline_at=settings.unpriced_deadline_at)
+        unpriced_deadline_at=settings.unpriced_deadline_at, checkin_at=settings.checkin_at,
+        backup_at=settings.backup_at, backup=_backup)
     ops_task = asyncio.create_task(ops.run())
 
     # 📊 Jonli Dashboard: polling bilan bir jarayonda (aiohttp). Port band bo'lsa ham bot ishlayveradi
@@ -255,7 +286,22 @@ async def main() -> None:
     from app.services.sheet_sync import SheetSync
     from app.services.product_catalog import migrate_catalog
 
+    def _sheet_changed() -> None:
+        warehouse.reset_caches()
+        cache_bus.invalidate_all()
+    mirror.on_change = _sheet_changed                  # ✏️ qo'lda tahrir / yangi varaq: keshlar darhol yangilanadi
+
+    async def _sync_failed(text: str) -> None:
+        from app.services.sync_health import alert_admins
+        await alert_admins(bot, repo, settings.admin_ids, text)
+    mirror.on_failure = _sync_failed                   # 🔴 faqat Admin
+
     async def _catalog_then_sync() -> None:
+        async with sheets.direct():                    # tuzilma ishlari — Google Sheets ning o'zida, oxirida bitta o'qish
+            await _structure_jobs()
+        await SheetSync(warehouse).run()
+
+    async def _structure_jobs() -> None:
         try:                                         # 📦 kanonik 66 mahsulot (bir marta, kv bayrog'i)
             await migrate_catalog(warehouse, warehouse.registry, KV(db))
         except Exception:
@@ -276,7 +322,7 @@ async def main() -> None:
         except Exception:
             logging.exception("💵 Pul formatini qo'llab bo'lmadi")
         await enforce_all_sheets_column_formats(sheets)   # 🛡 sxema formatlari — oxirgi so'z (DATE / QTY / TEXT)
-        await SheetSync(warehouse).run()
+
     sync_task = asyncio.create_task(_catalog_then_sync())
     # 🥗 eski nomlar -> «Озиқ-овқат» (bir marta) + «Магазин» kataklari -> «Долги / Баланс магазинов» (har 30 s)
     from app.services.food_unify import FoodSheetSync
@@ -309,6 +355,11 @@ async def main() -> None:
         if menu_task is not None:
             menu_task.cancel()
         await web_server.stop()
+        try:                                             # yozuvlar SQLite da xavfsiz; imkon bo'lsa hozir yetkaziladi
+            await asyncio.wait_for(mirror.drain(10), 15)
+        except Exception:
+            logging.warning("🔄 Navbat keyingi ishga tushishda davom etadi", exc_info=True)
+        mirror_task.cancel()
         db.close()
 
 

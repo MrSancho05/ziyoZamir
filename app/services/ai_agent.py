@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import html
 from app.services import product_clean as PQ
-from app.services.product_query import is_staple_query, normalize_query, staple_code
+from app.services.product_query import is_staple_query, normalize_query, spoken_alias, staple_code
 from app.services.textfix import esc as _esc
 from app.utils.formatting import format_uzs
 import json
@@ -700,10 +700,22 @@ class AgentReply:
     missing_product: str = ""            # 📦 ombor so'rovi, lekin katalogda yo'q tovar («➕ ... ni omborga qo'shish»)
 
 
+_HEAVY = re.compile(r"hisobot|tahlil|maslahat|nega|nima\s+uchun|solishtir|foyda|ҳисобот|таҳлил|маслаҳат|нега|отч[её]т|анализ|"
+                    r"совет|почему|сравн|прибыл", re.IGNORECASE)
+
+
+def is_light(text: str) -> bool:
+    """⚡ Qisqa, sonli buyruq («Mobaksdan 5 ta petlya 12000 dan»): yengil modelga — faqat maydonlarni ajratish kerak.
+    Savol, tahlil, hisobot, uzun matn va OVOZ — asosiy modelda."""
+    s = str(text or "")
+    return bool(re.search(r"\d", s)) and len(s.split()) <= 20 and not _HEAVY.search(s)
+
+
 class AIAgent:
     def __init__(self, api_key: str, model: str, tz, warehouse=None, flows=None, shop=None, attendance=None,
                  pending=None, client: Any = None, fallback_model: Optional[str] = None, debts=None,
-                 att_store=None, repo=None) -> None:
+                 att_store=None, repo=None, fast_model: str = "") -> None:
+        self.fast_model = fast_model                        # ⚡ qisqa matnli buyruqlar -> JSON (vosita chaqiruvi)
         self.repo = repo                                    # 👥 foydalanuvchilar (draft_manage_user)
         self.model = model                                  # asosiy model
         self.fallback_model = fallback_model if fallback_model and fallback_model != model else None
@@ -762,11 +774,11 @@ class AIAgent:
                  {"language": {"type": S, "description": "uz (o'zbek lotin), cyrl (ўзбек кирилл) yoki ru"}},
                  ["language"], ai_allowed, self._t_lang),
             # ---- o'qish ----
-            Tool("my_outflows", "📋 Mening olganlarim / ustaning chiqimlari: oxirgi chiqim (Расход) yozuvlari — sana, "
-                 "mahsulot, miqdor. Usta uchun — faqat o'zi olganlari; boshqalar uchun recipient (usta ismi) bilan.",
-                 {"recipient": {"type": S, "description": "Usta / oluvchi ismi (Usta roli uchun e'tiborsiz)"},
+            Tool("my_outflows", "📋 Ustaning chiqimlari: oxirgi chiqim (Расход) yozuvlari — sana, "
+                 "mahsulot, miqdor; recipient (usta ismi) bilan.",
+                 {"recipient": {"type": S, "description": "Usta / oluvchi ismi"},
                   "limit": {"type": N, "description": "Nechta (standart 15)"}}, [],
-                 _perm(Permission.MAKE_OUTFLOW), self._t_my_outflows),
+                 lambda r: r != Role.MASTER and has_permission(r, Permission.MAKE_OUTFLOW), self._t_my_outflows),
             Tool("search_products", "Ombordagi mahsulotni nomi bo'yicha qidirish: qoldiq, birlik, kategoriya, "
                  "Мин. остаток, tanqisligi (ruxsat bo'lsa narx).", {"query": {"type": S, "description": "Nom"}},
                  ["query"], read_stock, self._t_search),
@@ -1208,6 +1220,9 @@ class AIAgent:
                    [n for n in staples if re.sub(r"\D", "", staple_code(n)) == digits]
             return None, (near or staples)[:PICK_HITS]
         hit, hits = PQ.find(query, names)          # 🧹 qo'shimchalar («50dan») ham katalogga qarab kesiladi
+        if not hit and spoken_alias(query):        # «Salaska 50» -> «Салазки 50 см»
+            hit, more = PQ.find(spoken_alias(query), names)
+            hits = more or hits
         if hit:
             return by[hit], []
         return None, hits[:PICK_HITS]
@@ -1794,17 +1809,12 @@ class AIAgent:
                                             "purpose": purpose, "iso": day.isoformat()}, card, future=future)
 
     async def _t_my_outflows(self, ctx: Ctx, recipient: str = "", limit: Any = None) -> Any:
-        """📋 Mening olganlarim (🧰 Usta: faqat o'zi) / ustaning chiqimlari."""
-        if ctx.role == Role.MASTER:
-            if not ctx.master_name:
-                return {"error": "master_not_linked", "message": _plain(get_texts(ctx.lang)["m_not_linked"])}
-            who = ctx.master_name
-        else:
-            who = _clean(recipient, 60)
-            if who:
-                from app.services.warehouse import RECIPIENT
-                canon, _similar = await self._wh.resolve_name(RECIPIENT, who)
-                who = canon or who
+        """📋 Ustaning chiqimlari (Usta rolida yo'q)."""
+        who = _clean(recipient, 60)
+        if who:
+            from app.services.warehouse import RECIPIENT
+            canon, _similar = await self._wh.resolve_name(RECIPIENT, who)
+            who = canon or who
         n = max(1, min(int(_num(limit) or 15), 50))
         entries = await self._wh.flow_entries("out", limit=100_000)
         key = " ".join(who.split()).casefold()
@@ -2371,7 +2381,8 @@ class AIAgent:
         else:
             return {"error": "report must be one of: " + ", ".join(list(src) + ["last_list"])}
         stamp = self.today().strftime("%Y-%m-%d")
-        data = ai_lists.to_csv(lst) if fmt == "csv" else ai_lists.to_pdf(lst, self._tz, get_texts(ctx.lang))
+        data = await (asyncio.to_thread(ai_lists.to_csv, lst) if fmt == "csv"
+                      else asyncio.to_thread(ai_lists.to_pdf, lst, self._tz, get_texts(ctx.lang)))
         ctx.files.append((data, f"{lst.filename}_{stamp}.{fmt}"))
         return {"status": "file_attached", "format": fmt, "rows": len(lst.rows),
                 "note": t["ai_file_note"]}
@@ -3617,10 +3628,10 @@ class AIAgent:
                       "NOT allowed: the Dashboard, store debt balances and payments, closing debts, attendance analytics, payroll "
                       "reports, period finance reports, user management — politely say the Admin or the Boss does it. " + common)
         elif role == Role.MASTER:
-            rights = ("ROLE = MASTER (Usta): ONLY three things, exactly like the master's buttons: ➖ take materials "
+            rights = ("ROLE = MASTER (Usta): ONLY two things, exactly like the master's buttons: ➖ take materials "
                       "for HIMSELF (draft_outflow — the recipient is ALWAYS the master himself, never ask who), 📦 stock "
                       "left (search_products / low_stock_products / products_in_category; NEVER mention prices or "
-                      "values), 📋 his own taken items (my_outflows). Everything else (inflow, prices, expenses, debts, "
+                      "values). There is no history of his own taken items for him. Everything else (inflow, prices, expenses, debts, "
                       "attendance, reports, other masters) — politely say the Storekeeper or the Admin does it. "
                       "Keep answers to 1-3 short lines. " + common)
         else:
@@ -3741,8 +3752,11 @@ class AIAgent:
         import asyncio
 
         from google.genai import errors
-        models = [state.get("model") or self.model]
-        if models[0] == self.model and self.fallback_model:
+        first = self.fast_model if state.get("light") and self.fast_model and self.fast_model != self.model else self.model
+        models = [state.get("model") or first]
+        if models[0] == self.fast_model != self.model:
+            models += [m for m in (self.model, self.fallback_model) if m and m not in models]
+        elif models[0] == self.model and self.fallback_model:
             if time.monotonic() < self._primary_down_until:
                 models = [self.fallback_model]
             else:
@@ -3847,7 +3861,8 @@ class AIAgent:
         history = self._history_for(user_id)
         contents: List[Any] = list(history) + [types.Content(role="user", parts=parts)]
         answer = ""
-        run: Dict[str, Any] = {"on_wait": on_wait, "media": bool(audio or image)}
+        run: Dict[str, Any] = {"on_wait": on_wait, "media": bool(audio or image),
+                               "light": not (audio or image) and is_light(text)}
         product_calls: List[Tuple[str, Dict[str, Any], Any]] = []
         called: List[str] = []                          # 🧠 xotira uchun ixcham niyat: vosita(argumentlar)
         async with self._sem:

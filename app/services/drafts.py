@@ -24,6 +24,7 @@ class Draft:
     msg: Optional[Tuple[int, int]] = None                 # (chat_id, message_id) — oxirgi yuborilgan karta
     store_opts: List[Dict[str, Any]] = field(default_factory=list)    # 🏪 tugmalar: {"name", "new"}
     links: List[Dict[str, Any]] = field(default_factory=list)   # 🔗 yozilgan qarzlar: {"id", "store"} (💵 keyin naqd)
+    undo: Any = None                    # ↩️ undo.Op: tasdiqlangandan keyin bekor qilish tugmasi uchun
     ask_store: bool = False             # 🏪 do'kon nomi kutilmoqda (yozilgan / aytilgan nom shu kartaga)
 
     @property

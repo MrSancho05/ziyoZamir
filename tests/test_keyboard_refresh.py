@@ -79,12 +79,12 @@ class Signature(unittest.TestCase):
         self.assertRegex(s1, r"^[0-9a-f]{16}$")
         self.assertEqual(s1, KR.compute_keyboard_signature(URL1 + "/"))        # normalized
         self.assertNotEqual(s1, KR.compute_keyboard_signature(URL2))
-        old = TX.TEXTS["uz"]["btn_inflow"]
+        old = TX.TEXTS["uz"]["btn_h_wh"]
         try:
-            TX.TEXTS["uz"]["btn_inflow"] = old + " ✨"
+            TX.TEXTS["uz"]["btn_h_wh"] = old + " ✨"
             self.assertNotEqual(s1, KR.compute_keyboard_signature(URL1))
         finally:
-            TX.TEXTS["uz"]["btn_inflow"] = old
+            TX.TEXTS["uz"]["btn_h_wh"] = old
         self.assertEqual(s1, KR.compute_keyboard_signature(URL1))
 
 

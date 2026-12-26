@@ -121,7 +121,7 @@ class Picker(V.Base):
         self.assertIn(T["np_ask"].split("</b>")[1], d.card)
         self.assertEqual(ai_confirm.draft_kb(T, d).inline_keyboard[0][0].text, T["np_btn_ok"])
         out = self.do(d)
-        self.assertIn("«Приход»", out)
+        self.assertIn("Omborga qo'shildi", out)
         self.assertNotIn("0 ta", out)
         name = "Televizor kronshteyni"
         self.assertEqual(run(self.wh.product(name, force=True)).stock is not None, True)

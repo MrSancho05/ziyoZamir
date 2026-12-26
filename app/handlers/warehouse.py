@@ -13,7 +13,6 @@ from __future__ import annotations
 import logging
 import math
 import re
-import secrets
 from datetime import date, datetime, timedelta
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional
@@ -34,7 +33,7 @@ from app.keyboards import warehouse as kb
 from app.keyboards.callbacks import WhCb
 from app.locales.texts import all_texts, get_texts, menu_texts
 from app.models import User
-from app.services import kromka, money_input
+from app.services import kromka, money_input, undo
 from app.services.flows import FlowsService
 from app.services.i18n_names import names as loc_names
 from app.services.i18n_names import script_conflict
@@ -279,7 +278,7 @@ async def _show_cart(target: Message, t: Dict[str, str], state: FSMContext, edit
     cart = data.get("cart", [])
     # savat ko'rinib turganda keyingi mahsulot nomini darhol yozish mumkin
     await state.set_state(WhSt.search)
-    await state.update_data(view="cart", cur=None, fix_i=None)
+    await state.update_data(view="cart", cur=None, fix_i=None, op=data.get("op") or undo.new_id())   # 🔁 amal kaliti
     flow = data.get("flow", FLOW_IN)
     credit, pay = None, ""
     if flow == FLOW_IN and cart:
@@ -321,7 +320,9 @@ async def _show_start(target: Message, t: Dict[str, str], state: FSMContext, war
     data = await state.get_data()
     flow = data.get("flow", FLOW_IN)
     try:
-        names = [p.name for p in await warehouse.top_products(FLOW_OUT if flow == FLOW_OUT else FLOW_IN)]
+        from app.services.actor import current
+        names = [p.name for p in await warehouse.top_products(FLOW_OUT if flow == FLOW_OUT else FLOW_IN,
+                                                              user_id=current().user_id)]
         labels = await _labels(t, warehouse, data, names)
     except Exception:
         logger.exception("Katalogni o'qib bo'lmadi")
@@ -530,8 +531,7 @@ async def search_text(message: Message, t: Dict[str, str], state: FSMContext,
     await state.update_data(q=query, view="pick", np_cat_hint=None)
 
     # uch yozuvda: kanonik (rus), o'zbek lotin va kirill ko'rinishi — kanonik nomga qaytadi
-    exact = PQ.exact(query, names)                   # 🧹 «Mix mahsuloti», «Salaska 50dan»
-    hits = [] if exact else PQ.partial(query, names)
+    exact, hits = PQ.lookup(query, names)            # 🧹 «Mix mahsuloti», «Salaska 50dan», «16 lik»
     allow_new = flow in (FLOW_IN, FLOW_OUT) and not data.get("lite")
     if not exact and not hits and flow in (FLOW_IN, FLOW_OUT):
         found = await _phrase(warehouse, flow, query, names)          # «Samadga 2 pachka skoba»
@@ -625,8 +625,7 @@ async def _phrase_core(warehouse: WarehouseService, flow: str, text: str, names:
         if len(rest.replace(" ", "")) < 2:
             continue
         found = {**known, **({"qty": parse_number(words[i]), "unit": unit} if i is not None else {})}
-        exact = PQ.exact(rest, names)
-        hits = [] if exact else PQ.partial(rest, names)
+        exact, hits = PQ.lookup(rest, names)
         if exact or hits:
             return exact, hits, rest, found
         best = best or (None, [], rest, found)
@@ -1210,6 +1209,36 @@ async def remove_item(callback: CallbackQuery, callback_data: WhCb, t: Dict[str,
     await callback.answer()
 
 
+async def _save_flow(data: Dict[str, Any], cart: List[Dict[str, Any]], flow: str, day: date, today: date, user: User,
+                     warehouse: WarehouseService, callback: CallbackQuery) -> Any:
+    """Savatni yozadi — bitta `operation_id` ostida (ikki marta bosilsa yozilmaydi, ↩️ bekor qilinadi)."""
+    arrival, on, tracked = None, False, False
+    async with undo.operation(data.get("op") or undo.new_id(), flow, user.id) as op:
+        if flow == FLOW_IN:
+            for it in cart:
+                if it.get("new"):                        # 🆕 bir qadamda: avval katalogga, keyin kirim
+                    from app.handlers.ai_confirm import _ensure_product
+                    await _ensure_product(warehouse, it["name"], it["unit"], user)
+            items = [InflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], price=it.get("price"),
+                                supplier=it.get("who") or "", boxes=it.get("boxes") or 0.0, pack=it["pack"])
+                     for it in cart]
+            from app.services import arrival_debt as AD
+            on, tracked = await _cart_pay(warehouse, data)
+            arrival = await AD.save(getattr(warehouse, "debts", None), warehouse, items,
+                                    day, user.full_name,
+                                    f"cart:{op.id}", cash=tracked and not on,
+                                    force_credit=bool(data.get("credit")))
+            tab = warehouse.inflow_tab
+            await _track_inflow(warehouse, arrival.items, arrival.rows)
+        else:
+            items = [OutflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], purpose=it.get("purpose", ""),
+                                 recipient=it["who"], stock_before=it.get("stock")) for it in cart]
+            await (warehouse.save_outflow(items, day) if day != today else warehouse.save_outflow(items))
+            tab = warehouse.outflow_tab
+        op.result = (arrival, on, tracked, tab)
+    return op
+
+
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "save"))
 async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, state: FSMContext,
                     warehouse: WarehouseService, flows: FlowsService, repo: UserRepository,
@@ -1247,28 +1276,12 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
     day = min(_day(data, today), today)
     await state.update_data(saving=True)            # ikki marta bosilsa ikki marta yozilmasin
     await callback.answer("⏳")
+    op = None
     try:
-        if flow == FLOW_IN:
-            for it in cart:
-                if it.get("new"):                        # 🆕 bir qadamda: avval katalogga, keyin kirim
-                    from app.handlers.ai_confirm import _ensure_product
-                    await _ensure_product(warehouse, it["name"], it["unit"], user)
-            items = [InflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], price=it.get("price"),
-                                supplier=it.get("who") or "", boxes=it.get("boxes") or 0.0, pack=it["pack"])
-                     for it in cart]
-            from app.services import arrival_debt as AD
-            on, tracked = await _cart_pay(warehouse, data)
-            arrival = await AD.save(getattr(warehouse, "debts", None), warehouse, items,
-                                    day, user.full_name,
-                                    f"cart:{secrets.token_hex(6)}", cash=tracked and not on,
-                                    force_credit=bool(data.get("credit")))
-            tab = warehouse.inflow_tab
-            await _track_inflow(warehouse, arrival.items, arrival.rows)
-        else:
-            items = [OutflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], purpose=it.get("purpose", ""),
-                                 recipient=it["who"], stock_before=it.get("stock")) for it in cart]
-            await (warehouse.save_outflow(items, day) if day != today else warehouse.save_outflow(items))
-            tab = warehouse.outflow_tab
+        op = await _save_flow(data, cart, flow, day, today, user, warehouse, callback)
+        arrival, on, tracked, tab = op.result
+    except undo.Duplicate:                               # 🔁 tugma ikki marta bosildi
+        return
     except Exception:
         logger.exception("Savatni jadvalga yozib bo'lmadi")
         await state.update_data(saving=False)
@@ -1287,7 +1300,8 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
     links = kb.saved_kb(t, flow, debt=bool(arrival is not None and arrival.debts) and has_permission(
         user.role, Permission.VIEW_DEBTS), low=low, norm=bool(cart[-1].get("new")) and has_permission(
         user.role, Permission.MANAGE_WAREHOUSE))
-    await _show(callback.message, f"{t['wh_saved'].format(count=len(cart), tab=escape(tab))}\n\n{summary}", links, True)
+    await _show(callback.message, f"{t['wh_saved'].format(count=len(cart), tab=escape(tab))}\n\n{summary}",
+                undo.with_undo(t, op, links), True)
     if arrival is not None:
         await _credit_result(callback.message, t, user, arrival, settings, bot, repo, day)
 
@@ -2883,8 +2897,11 @@ async def adjust_text(message: Message, t: Dict[str, str], state: FSMContext,
         return
     try:
         # Приход / Расход ga tuzatish qatori, keshlar tozalanadi, formula yangi qiymatni ko'rsatguncha qayta o'qiladi
-        _old, _d, new_stock = await warehouse.adjust_stock(product.name, delta=value)
+        async with undo.operation(undo.tap_id("j", message), "adjust", user.id if user else None) as op:
+            _old, _d, new_stock = await warehouse.adjust_stock(product.name, delta=value)
         sheet, note = (warehouse.inflow_tab, ADJ_IN_NOTE) if value > 0 else (warehouse.outflow_tab, ADJ_OUT_NOTE)
+    except undo.Duplicate:
+        return
     except Exception:
         logger.exception("Qoldiqni to'g'rilab bo'lmadi")
         await message.answer(t["wh_save_error"])
@@ -2894,7 +2911,7 @@ async def adjust_text(message: Message, t: Dict[str, str], state: FSMContext,
     delta = ("+" if value > 0 else "−") + _n(abs(value))
     await message.answer(t["wh_adj_done"].format(name=pn(t, product.name), old=_n(product.stock), new=_n(new_stock),
                                                  unit=pu(t, product.unit), delta=delta, sheet=escape(sheet),
-                                                 note=escape(note)))
+                                                 note=escape(note)), reply_markup=undo.with_undo(t, op))
     await _show_edit_card(message, t, state, warehouse, product.name, edit=False)
 
 

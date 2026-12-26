@@ -129,7 +129,7 @@ class T1DashboardAndVoice(unittest.TestCase):
                 run(roles.voice_help(m, t, user(role), fsm(), SimpleNamespace(enabled=True)))
                 a = m.answers[-1]
                 seen[role] = a.text
-                self.assertIn(a.text.count("<i>"), (3, 4))                # 3–4 ta asosiy misol
+                self.assertIn(a.text.count("<i>"), (2,) if role == Role.MASTER else (3, 4))      # asosiy misollar
                 self.assertLess(len(plain(a.text)), 300)
                 self.assertLessEqual(len(a.text.splitlines()), 7)
                 self.assertEqual([b.text for b in buttons(a.kb)] if a.kb else [],
@@ -150,7 +150,7 @@ class T1DashboardAndVoice(unittest.TestCase):
         self.assertTrue({"in", "out", "credit", "att", "sal_set", "hol", "report"} <= set(VG.role_items(Role.ADMIN)))
         self.assertTrue({"find", "in", "out", "credit", "att", "att_all", "hol"} <= set(VG.role_items(Role.STOREKEEPER)))
         self.assertFalse({"debts", "pay", "sal_get", "sal_set", "report"} & set(VG.role_items(Role.STOREKEEPER)))
-        self.assertEqual(set(VG.role_items(Role.MASTER)), {"m_take", "find", "m_mine"})
+        self.assertEqual(set(VG.role_items(Role.MASTER)), {"m_take", "find"})
 
     def test_every_item_is_backed_by_an_allowed_tool(self):
         tools = {"find": "search_products", "low": "low_stock_products", "value": "stock_value", "in": "draft_inflow",
@@ -158,7 +158,7 @@ class T1DashboardAndVoice(unittest.TestCase):
                  "report": "period_report", "advice": "get_business_advice", "debts": "get_supplier_debts",
                  "debt_store": "get_supplier_debts", "pay": "draft_store_payment", "sal_get": "payroll_summary",
                  "sal_set": "draft_worker_salary", "att_rep": "attendance_summary", "att": "draft_worker_mark",
-                 "att_all": "draft_attendance", "hol": "draft_holidays", "m_take": "draft_outflow", "m_mine": "my_outflows"}
+                 "att_all": "draft_attendance", "hol": "draft_holidays", "m_take": "draft_outflow"}
         agent = AA.AIAgent("", "", ZoneInfo("Asia/Tashkent"))
         for role in VOICE_ROLES:
             allowed = {x.name for x in agent.tools_for(role)}
@@ -210,7 +210,10 @@ class T2Keyboards(unittest.TestCase):
         m = Msg(T["btn_ops"])
         run(menus.open_ops(m, T, user(Role.BOSS), fsm()))
         self.assertIn("➕ Kirim", [b.text for b in buttons(m.answers[-1].kb)])
-        for role in (Role.STOREKEEPER, Role.MASTER, Role.WORKER):
+        m = Msg(T["btn_ops"])
+        run(menus.open_ops(m, T, user(Role.STOREKEEPER), fsm()))           # v52: Skladda ham 📦 Ombor bo'limi bor
+        self.assertIn("➕ Kirim", [b.text for b in buttons(m.answers[-1].kb)])
+        for role in (Role.MASTER, Role.WORKER):
             m = Msg(T["btn_ops"])
             run(menus.open_ops(m, T, user(role), fsm()))
             self.assertEqual(m.answers[-1].text, T["no_permission"])

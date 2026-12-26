@@ -4,6 +4,7 @@ Faqat sklad nazoratchisi va admin. Oqim: kategoriya -> izoh -> summa -> «Про
 Har qadamda ⬅️ Orqaga va ❌ Bekor qilish."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from app.services.textfix import esc as escape
 from typing import Dict, List
@@ -22,6 +23,7 @@ from app.filters.permission import HasPermission
 from app.keyboards.hubs import bare, up
 from app.locales.texts import all_texts, menu_texts
 from app.models import User
+from app.services import undo
 from app.services.other_expenses import DEFAULT_CATEGORIES, category_label
 from app.services.payroll import fmt_money
 from app.services import money_input
@@ -130,8 +132,12 @@ async def _redirect_food(message: Message, t: Dict[str, str], user: User, state:
     led = getattr(shop, "food_sync", None)
     if value and led is not None and hasattr(led, "add"):
         try:
-            await led.add(warehouse.today(), float(value), desc, user.full_name)   # Asia/Tashkent bugun
-            await message.answer(t["ox_food_saved"].format(amount=fmt_money(int(round(value))), desc=escape(desc)))
+            async with undo.operation(undo.tap_id("x", message), "food", user.id) as op:
+                await led.add(warehouse.today(), float(value), desc, user.full_name)   # Asia/Tashkent bugun
+            await message.answer(t["ox_food_saved"].format(amount=fmt_money(int(round(value))), desc=escape(desc)),
+                                 reply_markup=undo.with_undo(t, op))
+            return
+        except undo.Duplicate:
             return
         except Exception:
             logger.exception("🥗 Oziq-ovqatga yo'naltirib bo'lmadi")
@@ -223,7 +229,10 @@ async def _save_amount(message: Message, t: Dict[str, str], user: User, state: F
         await _redirect_food(message, t, user, state, shop, warehouse, ox["desc"], value)
         return
     try:
-        await warehouse.other.add(warehouse.today(), ox["cat"], ox["desc"], value, user.full_name)
+        async with undo.operation(undo.tap_id("x", message), "other", user.id) as op:
+            await warehouse.other.add(warehouse.today(), ox["cat"], ox["desc"], value, user.full_name)
+    except undo.Duplicate:
+        return
     except Exception:
         logger.exception("«Прочие расходы» ga yozib bo'lmadi")
         await message.answer(t["wh_save_error"])
@@ -232,7 +241,7 @@ async def _save_amount(message: Message, t: Dict[str, str], user: User, state: F
     await message.answer(
         t["ox_saved"].format(cat=escape(category_label(ox["cat"], _lang(t)), quote=False), desc=escape(ox["desc"]),
                              amount=fmt_money(int(round(value))), tab=escape(warehouse.other.tab)),
-        reply_markup=_kb([_b(t["ox_btn_more"], "add")], [[up(t, "other")]]))
+        reply_markup=undo.with_undo(t, op, _kb([_b(t["ox_btn_more"], "add")], [[up(t, "other")]])))
 
 
 @router.callback_query(StateFilter(ExSt), ExCb.filter(F.a == "back"))
@@ -273,7 +282,7 @@ async def food_pdf(callback: CallbackQuery, t: Dict[str, str], user: User, wareh
         n = await send_month_report(callback.bot, repo, debts, today.year, today.month, tz)
         rep = await collect(debts, today.year, today.month)
         await callback.message.answer_document(
-            BufferedInputFile(build_pdf(t, _lang(t), rep, tz), filename=filename(today.year, today.month)),
+            BufferedInputFile(await asyncio.to_thread(build_pdf, t, _lang(t), rep, tz), filename=filename(today.year, today.month)),
             caption=t["fr_sent"].format(n=n) if n else t["fr_sent_none"])
     except Exception:
         logger.exception("Oylik oziq-ovqat PDF ni yuborib bo'lmadi")

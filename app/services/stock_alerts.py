@@ -351,6 +351,11 @@ class DeficitTracker:
     def _key(name: str) -> str:
         return " ".join(str(name).split()).casefold()
 
+    def known(self, keys: Sequence[str]) -> None:
+        """↩️ Bekor qilindi: bu mahsulotlar oldin ham tanqis edi — «yangi tanqis» xabari ketmaydi."""
+        if self._low is not None:
+            self._low |= set(keys)
+
     def observe(self, catalog: Sequence) -> List:
         low = {self._key(p.name) for p in catalog if p.is_low}
         names = {self._key(p.name) for p in catalog}

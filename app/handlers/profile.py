@@ -48,6 +48,11 @@ async def got_contact(message: Message, t: dict[str, str], user: User, repo: Use
     set_actor(user.id, a.name or user.full_name, a.username or (user.username or ""), phone)  # menyu tugmasiz
     await message.answer(t["phone_saved"].format(phone=escape(phone)),
                          reply_markup=main_menu_kb(t, user.role, user.real_role))
+    if hasattr(repo, "set_kb_sig"):                       # tugma shu xabar bilan yo'qoldi — ortiqcha yangilash yo'q
+        from app.services.keyboard_refresh import _current_url, user_signature
+        fresh = await repo.get(user.id)
+        if fresh is not None and user.real_role in (None, user.role):
+            await repo.set_kb_sig(user.id, user_signature(_current_url(), fresh))
 
 
 @router.message(StateFilter(PhoneEdit.waiting), F.text)

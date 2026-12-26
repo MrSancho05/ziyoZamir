@@ -67,9 +67,9 @@ def _d(iso: str) -> str:
 @router.message(F.text.in_(all_texts("btn_more") | all_texts("btn_manage")))
 async def open_second(message: Message, t: Dict[str, str], user: User, state: FSMContext, store=None,
                       warehouse=None) -> None:
-    """🛠 Boshqaruv — bo'lim; eski ⚙️ Qo'shimcha (Sklad) — 📊 Qoldiq & Tanqis."""
+    """🛠 Boshqaruv — bo'lim; ⚙️ Qo'shimcha — Sklad / Usta."""
     from app.handlers.hubs import open_named
-    await open_named(message, t, user, state, "mng" if user.role in (Role.ADMIN, Role.BOSS) else "stock", store, warehouse)
+    await open_named(message, t, user, state, "mng" if user.role in (Role.ADMIN, Role.BOSS) else "more", store, warehouse)
     from app.services import test_mode
     if test_mode.is_on() and user.role == Role.ADMIN and has_permission(user.role, Permission.MANAGE_USERS):
         text, kb = test_mode_card(t)                 # jonli rejimda hech qachon ko'rinmaydi (go_live)

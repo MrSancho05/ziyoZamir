@@ -120,6 +120,8 @@ async def _reset(state: Optional[FSMContext], store: Any, user: User) -> None:
 
 HUB_BY_KEY = {key: hub for hub, key in H.TITLES.items() if key != "btn_manage"}
 _HUB_TEXTS = {text: hub for key, hub in HUB_BY_KEY.items() for text in all_texts(key)}
+_HUB_TEXTS.update({text: "wh" for text in all_texts("btn_h_stock")})       # eski «📊 Qoldiq & Tanqis» -> 📦 Ombor
+_OLD_HUBS = {"stock": "wh", "help": "more"}                                # eski xabarlardagi tugmalar
 
 
 @router.message(F.text.in_(set(_HUB_TEXTS)))
@@ -131,6 +133,8 @@ async def open_by_button(message: Message, t: Dict[str, str], user: User, state:
 async def open_named(message: Any, t: Dict[str, str], user: User, state: Optional[FSMContext], hub: str,
                      store: Any = None, warehouse: Any = None) -> bool:
     await _reset(state, store, user)
+    if hub == "more" and user.role in (Role.ADMIN, Role.BOSS):
+        hub = "mng"                                        # eski ⚙️ Qo'shimcha -> 🛠 Boshqaruv
     if not H.hub_rows(user.role, hub):                     # boshqa rolning eski klaviaturasi
         from app.keyboards.reply import main_menu_kb
         await message.answer(t["no_permission"], reply_markup=main_menu_kb(t, user.role, user.real_role))
@@ -196,8 +200,9 @@ async def _run(act: str, cb: InPlaceCb, d: Dict[str, Any]) -> None:
         await _call(language.ask_language, m, d)
     elif act == "help":
         await m.answer(roles.role_help_text(d["t"], user.role))
-    elif act == "mine":
-        await _call(master.mine, m, d)
+    elif act == "sync":
+        from app.handlers import quick
+        await _call(quick.sync_screen, m, d)
     elif act == "my":
         await _call(my_attendance.my_attendance, m, d)
     elif act == "myprev":
@@ -221,7 +226,12 @@ async def hub_tap(callback: CallbackQuery, callback_data: HubCb, t: Dict[str, st
         if not cb.answered:
             await callback.answer()
         return
-    hub = H.hub_of(user.role, act) if h == "up" else h
+    hub = H.hub_of(user.role, act) if h == "up" else _OLD_HUBS.get(h, h)
+    if hub is None and act in ("att", "food"):             # Sklad: pastki tugmadan ochilgan ekran — yopiladi
+        await _reset(state, data.get("store"), user)
+        await callback.answer()
+        await callback.message.delete()
+        return
     if hub is None and h == "up":                          # Usta: ➖ Chiqim / 📊 Qoldiqlar — pastki tugmalar
         hub = next(iter(H.HUBS.get(user.role, {})), None)
     if hub is None or not H.hub_rows(user.role, hub):

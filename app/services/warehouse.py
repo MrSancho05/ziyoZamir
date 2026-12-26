@@ -35,6 +35,7 @@ from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 from app.services import cache_bus, sheet_rows
 from app.services.resolve import is_system_adjustment
 from app.services.categories import default_of as default_category
+from app.services import undo
 from app.services.categories import group_key as cat_key
 from app.services.categories import merge as merge_categories
 from app.services.flows_grid import parse_cell_date
@@ -373,6 +374,7 @@ class WarehouseService:
         self.norm_store = None         # storage.norms.NormMemory: oxirgi kiritilgan Мин. остаток (main.py)
         self._price_memory: Dict[str, float] = {}     # kirimi yo'q mahsulot uchun belgilangan narx (tavsiya)
         self.product_log = None        # storage.tracking.ProductLog: 🆕 yangi qo'shilgan mahsulotlar
+        self.usage = None              # storage.usage.UsageStore: ⚡ shaxsiy tezkor tanlov (user_product_stats)
         self.unpriced_store = None     # storage.tracking.UnpricedStore: narxsiz kirimlar nazorati
         self.other = None              # services.other_expenses.OtherExpensesService: 🧾 Boshqa xarajatlar
 
@@ -597,8 +599,8 @@ class WarehouseService:
         """Приход dagi oxirgi narx; kirim hali bo'lmasa — 💰 Narxni belgilash orqali eslab qolingan narx."""
         return (await self._flow_cache()).last_price.get(_key(name)) or self._price_memory.get(_key(name))
 
-    async def top_products(self, flow: str, limit: int = 8) -> List[Product]:
-        """⚡ Tezkor tanlov: shu oqimda (in / out) eng ko'p va eng oxirgi ishlatilgan tovarlar. Tarix yetmasa —
+    async def top_products(self, flow: str, limit: int = 6, user_id: Optional[int] = None) -> List[Product]:
+        """⚡ Tezkor tanlov: avval shu foydalanuvchining oxirgi 14 kundagi eng ko'p ishlatganlari, keyin umumiy — shu oqimda (in / out) eng ko'p va eng oxirgi ishlatilgan tovarlar. Tarix yetmasa —
         boshqa oqimdan, keyin katalogdan to'ldiriladi. out — faqat omborda bori."""
         catalog = [p for p in await self.catalog() if flow != "out" or p.stock > 0]
         by_key = {_key(p.name): p for p in catalog}
@@ -608,6 +610,8 @@ class WarehouseService:
             logger.warning("Tezkor tanlov: tarixni o'qib bo'lmadi", exc_info=True)
             used = {}
         out: List[Product] = []
+        if user_id is not None and self.usage is not None:
+            out = [by_key[k] for k in await self.usage.top(user_id, flow, self.today()) if k in by_key]
         for kind in (flow, "in" if flow == "out" else "out"):
             rows = [k for k in used.get(kind, [])[-400:] if k in by_key]
             score: Dict[str, float] = {}
@@ -1420,8 +1424,10 @@ class WarehouseService:
     async def save_inflow(self, items: List[InflowItem], day: Optional[date] = None) -> List[int]:
         past = self._past(day)
         iso = (past or self.today()).isoformat()
+        await undo.suppression_note([i.name for i in items])
         rows = await self._sheets.run(self._inflow_sync, items, iso, past)
         self.invalidate()
+        await self._saved("in", items, rows, iso, [i.supplier for i in items])
         from app.services import audit_trail
         await audit_trail.log("inflow", ", ".join(i.name for i in items)[:200], {"date": iso, "items": [
             {"name": i.name, "qty": i.qty, "unit": i.unit, "price": i.price, "supplier": i.supplier} for i in items]})
@@ -1430,13 +1436,24 @@ class WarehouseService:
     async def save_outflow(self, items: List[OutflowItem], day: Optional[date] = None) -> List[int]:
         past = self._past(day)
         iso = (past or self.today()).isoformat()
+        await undo.suppression_note([i.name for i in items])
         rows = await self._sheets.run(self._outflow_sync, items, iso, past)
         self.invalidate()
+        await self._saved("out", items, rows, iso, [i.recipient for i in items])
         from app.services import audit_trail
         await audit_trail.log("outflow", ", ".join(i.name for i in items)[:200], {"date": iso, "items": [
             {"name": i.name, "qty": i.qty, "unit": i.unit, "recipient": i.recipient, "purpose": i.purpose}
             for i in items]})
         return rows
+
+    async def _saved(self, kind: str, items: Sequence[Any], rows: Sequence[int], iso: str, party: Sequence[str]) -> None:
+        """Yozuvdan keyin: ↩️ teskari qadam va ⚡ shaxsiy tezkor tanlov hisobi."""
+        rows = list(rows or [])
+        for i, it in enumerate(items):
+            undo.note(k="entry", e={"kind": kind, "row": rows[i] if i < len(rows) else 0, "iso": iso, "name": it.name,
+                                    "qty": it.qty})
+        if self.usage is not None and not any(p in (ADJ_IN_NOTE, ADJ_OUT_NOTE) for p in party):
+            await self.usage.bump([_key(i.name) for i in items], kind, self.today())
 
     async def low_stock(self, names: Sequence[str]) -> List[Product]:
         """Saqlangandan keyin: qoldig'i Мин. остаток ga teng yoki undan kam bo'lib qolganlari."""
@@ -2005,6 +2022,7 @@ class WarehouseService:
                           by: str = "") -> int:
         row = await self._sheets.run(self._add_product_sync, name, category, unit, pack, min_stock)
         self.invalidate()
+        undo.note(k="product", name=name)
         listener = getattr(self, "on_new_product", None)
         if listener is not None:                        # 🆕 sklad nazoratchisiga yangi_mahsulotlar.pdf
             try:

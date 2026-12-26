@@ -14,19 +14,20 @@ _OFFICE = ("btn_h_wh", "btn_h_fin", "btn_h_wk", "btn_manage")
 _MAIN: Dict[Role, Tuple[str, ...]] = {
     Role.ADMIN: _OFFICE,
     Role.BOSS: _OFFICE,
-    Role.STOREKEEPER: ("btn_inflow", "btn_outflow", "btn_h_stock", "btn_h_help"),
-    Role.MASTER: ("btn_outflow", "btn_deficit", "btn_h_help"),
+    Role.STOREKEEPER: ("btn_h_wh", "btn_attendance", "btn_shop", "btn_h_more"),
+    Role.MASTER: ("btn_outflow", "btn_deficit", "btn_h_more"),
     Role.WORKER: ("btn_h_me", "btn_h_info"),
 }
 
 
-def main_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[Role] = None) -> ReplyKeyboardMarkup:
-    """Rolning yagona pastki klaviaturasi (2 ustun)."""
+def main_menu_kb(t: Dict[str, str], role: Optional[Role], real_role: Optional[Role] = None,
+                 phone: Optional[bool] = None) -> ReplyKeyboardMarkup:
+    """Rolning yagona pastki klaviaturasi (2 ustun). phone — boshqa odamga yuborilganda: raqami tasdiqlanganmi."""
     kb = ReplyKeyboardBuilder()
     for key in _MAIN.get(role, ()):
         kb.add(KeyboardButton(text=t[key]))
     kb.adjust(2)
-    if needs_phone():
+    if needs_phone() if phone is None else not phone:
         kb.row(KeyboardButton(text=t["btn_share_phone"], request_contact=True))   # 📱 bir martalik
     return kb.as_markup(resize_keyboard=True)
 

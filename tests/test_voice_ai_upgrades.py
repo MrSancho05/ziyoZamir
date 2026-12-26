@@ -538,7 +538,7 @@ class T4BatchConfirm(unittest.TestCase):
         self.assertEqual([c for c in self.wh.calls if c[0] == "add_category"],
                          [("add_category", "Kat 0"), ("add_category", "Kat 1"), ("add_category", "Kat 2")])
         self.assertEqual(len(cb.bot.edits), 3)
-        self.assertEqual(cb.message.text, "✅ Bajarildi")
+        self.assertEqual(cb.message.text, "✅ <b>Bajarildi!</b>")
         self.assertEqual(self.store._items, {})
         again = self._batch("ok", bid)                                       # ikkinchi bosish — hech narsa
         self.assertEqual(again.alerts, [T["ai_draft_expired"]])
@@ -551,7 +551,7 @@ class T4BatchConfirm(unittest.TestCase):
         run(ai_confirm.on_draft(cb, AiCb(a="ok", d=drafts[0].id), T, self.u, warehouse=self.wh,
                                 settings=SimpleNamespace(timezone=TZ), ai_agent=self.agent))
         res = self._batch("ok", bid)
-        self.assertEqual(res.message.text, "✅ Bajarildi")
+        self.assertEqual(res.message.text, "✅ <b>Bajarildi!</b>")
         self.assertEqual(len([c for c in self.wh.calls if c[0] == "add_category"]), 2)
 
     def test_permission_checked_per_card(self):
@@ -818,7 +818,6 @@ BUTTON_TOOLS = {
     "btn_ai": ["get_business_advice"],
     "btn_m_take": ["draft_outflow"],
     "btn_m_stock": ["search_products"],
-    "btn_m_mine": ["my_outflows"],
 }
 # Rol -> ichki (inline) tugmalar, asosiy menyudagilarga qo'shimcha
 INLINE = {
@@ -837,7 +836,7 @@ INLINE = {
     Role.MASTER: [],
 }
 OPENERS = {"btn_more", "btn_manage", "btn_products", "btn_voice_help", "btn_ops", "btn_lang", "btn_h_wh", "btn_h_fin",
-           "btn_h_wk", "btn_h_stock", "btn_h_help"}          # faqat menyu ochadi (ichidagilar alohida sanaladi)
+           "btn_h_wk", "btn_h_more", "hb_sync"}          # faqat menyu ochadi (ichidagilar alohida sanaladi)
 
 
 def coverage(role):

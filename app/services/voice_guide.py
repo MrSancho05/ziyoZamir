@@ -37,7 +37,7 @@ GUIDES: Dict[Role, Guide] = {
         ("wh", ("find", "low", "in", "out")),
         ("debt", ("credit",)),
         ("wk", ("att", "att_all", "hol")))),
-    Role.MASTER: Guide(("m_take", "find", "m_mine")),
+    Role.MASTER: Guide(("m_take", "find")),
 }
 
 # «Nima demoqchi edi?» — tartib muhim (birinchi mos kelgani). Bandlardan rolga ochiq birinchisi tanlanadi.
@@ -49,7 +49,6 @@ _TOPICS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
      ("report", "att_rep")),
     (r"oylik|ойлик|\bavto\b|\bавто\b", ("sal_get",)),
     (r"\bdam\b|dam\s*(?:ol|kun)|bayram|ishlamaymiz|\bдам\b|байрам|ишламаймиз|выходн|праздник", ("hol",)),
-    (r"olganlarim|олганларим|мои\s+взят|я\s+взял", ("m_mine",)),
     (r"hamma\s+kel|ҳамма\s+кел|хамма\s+кел|все\s+приш", ("att_all", "att_rep")),
     (r"necha\s+kun|неча\s+кун|сколько\s+дней|kelmadi|kelmagan|davomat|yo'?qlama|келмади|келмаган|давомат|йўқлама|не\s+приш|посещаем", ("att", "att_rep")),
     (r"oziq|ovqat|bozorlik|tushlik|obed|xarajat|харажат|озиқ|овқат|бозорлик|тушлик|обед|питани|продукты|расходы",
@@ -206,8 +205,7 @@ def is_refusal(answer: str) -> bool:
 
 _DOMAIN = {"report": "rep", "advice": "rep", "sal_get": "sal", "sal_set": "sal", "att": "att", "att_all": "att",
            "att_rep": "att", "hol": "att", "debts": "debt", "debt_store": "debt", "pay": "debt", "credit": "debt",
-           "food": "food", "in": "wh", "out": "wh", "find": "wh", "low": "wh", "value": "wh", "m_take": "wh",
-           "m_mine": "wh"}
+           "food": "food", "in": "wh", "out": "wh", "find": "wh", "low": "wh", "value": "wh", "m_take": "wh"}
 _EXAMPLE = re.compile(r"«([^»]+)»|\"([^\"]+)\"|<i>([^<]+)</i>|<code>([^<]+)</code>")
 
 

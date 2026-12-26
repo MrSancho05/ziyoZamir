@@ -116,7 +116,7 @@ async def approve(callback: CallbackQuery, callback_data: AccessCb, t: dict[str,
     await safe_send(
         bot, target.id,
         ut["role_assigned_user"].format(role=ut[f"role_{role.value}"]),
-        reply_markup=main_menu_kb(ut, role),
+        reply_markup=main_menu_kb(ut, role, phone=bool(getattr(target, "phone", None))),
     )
     await sync_menu_button(bot, updated)
 
@@ -171,7 +171,7 @@ async def change_role(callback: CallbackQuery, callback_data: AccessCb, t: dict[
     await safe_send(
         bot, target.id,
         ut["role_changed_user"].format(role=ut[f"role_{role.value}"]),
-        reply_markup=main_menu_kb(ut, role),
+        reply_markup=main_menu_kb(ut, role, phone=bool(getattr(target, "phone", None))),
     )
     await sync_menu_button(bot, updated)
 

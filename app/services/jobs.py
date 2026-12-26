@@ -90,7 +90,9 @@ class OpsScheduler:
                  att_store: AttendanceStore, warehouse: WarehouseService, report_cache: ReportCache,
                  flows_reminder_at: time, digest_at: time, summary_at: time = time(20, 0),
                  unpriced_first_minutes: int = 60, unpriced_warn_at: time = time(11, 0),
-                 unpriced_deadline_at: time = time(12, 0)) -> None:
+                 unpriced_deadline_at: time = time(12, 0), checkin_at: time | None = None,
+                 backup_at: time | None = None, backup: Callable[[datetime], Awaitable[Any]] | None = None) -> None:
+        self._checkin_at, self._backup_at, self._backup_job = checkin_at, backup_at, backup
         self._bot, self._repo, self._log, self._pending = bot, repo, log, pending
         self._attendance, self._shop, self._flows = attendance, shop, flows
         self._tz, self._hour = tz, report_hour
@@ -125,7 +127,8 @@ class OpsScheduler:
                     self._auto_send, self._attendance_auto_send, self._flows_reminder, self._unpriced_watch,
                     self._flows_daily, self._activity_check, self._exec_summary, self._digests,
                     self._shop_reports,
-                    self._flows_reports, self._year_rollover, self._food_monthly):
+                    self._flows_reports, self._year_rollover, self._food_monthly,
+                    self._evening_checkin, self._backup):
             try:
                 await job(now)
             except Exception:
@@ -149,6 +152,28 @@ class OpsScheduler:
             return
         if done is not False:
             await self._log.mark_sent(kind, key)
+
+    async def _evening_checkin(self, now: datetime) -> None:
+        """🕕 18:00: FAQAT sklad nazoratchilariga bitta savol (yakshanba va 📅 dam kunlarida — yo'q)."""
+        if self._checkin_at is None:
+            return
+
+        async def job() -> bool:
+            today = now.date()
+            if today.weekday() == 6 or await self._attendance.is_holiday(today):
+                return True
+            from app.handlers.quick import checkin_kb, checkin_text
+            n = sum(await self._wh.day_counts(today))
+            keepers = [u for u in await self._repo.list_by_role(Role.STOREKEEPER) if getattr(u, "is_active", True)]
+            return await deliver_once(self._bot, self._log, keepers, "sklad_checkin", today.isoformat(),
+                                      build=lambda t, lang: checkin_text(t, n), markup=checkin_kb)
+        await self._daily("sklad_checkin", now, self._checkin_at, job, end=time(21, 0))
+
+    async def _backup(self, now: datetime) -> None:
+        """💾 03:30: SQLite nusxasi (gzip) — Admin ga."""
+        if self._backup_at is None or self._backup_job is None:
+            return
+        await self._daily("db_backup", now, self._backup_at, lambda: self._backup_job(now))
 
     async def _staff(self) -> list:
         """Mas'ul xodimlar: barcha admin va barcha sklad nazoratchilari."""

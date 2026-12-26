@@ -59,7 +59,9 @@ async def apply_mark(t: Dict[str, str], attendance, att_store, day: date, row: i
                 await notify_workers(bot, repo, att_store, day, [name], [res.mark])
         except Exception:
             logger.exception("Yo'qlamani bazaga yozib bo'lmadi")
-    return t["wk_mark_done"].format(name=esc(name), row=row, date=dmy(day), status=status_word(t, mark),
+    marks = await attendance.day_marks(day) if hasattr(attendance, "day_marks") else None
+    me = next((m for m in marks or [] if m.row == row), None)       # qator raqami — faqat bir xil ismlarda
+    return t["wk_mark_done"].format(name=esc(show_name(t, me) if me is not None else name), row=row, date=dmy(day), status=status_word(t, mark),
                                     salary=money(res.salary), payable=money(res.payable))
 
 

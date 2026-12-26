@@ -134,6 +134,10 @@ async def save(debts, warehouse, items: Sequence[InflowItem], day: date, who: st
                 items[i] = replace(items[i], supplier=f"{linked.store}{DEBT_TAG}{linked.entry_id}")
         out.items = items
         out.rows = list(await warehouse.save_inflow(items, day) or [])
+        from app.services import undo
+        for d in out.debts:
+            if d.entry_id in claimed and not d.created:      # ↩️ eski qarzga bog'langan kirim: faqat bog'lanish uziladi
+                undo.note(k="claim", id=d.entry_id)
     except Exception:
         if out.debts and await _written(warehouse, day, items, {d.entry_id for d in out.debts}):
             return out                                       # javob kelmay qolgan, lekin qatorlar yozilgan

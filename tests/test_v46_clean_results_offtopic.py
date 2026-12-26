@@ -31,8 +31,8 @@ class Results(unittest.TestCase):
             done = get_texts(lang)["ai_batch_done"]
             self.assertTrue(done.startswith("✅"))
             self.assertFalse(ZERO.search(done) or "❌" in done or "{" in done, done)
-        self.assertEqual(get_texts("uz")["ai_batch_done"], "✅ Bajarildi")
-        self.assertEqual(get_texts("cyrl")["ai_batch_done"], "✅ Бажарилди")
+        self.assertEqual(get_texts("uz")["ai_batch_done"], "✅ <b>Bajarildi!</b>")
+        self.assertEqual(get_texts("cyrl")["ai_batch_done"], "✅ <b>Бажарилди!</b>")
 
     def test_problem_line_names_item_and_reason(self):
         d = Draft("d1", 1, "outflow", {}, "📤 <b>Chiqim</b>\nPetlya — 5 ta\nSana: bugun")

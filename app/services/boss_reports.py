@@ -1,4 +1,5 @@
 """Bossga (va uning nusxasi sifatida Adminga) yuboriladigan hisobotlarning matnlari va yuborish funksiyasi."""
+import asyncio
 import logging
 from datetime import date
 from app.services.textfix import esc as escape
@@ -85,7 +86,7 @@ async def _deliver_all(bot: Bot, bosses, mirrors, build, markup, document) -> in
         t = get_texts(user.lang)
         ok = await _send_parts(bot, user.id, build(t, user.lang), markup(t, user.lang) if markup else None)
         if ok and document is not None:
-            await _send_document(bot, user.id, document(t, user.lang))
+            await _send_document(bot, user.id, await asyncio.to_thread(document, t, user.lang))
         return ok
 
     for boss in bosses:

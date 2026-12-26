@@ -5,6 +5,7 @@ vaqtda, istalgancha. Ro'yxat `app/services/ai_lists.py` da kalit bo'yicha (mudda
 — SQLite retseptidan jim qayta tuziladi. Yangi xabar yaratilmaydi — o'sha xabar tahrirlanadi."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import Dict, Optional
@@ -60,7 +61,7 @@ async def on_page(callback: CallbackQuery, callback_data: AiPg, t: Dict[str, str
     if callback_data.a in ("pdf", "csv"):
         await callback.answer("⏳")
         tz = getattr(settings, "timezone", None)
-        data = ai_lists.to_csv(lst) if callback_data.a == "csv" else ai_lists.to_pdf(lst, tz, t)
+        data = await (asyncio.to_thread(ai_lists.to_csv, lst) if callback_data.a == "csv" else asyncio.to_thread(ai_lists.to_pdf, lst, tz, t))
         stamp = datetime.now(tz).strftime("%Y-%m-%d") if tz else datetime.now().strftime("%Y-%m-%d")
         name = f"{lst.filename}_{stamp}.{callback_data.a}"
         await callback.message.answer_document(BufferedInputFile(data, filename=name),

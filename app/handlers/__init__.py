@@ -19,6 +19,7 @@ from app.handlers import (
     my_attendance,
     other_expenses,
     profile,
+    quick,
     reports,
     roles,
     shop,
@@ -33,6 +34,7 @@ router = Router(name="root")
 router.include_routers(
     voice.router,       # 🎙 ovoz / audio — har qanday holatda AI agentga (FSM bekor qilinadi)
     hubs.router,        # 🧸 bo'limlar (usta / fallback dan oldin)
+    quick.router,       # ↩️ Undo, 🕕 kechki savol, 🔄 sinxron holati
     roles.router,       # ❓ Yordam
     workers.router,     # 👷 Ishchilar: qo'shish / o'chirish (Boss, Admin, Sklad) — joriy oy bloki
     linking.router,     # 🔗 Usta / Ishchini jadvaldagi ismga bog'lash + ➕ yaratish (Admin)

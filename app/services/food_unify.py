@@ -93,13 +93,8 @@ async def migrate_labels(other, debts) -> Dict[str, int]:
 
 async def _dedupe_summary(debts) -> None:
     """Ikki do'kon bitta «Озиқ-овқат» bo'ldi: «Баланс магазинов» da ortiqcha qator olib tashlanadi."""
-    from app.services.supplier_debts import SUMMARY_HEADERS
-
-    def work() -> int:
-        _led, summ = debts._store_rows_sync(FOOD_STORE)
-        return debts._delete_rows_sync(debts.summary_tab, SUMMARY_HEADERS, summ[1:]) if len(summ) > 1 else 0
     try:
-        await debts._sheets.run(work)
+        await debts._sheets.run(debts._dedupe_food_sync, FOOD_STORE)
     except Exception:
         logger.warning("«Баланс магазинов» da takroriy «%s» qatorini o'chirib bo'lmadi", FOOD_STORE, exc_info=True)
 

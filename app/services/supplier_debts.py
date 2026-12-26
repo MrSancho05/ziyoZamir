@@ -1378,22 +1378,28 @@ class SupplierDebtService:
         cache_bus.invalidate_all()
         return res
 
+    def _delete_store_sync(self, store: str) -> Tuple[int, int, Dict[str, List[int]]]:
+        by_tab: Dict[str, List[int]] = {}
+        for title in self._ledger_titles_sync():        # 📅 o'tgan yillar jurnali ham — «arvoh» qolmasin
+            ws = self._ws(title, LEDGER_HEADERS)
+            by_tab[title] = [i + 1 for i, r in enumerate(ws.get_all_values())
+                             if i > 0 and len(r) > 1 and _key(r[1]) == _key(store)]
+            self._delete_rows_sync(title, LEDGER_HEADERS, by_tab[title])
+        _led, summ = self._store_rows_sync(store)
+        self._delete_rows_sync(self.summary_tab, SUMMARY_HEADERS, summ)
+        return sum(len(x) for x in by_tab.values()), len(summ), by_tab
+
+    def _dedupe_food_sync(self, store: str) -> int:
+        """Ikki nom bitta do'kon bo'ldi: «Баланс магазинов» da faqat birinchi qator qoladi."""
+        _led, summ = self._store_rows_sync(store)
+        return self._delete_rows_sync(self.summary_tab, SUMMARY_HEADERS, summ[1:]) if len(summ) > 1 else 0
+
     async def delete_store(self, store: str) -> Dict[str, int]:
         """🗑 Do'kon butunlay: jurnal qatorlari va «Баланс магазинов» qatori (deleteDimension), Справочник, SQLite."""
         await self.ensure()
 
-        def work() -> Tuple[int, int, Dict[str, List[int]]]:
-            by_tab: Dict[str, List[int]] = {}
-            for title in self._ledger_titles_sync():        # 📅 o'tgan yillar jurnali ham — «arvoh» qolmasin
-                ws = self._ws(title, LEDGER_HEADERS)
-                by_tab[title] = [i + 1 for i, r in enumerate(ws.get_all_values())
-                                 if i > 0 and len(r) > 1 and _key(r[1]) == _key(store)]
-                self._delete_rows_sync(title, LEDGER_HEADERS, by_tab[title])
-            _led, summ = self._store_rows_sync(store)
-            self._delete_rows_sync(self.summary_tab, SUMMARY_HEADERS, summ)
-            return sum(len(x) for x in by_tab.values()), len(summ), by_tab
         async with self._mx:
-            n_led, n_sum, led_rows = await self._run("delete-store", work)
+            n_led, n_sum, led_rows = await self._run("delete-store", self._delete_store_sync, store)
             ids = [r["id"] for r in await self._db.fetchall("SELECT id, store FROM supplier_debts")
                    if _key(r["store"]) == _key(store)]
             for i in ids:
@@ -1489,6 +1495,8 @@ class SupplierDebtService:
                 logger.exception("Qarz qatorini orqaga qaytarib bo'lmadi (solishtirish tuzatadi)")
             raise
         new = await self._db.fetchone("SELECT MAX(id) AS id FROM supplier_debts")
+        from app.services import undo
+        undo.note(k="debt", id=new["id"])                    # ↩️ qator + balans + qayta ochilgan sikl
         await self._after_sheet_insert(st, skip=new["id"] if new else None)
         await self._db.execute("INSERT OR IGNORE INTO supplier_stores (name, created_at) VALUES (?, ?)",
                                (store, int(time.time())))

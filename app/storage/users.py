@@ -28,6 +28,7 @@ def _to_user(row: sqlite3.Row) -> User:
 class UserRepository:
     def __init__(self, db: Database) -> None:
         self._db = db
+        self._roles: dict[Role, tuple[int, list[User]]] = {}
 
     async def get(self, user_id: int) -> User | None:
         row = await self._db.fetchone("SELECT * FROM users WHERE id = ?", (user_id,))
@@ -95,10 +96,17 @@ class UserRepository:
         return [_to_user(r) for r in rows]
 
     async def list_by_role(self, role: Role) -> list[User]:
+        """⚡ RAM keshi: `users` jadvaliga har qanday yozuvda (Database.versions) darhol tozalanadi."""
+        v = getattr(self._db, "versions", {}).get("users", 0)
+        hit = self._roles.get(role)
+        if hit is not None and hit[0] == v:
+            return list(hit[1])
         rows = await self._db.fetchall(
             "SELECT * FROM users WHERE role = ? AND status = ?", (role.value, STATUS_ACTIVE)
         )
-        return [_to_user(r) for r in rows]
+        out = [_to_user(r) for r in rows]
+        self._roles[role] = (v, out)
+        return list(out)
 
     async def ensure_admins(self, admin_ids: frozenset[int]) -> None:
         """.env dagi ADMIN_IDS har ishga tushganda admin qilib tiklanadi."""

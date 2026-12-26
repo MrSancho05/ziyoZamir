@@ -22,8 +22,8 @@ LANGS = ("uz", "cyrl", "ru")
 MAIN = {
     Role.ADMIN: ["📦 Ombor", "💸 Moliya", "👷 Ishchilar", "🛠 Boshqaruv"],
     Role.BOSS: ["📦 Ombor", "💸 Moliya", "👷 Ishchilar", "🛠 Boshqaruv"],
-    Role.STOREKEEPER: ["➕ Kirim", "➖ Chiqim", "📊 Qoldiq & Tanqis", "🎤 Yordam"],
-    Role.MASTER: ["➖ Chiqim", "📊 Qoldiqlar", "🎤 Yordam"],
+    Role.STOREKEEPER: ["📦 Ombor", "📝 Yo'qlama", "🥗 Oziq-ovqat", "⚙️ Qo'shimcha"],
+    Role.MASTER: ["➖ Chiqim", "📊 Qoldiqlar", "⚙️ Qo'shimcha"],
     Role.WORKER: ["👤 Davomat & Oylik", "📋 Tarix / Ma'lumot"],
 }
 
@@ -131,7 +131,8 @@ class Hubs(World):
     def test_back_returns_to_the_same_hub(self):
         for role, main, act in ((Role.ADMIN, "📦 Ombor", "📊 Qoldiqlar"), (Role.ADMIN, "💸 Moliya", "💳 Do'konlar qarzi"),
                                 (Role.BOSS, "🛠 Boshqaruv", "🎤 Ovozli buyruqlar"),
-                                (Role.STOREKEEPER, "🎤 Yordam", "📝 Yo'qlama")):
+                                (Role.STOREKEEPER, "⚙️ Qo'shimcha", "🧾 Boshqa xarajatlar"),
+                                (Role.STOREKEEPER, "📦 Ombor", "📊 Qoldiqlar")):
             p = self.phone(role).say(main)
             hub = p.text
             p.tap(act)

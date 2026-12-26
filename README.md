@@ -11,7 +11,9 @@
      `GEMINI_FALLBACK_MODEL` (standart `gemini-3.5-flash-lite`: asosiy model 429 / 503 / 404 bersa).
      Kalit bo'lmasa yordamchi o'chiq, bot avvalgidek ishlaydi.
      Rollar: Admin, Boss, Sklad nazoratchisi va Usta — har biri ovoz / matn bilan FAQAT o'z tugmalaridagi amallarni
-     bajaradi (Usta: o'zi uchun 📤 chiqim, 📦 qoldiq narxsiz, 📋 o'z chiqimlari). Ishchi uchun o'chiq.
+     bajaradi (Usta: o'zi uchun 📤 chiqim, 📦 qoldiq narxsiz). Ishchi uchun o'chiq.
+   - Ixtiyoriy: `GEMINI_FAST_MODEL` (qisqa matnli buyruqlar), `SKLAD_CHECKIN_TIME` (`18:00`), `BACKUP_TIME` (`03:30`),
+     `BACKUP_KEEP` (`10`), `BACKUP_CHAT_ID` (bo'sh bo'lsa — ADMIN_IDS), `UNDO_SECONDS` (`30`).
      🌙 AI orqali kiritilgan operatsion yozuvlar `Bossga yuborilmadi` holatida saqlanadi va 20:00 dagi yagona
      **Kechki kunlik hisobot** da jamlanadi (Bossga har bir xabar faqat bir marta — `boss_ledger` dedup).
      Faqat zavod ishiga oid savollar.

@@ -153,6 +153,16 @@ class SmCb(CallbackData, prefix="sm"):
     i: int = 0
 
 
+class SyCb(CallbackData, prefix="sy"):
+    """🔄 Sinxron holati (Admin): a = view | retry."""
+    a: str
+
+
+class CkCb(CallbackData, prefix="ck"):
+    """🕕 Kechki savol (18:00): a = none — «Bugun yo'q»."""
+    a: str
+
+
 class HubCb(CallbackData, prefix="hb"):
     """🧸 Bo'limlar (hub): h = bo'lim (wh | fin | wk | mng | stock | help | me | info) — ochiladi;
     h = "do" | "go" — `a` amali bajariladi (go — yangi xabarda); h = "up" — `a` amali turgan bo'limga ⬅️ qaytiladi."""

@@ -70,7 +70,11 @@ def compute_keyboard_signature(webapp_url: str, keyboards: Optional[Iterable[Rep
 
 def user_signature(webapp_url: str, user, kb: Optional[ReplyKeyboardMarkup] = None) -> str:
     """Foydalanuvchining pastki klaviaturasi imzosi (bo'limlar inline — ular eskirmaydi)."""
-    return compute_keyboard_signature(webapp_url, [kb or user_keyboard(user)])
+    kb = kb or user_keyboard(user)
+    sig = compute_keyboard_signature(webapp_url, [kb])
+    # 📱 «Telefon» qatori ko'rinib turibdi: raqam tasdiqlansa (o'zi yoki Admin) — keyingi bosishda jim olib tashlanadi
+    phone = any(getattr(b, "request_contact", False) for row in kb.keyboard for b in row)
+    return f"{sig}+" if phone else sig
 
 
 def _current_url() -> str:

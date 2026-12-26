@@ -24,6 +24,7 @@ from app.keyboards.inline import (
 )
 from app.locales.texts import all_texts, menu_texts, month_name, weekday_short
 from app.models import User
+from app.services import undo
 from app.services.attendance import LayoutError, TemplateMissingError
 from app.services.boss_reports import format_shop_daily, send_to_bosses
 from app.services.shop_audit import format_audit_notice
@@ -165,9 +166,9 @@ async def open_today(callback: CallbackQuery, t: dict[str, str], user: User, sto
         await callback.message.answer(t["error"])
         return
     if found and found[0] and found[1] is not None:       # allaqachon kiritilgan: qo'shish/ayirish
-        await _show_adjust_menu(callback.message, t, day, found[1], edit=False)
+        await _show_adjust_menu(callback.message, t, day, found[1], edit=True)
         return
-    await _prompt(callback.message, t, day, shop, user, store, edit=False)
+    await _prompt(callback.message, t, day, shop, user, store, edit=True)
 
 
 @router.callback_query(ShopCb.filter(F.action == "adjmenu"))
@@ -362,7 +363,10 @@ async def _save_amount(message: Message, t: dict[str, str], user: User, store: U
         return
     create = (day.year, day.month) == (today.year, today.month)
     try:
-        await shop.set_day(day, amount, create)
+        async with undo.operation(undo.tap_id("f", message), "shop", user.id) as op:
+            await shop.set_day(day, amount, create)
+    except undo.Duplicate:
+        return
     except TemplateMissingError as exc:
         store.clear_awaiting(user.id)
         await message.answer(t["shop_no_template"].format(tab=escape(exc.tab)))
@@ -386,7 +390,7 @@ async def _save_amount(message: Message, t: dict[str, str], user: User, store: U
     await message.answer(
         t["shop_saved"].format(date=day.strftime("%d.%m.%Y"), amount=fmt_money(amount),
                                month_total=fmt_money(month_total)),
-        reply_markup=shop_saved_kb(t, _ymd(day)),
+        reply_markup=undo.with_undo(t, op, shop_saved_kb(t, _ymd(day))),
     )
 
 
@@ -417,7 +421,10 @@ async def _apply_adjustment(message: Message, t: dict[str, str], user: User, sto
     if await _ask_reason_if_sent(message, t, user, store, shop, pending, day, "adj", delta):
         return
     try:
-        old, new = await shop.adjust_day(day, delta)
+        async with undo.operation(undo.tap_id("f", message), "shop", user.id) as op:
+            old, new = await shop.adjust_day(day, delta)
+    except undo.Duplicate:
+        return
     except NegativeResultError as exc:
         await message.answer(t["shop_adj_negative"].format(current=fmt_money(exc.current)))
         return                                              # kutish davom etadi
@@ -449,7 +456,7 @@ async def _apply_adjustment(message: Message, t: dict[str, str], user: User, sto
     await message.answer(
         t["shop_adj_saved"].format(date=day.strftime("%d.%m.%Y"), old=fmt_money(old), change=change,
                                    new=fmt_money(new), month_total=fmt_money(month_total)),
-        reply_markup=shop_saved_kb(t, _ymd(day)),
+        reply_markup=undo.with_undo(t, op, shop_saved_kb(t, _ymd(day))),
     )
 
 
