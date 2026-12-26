@@ -16,6 +16,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.core.permissions import Role
+from app.keyboards.hubs import up
 from app.keyboards.callbacks import SmCb
 from app.locales.texts import get_texts, menu_texts
 from app.models import User
@@ -91,7 +92,7 @@ async def list_view(t: Dict[str, str], warehouse, page: int = 0):
         rows.append([_btn("⬅️", "list", i=(page - 1) % pages), _btn(f"{page + 1}/{pages}", "list", i=page),
                      _btn("➡️", "list", i=(page + 1) % pages)])
     rows.append([_btn(t["sm_btn_hidden"].format(n=n_hidden), "hid")])
-    rows.append([_btn(t["sm_btn_close"], "close")])
+    rows.append([up(t, "low"), _btn(t["sm_btn_close"], "close")])
     text = t["sm_list_title"].format(n=len(items)) if items else t["sm_list_empty"]
     return text, _kb(rows)
 

@@ -186,7 +186,7 @@ async def _lookup(message: Message, t: dict[str, str], user: User, state: FSMCon
     if len(cards) == 1:
         await message.answer(head + "\n\n" + cards[0], reply_markup=wkb.lookup_kb(t, 0))
         return "shown"
-    # bir nechta mahsulot: har bir karta alohida xabar — ixcham [📥] [📤] [✏️] [💰] [⚖️] qaysi tovarga tegishli aniq
+    # bir nechta mahsulot: har bir karta alohida xabar — tugmalari qaysi tovarga tegishli aniq
     await message.answer(head)
     for i, card in enumerate(cards):
         await message.answer(card, reply_markup=wkb.lookup_kb(t, i))

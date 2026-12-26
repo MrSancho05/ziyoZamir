@@ -127,7 +127,7 @@ def build_pdf(t: Dict[str, str], lang: str, rep: MonthReport, tz=None) -> bytes:
     sections = [{"heading": t["sr_summary"],
                  "headers": [t["fr_col_n"], t["sr_col_store"], t["sr_col_open"], t["sr_col_accrued"],
                              t["sr_col_paid"], t["sr_col_left"]],
-                 "rows": summary_rows or [["", t["sr_empty"], "", "", "", ""]],
+                 "rows": summary_rows or [["", t["srm_empty"], "", "", "", ""]],
                  "widths": [24, 175, 80, 80, 80, 100], "right_cols": (2, 3, 4, 5),
                  "total": ["", t["fr_total"], _money(sum(m.opening for m in rep.stores)), _money(rep.accrued),
                            _money(rep.paid), _money(rep.closing)]}]
@@ -145,10 +145,10 @@ def build_pdf(t: Dict[str, str], lang: str, rep: MonthReport, tz=None) -> bytes:
                                               left=_money(sm.closing), cur=cur),
             "headers": [t["fr_col_n"], t["fr_col_date"], t["fr_col_desc"], t["fr_col_who"], t["fr_col_purchase"],
                         t["fr_col_paid"], t["fr_col_status"]],
-            "rows": rows or [["", "", t["sr_empty"], "", "", "", ""]],
+            "rows": rows or [["", "", t["srm_empty"], "", "", "", ""]],
             "widths": [24, 62, 170, 80, 70, 66, 67], "right_cols": (4, 5),
             "total": ["", t["fr_total"], "", "", _money(sm.accrued), _money(sm.paid), ""]})
-    return build_exec_pdf(t["sr_title"].format(month=mname, year=rep.year),
+    return build_exec_pdf(t["srm_title"].format(month=mname, year=rep.year),
                           t["sr_sub"].format(month=mname, year=rep.year), kpis=kpis, sections=sections, tz=tz,
                           page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"),
                           footer_note=t["sr_note"].format(left=_money(rep.closing), cur=cur))
@@ -166,7 +166,7 @@ async def send_month_report(bot, repo, debts, year: int, month: int, tz=None, on
         delivered = await send_to_bosses(
             bot, repo, lambda t, lang: caption(t, lang, rep),
             document=lambda t, lang: (build_pdf(t, lang, rep, tz), name,
-                                      t["sr_title"].format(month=month_name(lang, month), year=year)))
+                                      t["srm_title"].format(month=month_name(lang, month), year=year)))
     logger.info("📑 Oylik qarzlar hisoboti %s yuborildi (%d do'kon), bosslar: %d", name, len(rep.stores), delivered)
     return delivered
 

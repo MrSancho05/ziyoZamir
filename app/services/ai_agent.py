@@ -812,7 +812,7 @@ class AIAgent:
                  {"kind": kind, "product": {"type": S, "description": "Mahsulot yoki izoh (ixtiyoriy)"}, "date": day},
                  ["kind"], _writer(Permission.MANAGE_WAREHOUSE), self._t_find),
             # ---- yozish: faqat qoralama, foydalanuvchi ✅ bosadi ----
-            Tool("draft_inflow", "📥 Kirim (Приход) qoralamasi (har bir mahsulot uchun alohida chaqiring). Miqdor "
+            Tool("draft_inflow", "➕ Kirim (Приход) qoralamasi (har bir mahsulot uchun alohida chaqiring). Miqdor "
                  "dona/birlikda yoki karobkada (unit_mode=box). Narx aytilmasa — oxirgi narx olinadi; «narxsiz» "
                  "deyilsa — 0.",
                  {"product": product, "quantity": {"type": N, "description": "Miqdor"},
@@ -827,7 +827,7 @@ class AIAgent:
                   "new_product": {"type": S, "description": "Botning ichki maydoni — bo'sh qoldiring"}},
                  ["product", "quantity"], _writer(Permission.MANAGE_WAREHOUSE, Permission.RECORD_OPS),
                  self._w_inflow, True),
-            Tool("draft_outflow", "📤 Chiqim (Расход) qoralamasi: qoldiq tekshiriladi (har bir mahsulot uchun "
+            Tool("draft_outflow", "➖ Chiqim (Расход) qoralamasi: qoldiq tekshiriladi (har bir mahsulot uchun "
                  "alohida chaqiring).",
                  {"product": product, "quantity": {"type": N, "description": "Miqdor (birlikda)"},
                   "recipient": {"type": S, "description": "Oluvchi usta (Справочник «Мастера» dagi nomga "
@@ -3592,7 +3592,7 @@ class AIAgent:
         if role == Role.BOSS:
             rights = ("ROLE = BOSS: full analytics (stock, valuations, deficits, unpriced items, new products, "
                       "store and other expenses, attendance, payroll, store debts, store statements, business "
-                      "advice) AND may record operations: 📥 inflow (draft_inflow), 📤 outflow (draft_outflow), "
+                      "advice) AND may record operations: ➕ inflow (draft_inflow), ➖ outflow (draft_outflow), "
                       "🥗 food expense (draft_shop_expense, mode=add; food_entries / draft_food_entry_change), "
                       "🏪 store credit purchase (draft_store_purchase), ✅ debt payment / closing "
                       "(draft_store_payment, draft_close_debt, draft_settle_all_debts), 🏪 supplier stores and the "
@@ -3604,7 +3604,7 @@ class AIAgent:
                       "Storekeeper does it. " + common)
         elif role == Role.STOREKEEPER:
             rights = ("ROLE = STOREKEEPER (Sklad nazoratchisi): exactly the storekeeper's buttons by voice/text — "
-                      "📥 inflow (draft_inflow), 📤 outflow (draft_outflow), product catalog (draft_new_product, "
+                      "➕ inflow (draft_inflow), ➖ outflow (draft_outflow), product catalog (draft_new_product, "
                       "draft_rename_product, draft_delete_product, create_product_category, draft_directory), stock "
                       "adjustment and prices (draft_stock_adjustment, draft_set_price), product details — unit, "
                       "category, min norm, box size (draft_edit_product_details), categories rename/delete "
@@ -3617,7 +3617,7 @@ class AIAgent:
                       "NOT allowed: the Dashboard, store debt balances and payments, closing debts, attendance analytics, payroll "
                       "reports, period finance reports, user management — politely say the Admin or the Boss does it. " + common)
         elif role == Role.MASTER:
-            rights = ("ROLE = MASTER (Usta): ONLY three things, exactly like the master's buttons: 📤 take materials "
+            rights = ("ROLE = MASTER (Usta): ONLY three things, exactly like the master's buttons: ➖ take materials "
                       "for HIMSELF (draft_outflow — the recipient is ALWAYS the master himself, never ask who), 📦 stock "
                       "left (search_products / low_stock_products / products_in_category; NEVER mention prices or "
                       "values), 📋 his own taken items (my_outflows). Everything else (inflow, prices, expenses, debts, "

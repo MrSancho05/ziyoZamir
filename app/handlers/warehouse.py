@@ -1,18 +1,20 @@
-"""📥 Kirim / 📤 Chiqim ("savat" usulida) va 📦 Mahsulotlar katalogi. FAQAT admin va sklad nazoratchisi.
+"""➕ Kirim / ➖ Chiqim (bitta savol — bitta ekran) va 📋 Mahsulotlar katalogi.
 
-Kirim:  mahsulot -> (karobka/dona) -> miqdor -> narx -> do'kon -> savat
-Chiqim: mahsulot (qoldiq ko'rsatiladi) -> miqdor -> oluvchi -> buyurtma/sex -> savat
-Savat:  ➕ Yana qo'shish | 🗑 O'chirish | ✅ Tasdiqlash | ❌ Bekor qilish  -> bitta so'rov bilan jadvalga yoziladi.
-Narx:   haqiqiy narx (> 0), 1 bosishda "💰 Oxirgi narx" yoki "⏳ Narxi keyin kiritiladi" (jadvalda sariq qator,
-        keyin 📦 Mahsulotlar -> 💰 Narxi yo'q tovarlar orqali 1 bosishda to'ldiriladi).
-Kategoriyalar: umumiy ro'yxat (🏷 Kategoriyalar), yangi mahsulotga avtomatik tavsiya (🤖).
+Kirim:  mahsulot (nomi yoziladi / ⚡ tezkor tugma) -> miqdor -> do'kon -> narx (ixtiyoriy) -> karta -> ✅
+Chiqim: mahsulot (qoldig'i bilan) -> miqdor -> kimga -> karta -> ✅
+Ma'lum bo'lgan qadam so'ralmaydi: «Samadga 2 pachka skoba» — darhol karta (`_next`).
+Karta:  ✅ Saqlash | ✏️ O'zgartirish | ➕ Yana mahsulot | 📅 sana | ❌  -> bitta so'rov bilan jadvalga yoziladi.
+Narx:   haqiqiy narx, 1 bosishda "💰 Oxirgi narx" yoki o'tkazib yuborish (jadvalda sariq qator, keyin
+        📋 Mahsulotlar -> 💰 Narxi yo'q tovarlar orqali 1 bosishda to'ldiriladi).
+Katalogda yo'q tovar (Kirim): faqat o'lchovi so'raladi — saqlashda katalogga qo'shiladi va kirim yoziladi.
 """
 from __future__ import annotations
 
 import logging
 import math
+import re
 import secrets
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional
 
@@ -27,6 +29,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from app.config import Settings
 from app.core.permissions import Permission, Role, has_permission
 from app.filters.permission import HasPermission
+from app.keyboards.hubs import do
 from app.keyboards import warehouse as kb
 from app.keyboards.callbacks import WhCb
 from app.locales.texts import all_texts, get_texts, menu_texts
@@ -38,14 +41,17 @@ from app.services.i18n_names import script_conflict
 from app.services.i18n_names import (localize_product_name, localize_unit,
                                      pn, pu)
 from app.services.categories import examples as cat_examples
+from app.services.categories import group_key as cat_group
 from app.services.categories import label as cat_label
 from app.services.categories import suggest as suggest_category
 from app.services import product_clean as PQ
+from app.services.resolve import is_food
 from app.services.search import exact_match, normalize
 from app.services.warehouse import (
     ADJ_IN_NOTE,
     ADJ_OUT_NOTE,
     MASTER,
+    NO_STORE,
     RECIPIENT,
     UNIT_KIND,
     SUPPLIER,
@@ -59,6 +65,7 @@ from app.services.warehouse import (
     Product,
     WarehouseService,
     clean_text,
+    is_no_store,
     parse_number,
 )
 from app.storage.memory import UserStore
@@ -68,20 +75,23 @@ logger = logging.getLogger(__name__)
 router = Router(name="warehouse")
 
 FLOW_IN, FLOW_OUT = "in", "out"
-# 👷 Usta faqat 📤 Chiqim bosqichlarini bosa oladi (yangi mahsulot, Kirim, tahrirlash, narx — yo'q)
+# 👷 Usta faqat ➖ Chiqim bosqichlarini bosa oladi (yangi mahsulot, Kirim, tahrirlash, narx — yo'q)
 MASTER_ACTIONS = {"cat", "cats", "pg", "p", "more", "rm", "dl", "cart", "save", "cancel", "back", "who", "whonew",
-                  "skip", "pur", "qall", "qre", "srch", "noop", "krm", "krs", "krc"}
+                  "skip", "pur", "qall", "qre", "srch", "noop", "krm", "krs", "krc", "krl", "sec", "all", "q", "mode",
+                  "ch", "chi", "chf", "day", "dy"}
 
 
 class WarehouseAccess(BaseFilter):
-    """Admin va sklad nazoratchisi — hammasi. Usta (MAKE_OUTFLOW) — faqat ochiq 📤 Chiqim jarayoni."""
+    """Admin va sklad nazoratchisi — hammasi. Usta (MAKE_OUTFLOW) — faqat ochiq ➖ Chiqim jarayoni."""
 
     async def __call__(self, event, user: Optional[User] = None, state: Optional[FSMContext] = None) -> bool:
         role = user.role if user is not None else None
         if has_permission(role, Permission.MANAGE_WAREHOUSE):
             return True
         if has_permission(role, Permission.RECORD_OPS):
-            # 👔 Boss: 📥 Kirim / 📤 Chiqim tugmalari va shu ochiq jarayonning barcha bosqichlari
+            # 👔 Boss: ➕ Kirim / ➖ Chiqim tugmalari va shu ochiq jarayonning barcha bosqichlari
+            if isinstance(event, CallbackQuery) and str(event.data or "").startswith("wh:go:"):
+                return True                       # «➕ Yana kirim» / «➖ Yana chiqim»
             if isinstance(event, Message) and event.text in (all_texts("btn_inflow") | all_texts("btn_outflow")):
                 return True
             return state is not None and (await state.get_data()).get("flow") in (FLOW_IN, FLOW_OUT)
@@ -104,12 +114,14 @@ router.callback_query.filter(WarehouseAccess())
 
 PAGE_SIZE = 10
 FLOW_IN, FLOW_OUT, FLOW_REN, FLOW_DEL = "in", "out", "ren", "del"
+FLOW_ADJ, FLOW_CARD = "adj", "card"          # 🔄 qoldiqni to'g'rilash, 🔎 mahsulot kartasi
 
 
 class WhSt(StatesGroup):
     search = State()
-    mode = State()
     qty = State()
+    new_unit = State()       # 🆕 katalogda yo'q tovar: o'lchovi tanlanmoqda
+    day = State()            # 📅 boshqa sana
     price = State()
     who = State()
     purpose = State()
@@ -131,7 +143,7 @@ class WhSt(StatesGroup):
     ed_min = State()         # ✏️ yangi Мин. норматив kutilmoqda
     over = State()           # 📤 qoldiqdan ko'p chiqim: tanlov kutilmoqda
     seq_price = State()      # 💰 narxlarni birma-bir kiritish
-    kir_pack = State()       # 📥 Kirim davomida karobkadagi miqdorni o'zgartirish
+    kir_pack = State()       # ➕ Kirim davomida karobkadagi miqdorni o'zgartirish
     ed_pack = State()        # ✏️ karobkadagi miqdor (В упаковке)
     ed_price = State()       # ✏️ 💰 narxni belgilash / o'zgartirish
     ed_adj = State()         # ⚖️ qoldiqni to'g'rilash: +N / -N kutilmoqda
@@ -170,31 +182,61 @@ async def _show(target: Message, text: str, markup: Optional[InlineKeyboardMarku
 
 def _title(t: Dict[str, str], flow: str) -> str:
     return {FLOW_IN: t["wh_title_in"], FLOW_OUT: t["wh_title_out"],
-            FLOW_REN: t["wh_pm_pick_rename"], FLOW_DEL: t["wh_pm_pick_delete"]}.get(flow, "")
+            FLOW_REN: t["wh_pm_pick_rename"], FLOW_DEL: t["wh_pm_pick_delete"],
+            FLOW_ADJ: t["wh_title_adj"], FLOW_CARD: t["wh_title_card"]}.get(flow, "")
+
+
+def _today(warehouse: Any) -> date:
+    fn = getattr(warehouse, "today", None)
+    return fn() if fn is not None else date.today()
+
+
+def _day(data: Dict[str, Any], today: date) -> date:
+    """📅 Karta sanasi: tanlanmagan bo'lsa — bugun."""
+    return date.fromisoformat(data["day"]) if data.get("day") else today
 
 
 def _who_kind(flow: str) -> str:
     return SUPPLIER if flow == FLOW_IN else RECIPIENT
 
 
-def _cart_text(t: Dict[str, str], flow: str, cart: List[Dict[str, Any]], pay: str = "") -> str:
-    """pay — 📥 Kirim: 'credit' (💳 Долг ga ham) | 'cash' (💵 naqd) | '' (kuzatiladigan do'kon yo'q)."""
+def _who_text(t: Dict[str, str], flow: str, who: str) -> str:
+    if flow == FLOW_IN and (not who or is_no_store(who)):
+        return t["wh_store_cash" if who else "wh_store_later"]
+    return escape(who)
+
+
+def _day_text(t: Dict[str, str], day: Optional[date], today: Optional[date]) -> str:
+    if day is None or today is None:
+        return ""
+    shown = day.strftime("%d.%m.%Y")
+    key = {0: "wh_card_today", 1: "wh_card_yest"}.get((today - day).days)
+    return t["wh_card_date"].format(date=t[key].format(date=shown) if key else shown)
+
+
+def _cart_text(t: Dict[str, str], flow: str, cart: List[Dict[str, Any]], pay: str = "", day: Optional[date] = None,
+               today: Optional[date] = None) -> str:
+    """Tasdiqlash kartasi. pay — ➕ Kirim: 'credit' (💳 qarzga ham) | 'cash' (💵 naqd) | '' (kuzatilmaydi)."""
     if not cart:
         return t["wh_cart_empty"]
-    lines = [_title(t, flow), "", t["wh_cart_title"].format(count=len(cart))]
+    one = len(cart) == 1
+    lines = [_title(t, flow), ""] + ([] if one else [t["wh_cart_title"].format(count=len(cart))])
     total = 0.0
     used: Dict[str, float] = {}
     for i, it in enumerate(cart, start=1):
         name, unit = pn(t, it["name"]), pu(t, it["unit"])
+        head = "📦" if one else f"{i}."
+        box = f" ({_n(it['boxes'])} {t['wh_unit_box']})" if it.get("boxes") else ""
+        new = f" · {t['wh_card_new']}" if it.get("new") else ""
+        who = _who_text(t, flow, it.get("who") or "")
         if flow == FLOW_IN:
-            box = f" ({_n(it['boxes'])} {t['wh_unit_box']})" if it.get("boxes") else ""
             if it.get("price"):
                 amount = it["qty"] * it["price"]
                 total += amount
                 cost = f" × {_n(it['price'])} = <b>{_n(amount)}</b>"
             else:
                 cost = f" · {t['wh_price_later_mark']}"
-            lines.append(f"{i}. <b>{name}</b> — {_n(it['qty'])} {unit}{box}{cost}\n    🏪 {escape(it['who'])}")
+            lines.append(f"{head} <b>{name}</b> — {_n(it['qty'])} {unit}{box}{cost}{new}\n    🏪 {who}")
         else:
             key = it["name"].casefold()
             used[key] = used.get(key, 0.0) + it["qty"]
@@ -202,9 +244,12 @@ def _cart_text(t: Dict[str, str], flow: str, cart: List[Dict[str, Any]], pay: st
             if it.get("stock") is not None and used[key] > it["stock"]:
                 warn = f" {t['wh_over_stock']}"
             purpose = f" · 🛠 {escape(it['purpose'])}" if it.get("purpose") else ""
-            lines.append(f"{i}. <b>{name}</b> — {_n(it['qty'])} {unit}{warn}\n    👷 {escape(it['who'])}{purpose}")
+            lines.append(f"{head} <b>{name}</b> — {_n(it['qty'])} {unit}{box}{warn}\n    👷 {who}{purpose}")
+    if day is not None:
+        lines.append(_day_text(t, day, today))
     if flow == FLOW_IN:
-        lines += ["", t["wh_cart_total"].format(total=_n(total))]
+        if total:
+            lines += ["", t["wh_cart_total"].format(total=_n(total))]
         later = sum(1 for it in cart if not it.get("price"))
         if later:
             lines.append(t["wh_cart_unpriced"].format(count=later))
@@ -219,7 +264,7 @@ async def _cart_pay(warehouse, data: Dict[str, Any]) -> tuple:
     from app.services.arrival_debt import tracked_store
     debts = getattr(warehouse, "debts", None)
     tracked = False
-    for who in {it["who"] for it in data.get("cart", [])}:
+    for who in {it["who"] for it in data.get("cart", []) if it.get("who")}:
         try:
             tracked = tracked or bool(await tracked_store(debts, who))
         except Exception:
@@ -234,19 +279,23 @@ async def _show_cart(target: Message, t: Dict[str, str], state: FSMContext, edit
     cart = data.get("cart", [])
     # savat ko'rinib turganda keyingi mahsulot nomini darhol yozish mumkin
     await state.set_state(WhSt.search)
-    await state.update_data(view="cart", cur=None)
+    await state.update_data(view="cart", cur=None, fix_i=None)
     flow = data.get("flow", FLOW_IN)
     credit, pay = None, ""
     if flow == FLOW_IN and cart:
         on, tracked = await _cart_pay(warehouse, data)
-        credit = on if tracked or not data.get("lite") else None
+        named = any(it.get("who") and not is_no_store(it["who"]) for it in cart)
+        credit = on if tracked or named else None
         pay = "credit" if on else "cash" if tracked else ""
-    await _show(target, _cart_text(t, flow, cart, pay), kb.cart_kb(t, bool(cart), credit), edit)
+    today = _today(warehouse)
+    day = _day(data, today)
+    await _show(target, _cart_text(t, flow, cart, pay, day, today),
+                kb.cart_kb(t, bool(cart), credit, ago=(today - day).days), edit)
 
 
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "crd"))
 async def toggle_credit(callback: CallbackQuery, t: Dict[str, str], state: FSMContext, warehouse=None) -> None:
-    """📥 Kirim: 💳 qarzga (har bir do'kon bo'yicha «Долги магазинам» ga ham) <-> 💵 naqd (faqat Приход)."""
+    """➕ Kirim: 💳 qarzga (har bir do'kon bo'yicha «Долги магазинам» ga ham) <-> 💵 naqd (faqat Приход)."""
     data = await state.get_data()
     if data.get("flow") != FLOW_IN:
         await callback.answer(t["wh_expired"], show_alert=True)
@@ -256,8 +305,37 @@ async def toggle_credit(callback: CallbackQuery, t: Dict[str, str], state: FSMCo
     await _show_cart(callback.message, t, state, edit=True, warehouse=warehouse)
 
 
-async def _show_categories(target: Message, t: Dict[str, str], state: FSMContext,
-                           warehouse: WarehouseService, edit: bool) -> None:
+async def _labels(t: Dict[str, str], warehouse: WarehouseService, data: Dict[str, Any], names: List[str]) -> List[str]:
+    """Mahsulot tugmalari; ➖ Chiqimda — hozirgi qoldig'i bilan: «Skoba F15 (12)»."""
+    shown = loc_names(t, names)
+    if data.get("flow") != FLOW_OUT:
+        return shown
+    stock = {p.name: p.stock for p in await warehouse.catalog()}
+    return [f"{kb.short(lbl, 22)} ({_n(max(_available(data, {'name': n, 'stock': stock.get(n, 0)}), 0))})"
+            for lbl, n in zip(shown, names)]
+
+
+async def _show_start(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                      edit: bool) -> None:
+    """1-qadam: nomini yozing / ayting + ⚡ eng ko'p ishlatiladigan tovarlar (bo'lim tanlash shart emas)."""
+    data = await state.get_data()
+    flow = data.get("flow", FLOW_IN)
+    try:
+        names = [p.name for p in await warehouse.top_products(FLOW_OUT if flow == FLOW_OUT else FLOW_IN)]
+        labels = await _labels(t, warehouse, data, names)
+    except Exception:
+        logger.exception("Katalogni o'qib bo'lmadi")
+        await target.answer(t["error"])
+        return
+    await state.set_state(WhSt.search)
+    await state.update_data(opts=names, view="pick", cur=None, fix_i=None, alt_new=None)
+    ask = t[{FLOW_IN: "wh_ask_in", FLOW_OUT: "wh_ask_out"}.get(flow, "wh_ask_other")]
+    await _show(target, f"{_title(t, flow)}\n\n{ask}", kb.start_kb(t, labels, len(data.get("cart", []))), edit)
+
+
+async def _show_sections(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                         edit: bool) -> None:
+    """📂 Bo'limlar (ixtiyoriy): lotin / kirill takrorlari bitta tugma."""
     data = await state.get_data()
     try:
         cats = await warehouse.all_categories()
@@ -267,23 +345,27 @@ async def _show_categories(target: Message, t: Dict[str, str], state: FSMContext
         return
     await state.set_state(WhSt.search)
     await state.update_data(cats=cats, view="pick")
-    text = f"{_title(t, data.get('flow', FLOW_IN))}\n\n{t['wh_pick'] if cats else t['wh_no_cats']}"
-    labels = [cat_label(c, _lang(t)) for c in cats]
-    flow = data.get("flow", FLOW_IN)
-    await _show(target, text, kb.categories_kb(t, labels, len(data.get("cart", [])),
-                                               kromka=flow in (FLOW_IN, FLOW_OUT)), edit)
+    text = f"{_title(t, data.get('flow', FLOW_IN))}\n\n{t['wh_cats_title'] if cats else t['wh_no_cats']}"
+    await _show(target, text, kb.categories_kb(t, [cat_label(c, _lang(t)) for c in cats]), edit)
 
 
-async def _show_products_page(target: Message, t: Dict[str, str], state: FSMContext, page: int) -> None:
+async def _show_products_page(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                              page: int) -> None:
     data = await state.get_data()
     opts: List[str] = data.get("opts", [])
     pages = max(1, math.ceil(len(opts) / PAGE_SIZE))
     page = min(max(page, 0), pages - 1)
     chunk = opts[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]
-    cats = data.get("cats", [])
-    cat = cats[data.get("cat", 0)] if cats and data.get("cat", 0) < len(cats) else ""
-    text = t["wh_pick_cat"].format(cat=escape(cat_label(cat, _lang(t))), page=page + 1, pages=pages)
-    await _show(target, text, kb.products_kb(t, loc_names(t, chunk), page, pages, offset=page * PAGE_SIZE), True)
+    if data.get("cat") is None:                              # 📋 hamma mahsulotlar
+        text = t["wh_all_title"].format(n=len(opts)) + " · " + t["wh_page"].format(page=page + 1, pages=pages)
+    else:
+        cats = data.get("cats", [])
+        cat = cats[data["cat"]] if data["cat"] < len(cats) else ""
+        text = t["wh_pick_cat"].format(cat=escape(cat_label(cat, _lang(t))), page=page + 1, pages=pages)
+    text = f"{_title(t, data.get('flow', FLOW_IN))}\n\n{text}"
+    await _show(target, text, kb.products_kb(t, await _labels(t, warehouse, data, chunk), page, pages,
+                                             offset=page * PAGE_SIZE,
+                                             back="cats" if data.get("cat") is None else "sec"), True)
 
 
 # ---------------- menyu tugmasi bosilganda: ochiq jarayon to'xtatiladi ----------------
@@ -295,14 +377,17 @@ async def leave_on_menu(message: Message, state: FSMContext) -> None:
 
 # ---------------- kirish nuqtalari ----------------
 async def _open_flow(message: Message, t: Dict[str, str], user: User, state: FSMContext, store: UserStore,
-                     warehouse: WarehouseService, flow: str) -> None:
+                     warehouse: WarehouseService, flow: str, edit: bool = False,
+                     pre: Optional[Dict[str, Any]] = None) -> None:
+    """pre — oldindan ma'lum javoblar ({"who": do'kon}): shu qadamlar so'ralmaydi."""
     await state.clear()
-    store.clear_awaiting(user.id)          # do'kon xarajati summasi kutilayotgan bo'lsa bekor qilinadi
-    # 👷 usta: «➕ yangi mahsulot», «📥 Kirimga o'tish», «➕ yangi kromka» tugmalari ko'rinmaydi
+    if store is not None:
+        store.clear_awaiting(user.id)      # do'kon xarajati summasi kutilayotgan bo'lsa bekor qilinadi
+    # 👷 usta: «➕ yangi mahsulot», «➕ Kirimga o'tish», «➕ yangi kromka» tugmalari ko'rinmaydi
     lite = not (has_permission(user.role, Permission.MANAGE_WAREHOUSE)
                 or has_permission(user.role, Permission.RECORD_OPS))
-    await state.update_data(flow=flow, cart=[], lite=lite)
-    await _show_categories(message, t, state, warehouse, edit=False)
+    await state.update_data(flow=flow, cart=[], lite=lite, pre=dict(pre or {}))
+    await _show_start(message, t, state, warehouse, edit=edit)
 
 
 @router.message(F.text.in_(all_texts("btn_inflow")))
@@ -321,7 +406,8 @@ async def open_outflow(message: Message, t: Dict[str, str], user: User, state: F
 async def open_products(message: Message, t: Dict[str, str], user: User, state: FSMContext,
                         store: UserStore) -> None:
     await state.clear()
-    store.clear_awaiting(user.id)
+    if store is not None:
+        store.clear_awaiting(user.id)
     await message.answer(t["wh_pm_title"], reply_markup=kb.pm_menu_kb(t))
 
 
@@ -340,7 +426,7 @@ async def pm_action(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, s
         await _show(callback.message, t["wh_np_name"], kb.cancel_kb(t), True)
     else:
         await state.update_data(flow=FLOW_REN if callback_data.k == "ren" else FLOW_DEL, cart=[])
-        await _show_categories(callback.message, t, state, warehouse, edit=True)
+        await _show_start(callback.message, t, state, warehouse, edit=True)
     await callback.answer()
 
 
@@ -348,15 +434,39 @@ async def pm_action(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, s
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "cats"))
 async def back_to_categories(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
                              warehouse: WarehouseService) -> None:
-    await _show_categories(callback.message, t, state, warehouse, edit=True)
+    await _show_start(callback.message, t, state, warehouse, edit=True)
     await callback.answer()
 
 
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "more"))
 async def add_more(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
                    warehouse: WarehouseService) -> None:
-    await _show_categories(callback.message, t, state, warehouse, edit=True)
+    await _show_start(callback.message, t, state, warehouse, edit=True)
     await callback.answer()
+
+
+@router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "sec"))
+async def open_sections(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
+                        warehouse: WarehouseService) -> None:
+    await callback.answer()
+    await _show_sections(callback.message, t, state, warehouse, edit=True)
+
+
+@router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "all"))
+async def all_products(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
+                       warehouse: WarehouseService) -> None:
+    """📋 Hamma mahsulotlar: alifbo tartibida, takrorsiz."""
+    try:
+        names = {normalize(p.name): p.name for p in await warehouse.catalog()}
+    except Exception:
+        logger.exception("Katalogni o'qib bo'lmadi")
+        await callback.answer(t["error"], show_alert=True)
+        return
+    ordered = sorted(names.values(), key=lambda n: localize_product_name(n, _lang(t)).casefold())
+    await state.set_state(WhSt.search)
+    await state.update_data(opts=ordered, cat=None, view="pick")
+    await callback.answer()
+    await _show_products_page(callback.message, t, state, warehouse, 0)
 
 
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "cat"))
@@ -369,7 +479,7 @@ async def pick_category(callback: CallbackQuery, callback_data: WhCb, t: Dict[st
         return
     if cats[callback_data.i] == kromka.CATEGORY and data.get("flow") in (FLOW_IN, FLOW_OUT):
         await callback.answer()
-        await _krm_sizes(callback.message, t, state, edit=True)
+        await _krm_sizes(callback.message, t, state, edit=True, warehouse=warehouse)
         return
     try:
         names = [p.name for p in await warehouse.products_in(cats[callback_data.i])]
@@ -385,13 +495,13 @@ async def pick_category(callback: CallbackQuery, callback_data: WhCb, t: Dict[st
         await _show(callback.message, t["wh_cat_empty"].format(cat=escape(cat_label(cats[callback_data.i], _lang(t)))),
                     kb.search_kb(t, [], flow in (FLOW_IN, FLOW_OUT) and not data.get("lite")), True)
         return
-    await _show_products_page(callback.message, t, state, 0)
+    await _show_products_page(callback.message, t, state, warehouse, 0)
 
 
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "pg"))
-async def products_page(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str],
-                        state: FSMContext) -> None:
-    await _show_products_page(callback.message, t, state, callback_data.i)
+async def products_page(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str], state: FSMContext,
+                        warehouse: WarehouseService) -> None:
+    await _show_products_page(callback.message, t, state, warehouse, callback_data.i)
     await callback.answer()
 
 
@@ -421,13 +531,20 @@ async def search_text(message: Message, t: Dict[str, str], state: FSMContext,
 
     # uch yozuvda: kanonik (rus), o'zbek lotin va kirill ko'rinishi — kanonik nomga qaytadi
     exact = PQ.exact(query, names)                   # 🧹 «Mix mahsuloti», «Salaska 50dan»
-    if exact:
-        await state.update_data(opts=[exact])
-        await _pick(message, t, state, warehouse, exact, edit=False)
-        return
-
-    hits = PQ.partial(query, names)
+    hits = [] if exact else PQ.partial(query, names)
     allow_new = flow in (FLOW_IN, FLOW_OUT) and not data.get("lite")
+    if not exact and not hits and flow in (FLOW_IN, FLOW_OUT):
+        found = await _phrase(warehouse, flow, query, names)          # «Samadga 2 pachka skoba»
+        if found is not None:
+            exact, hits, query, known = found
+            await state.update_data(q=query, pre={**(data.get("pre") or {}), **known})
+            if flow != FLOW_IN and not exact and not hits:
+                hits = PQ.similar(query, names, limit=3)
+    if exact or len(hits) == 1:                      # bitta aniq mos keldi — to'g'ri miqdorga
+        name = exact or hits[0]
+        await state.update_data(opts=[name], alt_new=None if exact or flow != FLOW_IN else PQ.new_name(query) or query)
+        await _pick(message, t, state, warehouse, name, edit=False)
+        return
     if hits:
         hits = hits[:8]
         text = t["wh_results"].format(query=escape(query))
@@ -435,6 +552,9 @@ async def search_text(message: Message, t: Dict[str, str], state: FSMContext,
         hits = PQ.similar(query, names, limit=3)
         query = PQ.new_name(query) or query              # ➕ yangi mahsulot toza nom bilan
         await state.update_data(q=query)
+        if not hits and flow == FLOW_IN and allow_new:
+            await _start_new(message, t, state, warehouse, query, edit=False)      # 🆕 bir qadamda qo'shib kirim
+            return
         if not hits and allow_new:
             # hech narsa topilmadi: shu nom bilan darhol yangi mahsulot qo'shishni taklif qilamiz
             await state.update_data(opts=[])
@@ -442,7 +562,138 @@ async def search_text(message: Message, t: Dict[str, str], state: FSMContext,
             return
         text = (t["wh_did_you_mean"] if hits else t["wh_not_found"]).format(query=escape(query))
     await state.update_data(opts=hits)
-    await message.answer(text, reply_markup=kb.search_kb(t, loc_names(t, hits), allow_new, query))
+    await message.answer(text, reply_markup=kb.search_kb(t, await _labels(t, warehouse, data, hits), allow_new and (flow == FLOW_IN or not hits), query))
+
+
+# ---------------- bitta gapda: «Samadga 2 pachka skoba», «Mobaksdan 5 ta petlya» ----------------
+BOX_WORDS = ("pachka", "karobka", "quti", "upakovka", "пачка", "пачки", "пачек", "коробка", "коробки", "каробка", "қути",
+             "упаковка", "упаковки", "уп", "blok", "блок")
+_UNIT_WORDS = BOX_WORDS + ("ta", "dona", "донa", "дона", "та", "шт", "штук", "штуки", "kg", "кг", "kilo", "кило", "metr",
+                           "метр", "метров", "m", "м", "litr", "литр", "л", "l", "rulon", "рулон", "qop", "қоп", "list",
+                           "лист", "juft", "пара")
+_DONE_WORDS = re.compile(r"\b(berdim|berildi|berdik|chiqdi|chiqim|oldi|olib\s+ketdi|ketdi|kirim|keldi|oldik|oldim|olindi|"
+                         r"бердим|берилди|чиқим|олди|кирим|келди|олдик|приход|расход|пришло|выдал\w*|взял\w*)\b", re.I)
+_NUM_WORD = re.compile(r"\d+(?:[.,]\d+)?")
+_TO, _FROM = ("ga", "ka", "qa", "га", "ка", "қа"), ("dan", "дан")
+
+
+_PRICE_TAIL = re.compile(r"\s+(\d{3,}(?:[ .,]\d{3})*)\s*(?:so.?m\w*|сўм\w*|сум\w*|uzs)?(?:\s*(?:dan|дан))?\s*$", re.I)
+
+
+async def _phrase(warehouse: WarehouseService, flow: str, text: str, names: List[str]):
+    """`_phrase_core` + ➕ Kirimda oxiridagi 1 birlik narxi: «Mobaksdan 10 ta petlya 5000» (aynan yozilgan summa).
+    Avval to'liq matn sinaladi — raqami bor tovar nomi narx deb olinmaydi."""
+    found = await _phrase_core(warehouse, flow, text, names)
+    m = _PRICE_TAIL.search(text) if flow == FLOW_IN and not (found and (found[0] or found[1])) else None
+    p = money_input.parse_uzs(m.group(1)) if m else None
+    if p is None or p.status != money_input.OK:
+        return found
+    cut = await _phrase_core(warehouse, flow, text[:m.start()], names)
+    if cut is None or not cut[3].get("qty"):
+        return found
+    return cut[0], cut[1], cut[2], {**cut[3], "price": float(p.amount)}
+
+
+async def _phrase_core(warehouse: WarehouseService, flow: str, text: str, names: List[str]):
+    """(aniq mos nom, nomzodlar, tovar so'zi, {qty, unit, who}) yoki None — matnda miqdor ham, ism ham yo'q."""
+    words = _DONE_WORDS.sub(" ", text).split()
+    known: Dict[str, Any] = {}
+    ends = _TO if flow == FLOW_OUT else _FROM
+    shop = 2 if len(words) > 2 and re.match(r"(do.?kon|дўкон|докон|магазин)", words[1], re.I) else 1
+    if len(words) > shop and words[shop - 1].casefold().endswith(ends):
+        try:
+            from app.services.arrival_debt import tracked_store
+            who = await tracked_store(getattr(warehouse, "debts", None), re.sub(r"(dan|дан)$", "", words[0], flags=re.I)) \
+                if flow == FLOW_IN else ""
+            if not who:
+                who, _similar = await warehouse.resolve_name(_who_kind(flow), " ".join(words[:shop]))
+        except Exception:
+            logger.exception("Ismni aniqlab bo'lmadi")
+            who = None
+        if who:
+            known["who"], words = who, words[shop:]
+    spots = [i for i, w in enumerate(words) if _NUM_WORD.fullmatch(w) and parse_number(w)]
+
+    def unit_at(i: int) -> str:
+        w = words[i + 1].strip(".,").casefold() if i + 1 < len(words) else ""
+        return w if w in _UNIT_WORDS else ""
+    spots.sort(key=lambda i: (not unit_at(i), i))               # «2 pachka» — «F 15» dan oldin
+    best = None
+    for i in spots or [None]:
+        unit = unit_at(i) if i is not None else ""
+        rest = " ".join(words if i is None else words[:i] + words[i + (2 if unit else 1):])
+        if len(rest.replace(" ", "")) < 2:
+            continue
+        found = {**known, **({"qty": parse_number(words[i]), "unit": unit} if i is not None else {})}
+        exact = PQ.exact(rest, names)
+        hits = [] if exact else PQ.partial(rest, names)
+        if exact or hits:
+            return exact, hits, rest, found
+        best = best or (None, [], rest, found)
+    return best if best and best[3] else None
+
+
+# ---------------- 🆕 katalogda yo'q tovar: bir qadamda qo'shish + kirim ----------------
+async def _start_new(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService, name: str,
+                     edit: bool) -> None:
+    name = clean_text(name, 100)
+    name = name[:1].upper() + name[1:]                       # «zanjir» -> «Zanjir»
+    pre = dict((await state.get_data()).get("pre") or {})
+    cur = {"name": name, "unit": "", "pack": 1.0, "stock": 0.0, "mode": "unit", "new": True, "purpose": ""}
+    if pre.get("unit"):
+        try:
+            cur["unit"] = await warehouse.canonical_unit(pre["unit"]) or ""       # «5 kg qum» — o'lchov aytilgan
+        except Exception:
+            logger.exception("Birlikni aniqlab bo'lmadi")
+    if pre.get("qty"):
+        cur["qty_in"] = float(pre["qty"])
+        _fill_qty(cur)
+    pre.pop("qty", None)
+    pre.pop("unit", None)
+    await state.update_data(cur=cur, pre=pre, view="item", fix_i=None, alt_new=None)
+    await _next(target, t, state, warehouse, edit)
+
+
+async def _ask_new_unit(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                        edit: bool) -> None:
+    try:
+        units = await warehouse.units()
+    except Exception:
+        logger.exception("O'lchov birliklarini o'qib bo'lmadi")
+        units = list(UNITS)
+    await state.update_data(nu_opts=units[:12])
+    await state.set_state(WhSt.new_unit)
+    name = (await state.get_data())["cur"]["name"]
+    await _show(target, t["wh_new_unit"].format(name=escape(name)),
+                kb.new_unit_kb(t, [localize_unit(u, _lang(t)) for u in units[:12]]), edit)
+
+
+async def _set_new_unit(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService, unit: str,
+                        edit: bool) -> None:
+    cur = dict((await state.get_data()).get("cur") or {})
+    cur["unit"] = unit
+    await state.update_data(cur=cur)
+    await _next(target, t, state, warehouse, edit)
+
+
+@router.callback_query(WhSt.new_unit, WhCb.filter(F.a == "nu"))
+async def new_unit_pick(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str], state: FSMContext,
+                        warehouse: WarehouseService) -> None:
+    units = (await state.get_data()).get("nu_opts") or []
+    if callback_data.i >= len(units):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer()
+    await _set_new_unit(callback.message, t, state, warehouse, units[callback_data.i], edit=True)
+
+
+@router.message(WhSt.new_unit, F.text)
+async def new_unit_text(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService) -> None:
+    unit = clean_text(message.text, 15)
+    if not unit or parse_number(unit) is not None:
+        await _ask_new_unit(message, t, state, warehouse, edit=False)
+        return
+    await _set_new_unit(message, t, state, warehouse, await warehouse.canonical_unit(unit) or unit, edit=False)
 
 
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "p"))
@@ -476,76 +727,121 @@ async def _pick(target: Message, t: Dict[str, str], state: FSMContext, warehouse
         await state.set_state(WhSt.confirm)
         await _show(target, t["wh_del_confirm2"].format(name=pn(t, product.name)),
                     kb.confirm_kb(t, t["wh_btn_yes_delete"]), edit)
+    elif flow == FLOW_ADJ:
+        await _ask_adj(target, t, state, await warehouse.product(product.name, force=True) or product, edit)
+    elif flow == FLOW_CARD:
+        await state.update_data(lookup=[product.name], view="item")
+        await _show(target, card_text(t, product), kb.lookup_kb(t, 0), edit)
     else:
-        await _start_item(target, t, state, product, edit)
+        await _start_item(target, t, state, warehouse, product, edit)
 
 
-async def _start_item(target: Message, t: Dict[str, str], state: FSMContext, product: Product,
-                      edit: bool) -> None:
+def card_text(t: Dict[str, str], p: Product) -> str:
+    """📦 Mahsulot kartasi (qoldiq, norma, o'rtacha narx)."""
+    return t["wh_lookup_card"].format(
+        name=pn(t, p.name), cat=escape(cat_label(p.category, _lang(t)) if p.category else "—"), stock=_n(p.stock),
+        unit=pu(t, p.unit), min=_n(p.min_stock), price=_n(p.avg_price), low=" ⚠️" if p.is_low else "")
+
+
+async def _start_item(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                      product: Product, edit: bool) -> None:
     data = await state.get_data()
-    flow = data.get("flow", FLOW_IN)
+    pre = dict(data.get("pre") or {})
+    qty, unit = pre.pop("qty", None), pre.pop("unit", "")
     cur = {"name": product.name, "unit": product.unit, "pack": product.pack, "stock": product.stock,
-           "mode": "unit"}
-    await state.update_data(cur=cur, view="item")
-    if flow == FLOW_OUT and _available(data, cur) <= 0:
-        await state.set_state(WhSt.search)
-        await state.update_data(view="pick")
-        await _show(target, t["wh_out_zero"].format(name=pn(t, product.name), unit=pu(t, product.unit),
-                                                   stock=_n(max(_available(data, cur), 0))),
-                    kb.zero_stock_kb(t, to_inflow=not data.get("lite")), edit)
+           "mode": "unit", "purpose": ""}
+    if qty and unit in BOX_WORDS and product.pack > 1:
+        cur["mode"] = "pack"                                 # «2 pachka skoba»: katalogda pachkada nechta — ma'lum
+    await state.update_data(cur=cur, view="item", pre=pre, fix_i=None)
+    if data.get("flow") == FLOW_OUT and _available(data, cur) <= 0:
+        await _zero_stock(target, t, state, cur, edit)
         return
-    if flow == FLOW_IN and product.pack > 1:
-        await _show_mode(target, t, state, edit)
+    if qty:
+        await _qty_value(target, t, state, warehouse, float(qty), edit)
         return
-    await _ask_qty(target, t, state, edit)
+    await _next(target, t, state, warehouse, edit)
 
 
-async def _show_mode(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
-    cur = (await state.get_data())["cur"]
-    await state.set_state(WhSt.mode)
-    await _show(target, t["wh_mode_prompt"].format(name=pn(t, cur["name"]), pack=_n(cur["pack"]),
-                                                   unit=pu(t, cur["unit"])),
-                kb.mode_kb(t, _n(cur["pack"]), localize_unit(cur["unit"], _lang(t))), edit)
+async def _zero_stock(target: Message, t: Dict[str, str], state: FSMContext, cur: Dict[str, Any], edit: bool) -> None:
+    await state.set_state(WhSt.search)
+    await state.update_data(view="pick")
+    data = await state.get_data()
+    await _show(target, t["wh_out_zero"].format(name=pn(t, cur["name"]), unit=pu(t, cur["unit"]), stock=_n(0)),
+                kb.zero_stock_kb(t, to_inflow=not data.get("lite")), edit)
 
 
-BOX_UNITS = ("упак", "уп", "кор", "коробка", "каробка", "пачка", "karobka", "quti", "pack", "box")
+async def _next(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                edit: bool) -> None:
+    """Keyingi NOMA'LUM savol; hammasi ma'lum bo'lsa — tasdiqlash kartasi."""
+    data = await state.get_data()
+    cur = dict(data["cur"])
+    if cur.get("new") and not cur.get("unit"):
+        await _ask_new_unit(target, t, state, warehouse, edit)
+        return
+    if not cur.get("qty"):
+        await _ask_qty(target, t, state, edit)
+        return
+    if "who" not in cur:
+        known = (data.get("pre") or {}).get("who") if data.get("fix_i") is None else None
+        if not known:
+            await _ask_who(target, t, state, warehouse, edit)
+            return
+        cur["who"] = known
+        await state.update_data(cur=cur)
+    said = (data.get("pre") or {}).get("price") if data.get("fix_i") is None and cur.get("mode") != "pack" else None
+    if said and data.get("flow", FLOW_IN) == FLOW_IN and "price" not in cur:
+        cur["price"] = said
+        await state.update_data(cur=cur, pre={k: v for k, v in data["pre"].items() if k != "price"})
+    if data.get("flow", FLOW_IN) == FLOW_IN and "price" not in cur:
+        await _ask_price(target, t, state, warehouse, edit)
+        return
+    await _add_to_cart(target, t, state, edit, warehouse)
 
 
-def _qty_tip(t: Dict[str, str], cur: Dict[str, Any]) -> str:
-    """Karobka / dona chalkashligining oldini olish uchun aniq misol."""
-    unit = str(cur.get("unit") or "").strip().lower().rstrip(".")
-    pack = float(cur.get("pack") or 1)
-    if cur.get("mode") == "pack":
-        return t["wh_qty_tip_pack_mode"].format(pack=_n(pack), unit=pu(t, cur["unit"]), total=_n(2 * pack))
-    if unit in BOX_UNITS:
-        return t["wh_qty_tip_box"]
-    if unit in ("шт", "dona", "штук"):
-        example = pack if pack > 1 else 200
-        return t["wh_qty_tip_pcs"].format(pack=_n(example), total=_n(2 * example))
-    return t["wh_qty_tip_other"].format(unit=pu(t, cur["unit"]))
+def _fill_qty(cur: Dict[str, Any]) -> None:
+    """Karobka -> asosiy birlik: Количество = karobka × pack."""
+    pack = float(cur.get("pack") or 1) if cur.get("mode") == "pack" else 1.0
+    cur["qty"] = cur["qty_in"] * pack
+    cur["boxes"] = cur["qty_in"] if cur.get("mode") == "pack" else None
+
+
+def _chips(cur: Dict[str, Any], limit: Optional[float]) -> List[float]:
+    """Miqdor uchun tayyor sonlar: mayda (dona / kg / metr) yoki yirik (pachka, rulon ...) birlikka qarab."""
+    unit = normalize(str(cur.get("unit") or "")).strip(" .")
+    small = cur.get("mode") != "pack" and unit in {normalize(u) for u in ("шт", "dona", "штук", "кг", "kg", "м", "метр",
+                                                                           "metr", "пог.м", "гр")}
+    base = (5, 10, 25, 50, 100) if small else (1, 2, 5, 10, 20, 50)
+    if limit is None:
+        return [float(x) for x in base]
+    fit = [float(x) for x in base if x <= limit + 1e-9]
+    return fit or [float(x) for x in (1, 2, 3) if x <= limit + 1e-9]
 
 
 async def _ask_qty(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
     data = await state.get_data()
     cur = data["cur"]
-    unit = t["wh_unit_box"] if cur.get("mode") == "pack" else cur["unit"]
+    out, boxed = data.get("flow") == FLOW_OUT, cur.get("mode") == "pack"
+    unit, pack = t["wh_unit_box"] if boxed else cur["unit"], float(cur.get("pack") or 1)
     await state.set_state(WhSt.qty)
-    # savatda shu mahsulotdan oldin olingani ham hisobga olinadi
-    taken = sum(it["qty"] for it in data.get("cart", []) if it["name"] == cur["name"]) \
-        if data.get("flow") == FLOW_OUT else 0.0
-    key = "wh_qty_prompt_out" if data.get("flow") == FLOW_OUT else "wh_qty_prompt_in"
-    text = t[key].format(name=pn(t, cur["name"]), stock=_n(cur["stock"] - taken), unit=pu(t, unit),
-                         base_unit=pu(t, cur["unit"]), tip=_qty_tip(t, cur))
-    if data.get("flow") == FLOW_IN:
-        text += "\n" + t["wh_pack_now"].format(pack=_n(cur.get("pack") or 1), unit=pu(t, cur["unit"]))
-        await _show(target, text, kb.qty_in_kb(t, _n(cur.get("pack") or 1)), edit)
-        return
-    await _show(target, text, kb.cancel_kb(t), edit)
+    left = _available(data, cur) if out else float(cur.get("stock") or 0)   # kartada oldin olingani ham hisobda
+    key = "wh_qty_new" if cur.get("new") else "wh_qty_prompt_out" if out else "wh_qty_prompt_in"
+    text = f"{_title(t, data.get('flow', FLOW_IN))}\n\n" + t[key].format(
+        name=pn(t, cur["name"]), stock=_n(left), unit=pu(t, unit), base_unit=pu(t, cur["unit"]))
+    chips = _chips(cur, (left / pack if boxed else left) if out else None)
+    lang_unit = localize_unit(cur["unit"], _lang(t))
+    toggle = None
+    if pack > 1:
+        toggle = (t["wh_btn_to_unit"].format(unit=lang_unit), "unit") if boxed else \
+                 (t["wh_btn_to_box"].format(pack=_n(pack), unit=lang_unit), "pack")
+    await _show(target, text, kb.qty_kb(t, [_n(c) for c in chips], toggle,
+                                        change_pack=None if out or cur.get("new") else _n(pack),
+                                        add_new=data.get("alt_new") or ""), edit)
 
 
-@router.callback_query(WhSt.mode, WhCb.filter(F.a == "mode"))
+@router.callback_query(WhSt.qty, WhCb.filter(F.a == "mode"))
 async def choose_mode(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str],
                       state: FSMContext) -> None:
+    """📦 Karobkalab <-> 🔹 Donalab: shu ekranning o'zida."""
     data = await state.get_data()
     cur = dict(data.get("cur") or {})
     if not cur:
@@ -557,36 +853,50 @@ async def choose_mode(callback: CallbackQuery, callback_data: WhCb, t: Dict[str,
     await callback.answer()
 
 
+@router.callback_query(WhSt.qty, WhCb.filter(F.a == "q"))
+async def qty_chip(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str], state: FSMContext,
+                   warehouse: WarehouseService) -> None:
+    if not (await state.get_data()).get("cur") or callback_data.i <= 0:
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer()
+    await _qty_value(callback.message, t, state, warehouse, float(callback_data.i), edit=True)
+
+
 @router.message(WhSt.qty, F.text)
 async def enter_qty(message: Message, t: Dict[str, str], state: FSMContext,
                     warehouse: WarehouseService) -> None:
     value = parse_number(message.text)
-    data = await state.get_data()
-    cur = dict(data["cur"])
+    cur = (await state.get_data())["cur"]
     error = _number_error(t, message.text, value, "qty", unit=cur.get("unit", ""))
     if error:
         await message.answer(error, reply_markup=kb.cancel_kb(t))
         return
+    await _qty_value(message, t, state, warehouse, value, edit=False)
+
+
+async def _qty_value(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                     value: float, edit: bool) -> None:
+    data = await state.get_data()
+    cur = dict(data["cur"])
     cur["qty_in"] = value
-    await state.update_data(cur=cur)
-    if data.get("flow") == FLOW_IN:
-        await _ask_price(message, t, state, warehouse, edit=False)
-        return
-    avail = _available(data, cur)
-    if value > avail + 1e-9:
-        # omborda bunchalik yo'q: "borini chiqim qilish" yoki "boshqa son"
-        await state.set_state(WhSt.over)
-        if avail <= 0:
-            await message.answer(t["wh_out_zero"].format(name=pn(t, cur["name"]), unit=pu(t, cur["unit"]),
-                                                         stock=_n(0)), reply_markup=kb.zero_stock_kb(t, to_inflow=not data.get("lite")))
+    _fill_qty(cur)
+    if data.get("flow") == FLOW_OUT:
+        avail = _available(data, cur)
+        if cur["qty"] > avail + 1e-9:
+            # omborda bunchalik yo'q: "borini chiqim qilish" yoki "boshqa son"
+            qty = cur.pop("qty")
+            await state.update_data(cur=cur)
+            await state.set_state(WhSt.over)
+            if avail <= 0:
+                await _zero_stock(target, t, state, cur, edit)
+                return
+            await _show(target, t["wh_out_over"].format(avail=_n(avail), qty=_n(qty), unit=pu(t, cur["unit"]),
+                                                        name=pn(t, cur["name"])),
+                        kb.over_stock_kb(t, _n(avail), cur["unit"]), edit)
             return
-        await message.answer(t["wh_out_over"].format(avail=_n(avail), qty=_n(value), unit=pu(t, cur["unit"]),
-                                                     name=pn(t, cur["name"])),
-                             reply_markup=kb.over_stock_kb(t, _n(avail), cur["unit"]))
-        return
-    cur["qty"] = value
     await state.update_data(cur=cur)
-    await _ask_who(message, t, state, warehouse, edit=False)
+    await _next(target, t, state, warehouse, edit)
 
 
 async def _ask_price(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -603,25 +913,19 @@ async def _ask_price(target: Message, t: Dict[str, str], state: FSMContext, ware
     await state.update_data(cur=cur)
     await state.set_state(WhSt.price)
     unit = t["wh_unit_box"] if cur.get("mode") == "pack" else cur["unit"]
-    await _show(target, t["wh_price_prompt"].format(unit=pu(t, unit)),
+    await _show(target, f"{_title(t, FLOW_IN)}\n📦 {pn(t, cur['name'])} — {_n(cur['qty'])} {pu(t, cur['unit'])}\n\n"
+                + t["wh_price_prompt"].format(unit=pu(t, unit)),
                 kb.price_kb(t, _n(last) if last else None), edit)
 
 
 async def _set_price(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
                      price_in: Optional[float], edit: bool) -> None:
-    """price_in=None: "⏳ Narxi keyin kiritiladi" (jadvalda narx bo'sh, qator sariq)."""
-    data = await state.get_data()
-    cur = dict(data["cur"])
-    if cur.get("mode") == "pack":
-        # karobka -> asosiy birlik: Количество = karobka * pack, Цена за ед. = karobka narxi / pack
-        cur["boxes"] = cur["qty_in"]
-        cur["qty"] = cur["qty_in"] * cur["pack"]
-        cur["price"] = price_in / cur["pack"] if price_in else None
-    else:
-        cur["qty"] = cur["qty_in"]
-        cur["price"] = price_in or None
+    """price_in=None: narxsiz (jadvalda narx bo'sh, qator sariq). Karobka narxi — 1 birlik narxiga aylantiriladi."""
+    cur = dict((await state.get_data())["cur"])
+    pack = cur["pack"] if cur.get("mode") == "pack" else 1
+    cur["price"] = price_in / pack if price_in else None
     await state.update_data(cur=cur)
-    await _ask_who(target, t, state, warehouse, edit)
+    await _next(target, t, state, warehouse, edit)
 
 
 @router.message(WhSt.price, F.text)
@@ -666,23 +970,42 @@ async def _ask_who(target: Message, t: Dict[str, str], state: FSMContext, wareho
     data = await state.get_data()
     flow = data.get("flow", FLOW_IN)
     kind = _who_kind(flow)
+    limit = 6 if kind == SUPPLIER else 12
+    cur = data.get("cur") or {}
     try:
-        top = await warehouse.top_names(kind, limit=6)
+        top = await warehouse.top_names(kind, limit=limit)
+        last = await warehouse.last_supplier(cur.get("name", "")) if kind == SUPPLIER else None
     except Exception:
         logger.exception("Справочник ni o'qib bo'lmadi")
-        top = []
-    # shu savatda oxirgi tanlangan nom birinchi bo'lib turadi
-    recent = [it["who"] for it in reversed(data.get("cart", [])) if it.get("who")]
-    names: List[str] = []
-    for n in recent + top:
-        if n.casefold() not in {x.casefold() for x in names}:
-            names.append(n)
-    names = names[:6]
+        top, last = [], None
+    if kind == SUPPLIER:                                     # qarz daftaridagi do'konlar ham 1 bosishda
+        try:
+            known = await getattr(warehouse, "debts", None).stores()
+            top = top[:4] + [s for s in known if not is_food(s)]
+        except Exception:
+            logger.debug("Do'konlar ro'yxatini o'qib bo'lmadi", exc_info=True)
+        limit = 8
+    # shu kartada oxirgi tanlangani, so'ng shu tovar oxirgi marta kelgan do'kon birinchi turadi
+    recent = [it["who"] for it in reversed(data.get("cart", [])) if it.get("who") and not is_no_store(it["who"])]
+    names = list({n.casefold(): n for n in reversed(recent + ([last] if last else []) + top)}.values())[::-1][:limit]
     await state.update_data(who_opts=names)
     await state.set_state(WhSt.who)
     prompt = t["wh_supplier_prompt"] if kind == SUPPLIER else t["wh_recipient_prompt"]
     new_label = t["wh_btn_new_supplier"] if kind == SUPPLIER else t["wh_btn_new_recipient"]
-    await _show(target, prompt, kb.who_kb(t, names, new_label), edit)
+    head = f"{_title(t, flow)}\n📦 {pn(t, cur['name'])} — {_n(cur.get('qty'))} {pu(t, cur['unit'])}\n\n" if cur else ""
+    await _show(target, head + prompt, kb.who_kb(t, names, new_label, stores=kind == SUPPLIER), edit)
+
+
+@router.callback_query(WhSt.who, WhCb.filter(F.a.in_({"nostore", "wholater"})))
+async def no_store(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str], state: FSMContext,
+                   warehouse: WarehouseService) -> None:
+    """💵 Naqd (do'konsiz) — qarz ochilmaydi; ⏭ Keyinroq — do'kon ustuni bo'sh qoladi."""
+    data = await state.get_data()
+    if data.get("flow") != FLOW_IN or not data.get("cur"):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer()
+    await _set_who(callback.message, t, state, warehouse, NO_STORE if callback_data.a == "nostore" else "", edit=True)
 
 
 @router.callback_query(WhSt.who, WhCb.filter(F.a == "whonew"))
@@ -711,8 +1034,14 @@ async def who_text(message: Message, t: Dict[str, str], state: FSMContext,
     if not name:
         return
     flow = (await state.get_data()).get("flow", FLOW_IN)
+    if flow == FLOW_IN and is_no_store(name):
+        await _set_who(message, t, state, warehouse, NO_STORE, edit=False)
+        return
     try:
-        canon, similar = await warehouse.resolve_name(_who_kind(flow), name)     # «Samadga» -> «Самад Уста»
+        from app.services.arrival_debt import tracked_store
+        known = await tracked_store(getattr(warehouse, "debts", None), name) if flow == FLOW_IN else ""   # «Mobaks»
+        canon, similar = (known, []) if known else \
+            await warehouse.resolve_name(_who_kind(flow), name)                  # «Samadga» -> «Самад Уста»
     except Exception:
         logger.exception("Nomni Справочник bilan solishtirib bo'lmadi")
         canon, similar = None, []
@@ -732,11 +1061,9 @@ async def _set_who(target: Message, t: Dict[str, str], state: FSMContext, wareho
     cur = dict(data["cur"])
     cur["who"] = name
     await state.update_data(cur=cur)
-    await warehouse.remember_name(_who_kind(flow), name)      # yangi bo'lsa Справочник ga qo'shiladi
-    if flow == FLOW_IN:
-        await _add_to_cart(target, t, state, edit, warehouse)
-        return
-    await _ask_purpose(target, t, state, edit)
+    if name and not is_no_store(name):
+        await warehouse.remember_name(_who_kind(flow), name)      # yangi bo'lsa Справочник ga qo'shiladi
+    await _next(target, t, state, warehouse, edit)
 
 
 async def _ask_purpose(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
@@ -752,36 +1079,107 @@ async def _ask_purpose(target: Message, t: Dict[str, str], state: FSMContext, ed
 
 
 @router.message(WhSt.purpose, F.text)
-async def purpose_text(message: Message, t: Dict[str, str], state: FSMContext) -> None:
-    await _set_purpose(message, t, state, clean_text(message.text, 120), edit=False)
+async def purpose_text(message: Message, t: Dict[str, str], state: FSMContext, warehouse=None) -> None:
+    await _set_purpose(message, t, state, clean_text(message.text, 120), edit=False, warehouse=warehouse)
 
 
 @router.callback_query(WhSt.purpose, WhCb.filter(F.a.in_({"skip", "pur"})))
 async def purpose_button(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str],
-                         state: FSMContext) -> None:
+                         state: FSMContext, warehouse=None) -> None:
     value = ""
     if callback_data.a == "pur":
         opts = (await state.get_data()).get("pur_opts", [])
         value = opts[callback_data.i] if callback_data.i < len(opts) else ""
     await callback.answer()
-    await _set_purpose(callback.message, t, state, value, edit=True)
+    await _set_purpose(callback.message, t, state, value, edit=True, warehouse=warehouse)
 
 
-async def _set_purpose(target: Message, t: Dict[str, str], state: FSMContext, value: str, edit: bool) -> None:
+async def _set_purpose(target: Message, t: Dict[str, str], state: FSMContext, value: str, edit: bool,
+                       warehouse=None) -> None:
     cur = dict((await state.get_data())["cur"])
     cur["purpose"] = value
     await state.update_data(cur=cur)
-    await _add_to_cart(target, t, state, edit)
+    await _add_to_cart(target, t, state, edit, warehouse)
 
 
 async def _add_to_cart(target: Message, t: Dict[str, str], state: FSMContext, edit: bool, warehouse=None) -> None:
     data = await state.get_data()
     cur = data.get("cur")
     cart = list(data.get("cart", []))
-    if cur:
+    fix = data.get("fix_i")
+    if cur and fix is not None and fix < len(cart):
+        cart[fix] = cur                                      # ✏️ o'zgartirish: joyida almashadi
+    elif cur:
         cart.append(cur)
-    await state.update_data(cart=cart, cur=None)
+    await state.update_data(cart=cart, cur=None, fix_i=None, alt_new=None)
     await _show_cart(target, t, state, edit, warehouse)
+
+
+# ---------------- karta: ✏️ o'zgartirish va 📅 sana ----------------
+@router.callback_query(StateFilter(WhSt), WhCb.filter(F.a.in_({"ch", "chi"})))
+async def change_menu(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str], state: FSMContext) -> None:
+    data = await state.get_data()
+    cart = data.get("cart", [])
+    if not cart or callback_data.i >= len(cart):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer()
+    if callback_data.a == "ch" and len(cart) > 1:
+        await _show(callback.message, t["wh_change_pick"], kb.change_pick_kb(t, loc_names(t, [it["name"] for it in cart])), True)
+        return
+    i = callback_data.i
+    await _show(callback.message, t["wh_change_what"].format(name=pn(t, cart[i]["name"])),
+                kb.change_kb(t, i, inflow=data.get("flow") == FLOW_IN), True)
+
+
+@router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "chf"))
+async def change_field(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str], state: FSMContext,
+                       warehouse: WarehouseService) -> None:
+    """Faqat tanlangan savol qayta so'raladi; qolgan javoblar saqlanadi."""
+    cart = (await state.get_data()).get("cart", [])
+    if callback_data.i >= len(cart):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer()
+    cur = dict(cart[callback_data.i])
+    for key in {"qty": ("qty", "qty_in", "boxes"), "who": ("who",), "price": ("price",)}.get(callback_data.k, ()):
+        cur.pop(key, None)
+    await state.update_data(cur=cur, fix_i=callback_data.i, view="item")
+    if callback_data.k == "pur":
+        await _ask_purpose(callback.message, t, state, edit=True)
+        return
+    await _next(callback.message, t, state, warehouse, edit=True)
+
+
+@router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "dy"))
+async def set_day(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str], state: FSMContext,
+                  warehouse: WarehouseService) -> None:
+    day = _today(warehouse) - timedelta(days=max(0, callback_data.i))
+    await state.update_data(day=day.isoformat() if callback_data.i > 0 else None)
+    await callback.answer()
+    await _show_cart(callback.message, t, state, edit=True, warehouse=warehouse)
+
+
+@router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "day"))
+async def ask_day(callback: CallbackQuery, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService) -> None:
+    today = _today(warehouse)
+    await state.set_state(WhSt.day)
+    await state.update_data(view="item")
+    await callback.answer()
+    await _show(callback.message, t["wh_day_prompt"],
+                kb.day_kb(t, [(n, (today - timedelta(days=n)).strftime("%d.%m")) for n in range(1, 8)]), True)
+
+
+@router.message(WhSt.day, F.text)
+async def day_text(message: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService) -> None:
+    from app.utils.date_text import parse_day
+    today = _today(warehouse)
+    day = parse_day(message.text, today, entry=True)
+    if day is None or day > today:
+        await message.answer(t["wh_day_bad"], reply_markup=kb.cancel_kb(t))
+        return
+    await state.update_data(day=day.isoformat() if day != today else None)
+    await _show_cart(message, t, state, edit=False, warehouse=warehouse)
 
 
 # ---------------- savat ----------------
@@ -845,17 +1243,23 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
                     reply_markup=kb.cart_kb(t, True))
                 return
     arrival, on, tracked = None, False, False
+    today = datetime.now(settings.timezone).date()
+    day = min(_day(data, today), today)
     await state.update_data(saving=True)            # ikki marta bosilsa ikki marta yozilmasin
     await callback.answer("⏳")
     try:
         if flow == FLOW_IN:
-            items = [InflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], price=it["price"],
-                                supplier=it["who"], boxes=it.get("boxes") or 0.0, pack=it["pack"])
+            for it in cart:
+                if it.get("new"):                        # 🆕 bir qadamda: avval katalogga, keyin kirim
+                    from app.handlers.ai_confirm import _ensure_product
+                    await _ensure_product(warehouse, it["name"], it["unit"], user)
+            items = [InflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], price=it.get("price"),
+                                supplier=it.get("who") or "", boxes=it.get("boxes") or 0.0, pack=it["pack"])
                      for it in cart]
             from app.services import arrival_debt as AD
             on, tracked = await _cart_pay(warehouse, data)
             arrival = await AD.save(getattr(warehouse, "debts", None), warehouse, items,
-                                    datetime.now(settings.timezone).date(), user.full_name,
+                                    day, user.full_name,
                                     f"cart:{secrets.token_hex(6)}", cash=tracked and not on,
                                     force_credit=bool(data.get("credit")))
             tab = warehouse.inflow_tab
@@ -863,7 +1267,7 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
         else:
             items = [OutflowItem(name=it["name"], unit=it["unit"], qty=it["qty"], purpose=it.get("purpose", ""),
                                  recipient=it["who"], stock_before=it.get("stock")) for it in cart]
-            await warehouse.save_outflow(items)
+            await (warehouse.save_outflow(items, day) if day != today else warehouse.save_outflow(items))
             tab = warehouse.outflow_tab
     except Exception:
         logger.exception("Savatni jadvalga yozib bo'lmadi")
@@ -871,28 +1275,43 @@ async def save_cart(callback: CallbackQuery, t: Dict[str, str], user: User, stat
         await callback.message.answer(t["wh_save_error"])
         return
 
-    summary = _cart_text(t, flow, cart, ("credit" if on else "cash" if tracked else "") if arrival else "")
+    summary = _cart_text(t, flow, cart, ("credit" if on else "cash" if tracked else "") if arrival else "", day, today)
+    low = 0
+    if flow == FLOW_OUT:
+        try:
+            low = len(await warehouse.low_stock([it["name"] for it in cart]))
+        except Exception:
+            logger.exception("Tanqisni tekshirib bo'lmadi")
     await state.clear()
-    await _show(callback.message, f"{t['wh_saved'].format(count=len(cart), tab=escape(tab))}\n\n{summary}",
-                None, True)
+    await state.update_data(ed_name=cart[-1]["name"])        # ✏️ Normani belgilash (yangi mahsulot)
+    links = kb.saved_kb(t, flow, debt=bool(arrival is not None and arrival.debts) and has_permission(
+        user.role, Permission.VIEW_DEBTS), low=low, norm=bool(cart[-1].get("new")) and has_permission(
+        user.role, Permission.MANAGE_WAREHOUSE))
+    await _show(callback.message, f"{t['wh_saved'].format(count=len(cart), tab=escape(tab))}\n\n{summary}", links, True)
     if arrival is not None:
-        await _credit_result(callback.message, t, user, arrival, settings, bot, repo)
+        await _credit_result(callback.message, t, user, arrival, settings, bot, repo, day)
 
     # kunlik kirim/chiqim hisobi (flows_store) yangilanadi: shu kunning qatorlari qayta yoziladi
     try:
-        await flows.commit(datetime.now(settings.timezone).date())
+        if day != today:                                     # o'tgan kun: qatorlar surildi, qarz / hisob o'sha kunga
+            from app.handlers.ai_confirm import _sync_days
+            if flow == FLOW_IN:
+                await _reconcile_unpriced(warehouse, await warehouse.unpriced())
+            await _sync_days([day], flows, settings)
+        else:
+            await flows.commit(today)
     except Exception:
         logger.exception("flows_store ni yangilab bo'lmadi")
 
-    if flow == FLOW_OUT:                                     # faqat qoldiq kamayganda (📤 Расход)
+    if flow == FLOW_OUT:                                     # faqat qoldiq kamayganda (➖ Расход)
         await _send_low_alert(bot, repo, user, [it["name"] for it in cart], warehouse)
 
 
 async def _credit_result(target: Message, t: Dict[str, str], user: User, arrival, settings: Settings, bot: Bot,
-                         repo: UserRepository) -> None:
+                         repo: UserRepository, day: Optional[date] = None) -> None:
     """💳 Kirim bilan birga yozilgan qarzlar: Boss xabari + javob va [💵 Naqd edi (qarz emas)] tugmasi."""
     from app.handlers.ai_confirm import arrival_report, was_cash_kb
-    lines = await arrival_report(t, user, bot, repo, datetime.now(settings.timezone).date(), arrival)
+    lines = await arrival_report(t, user, bot, repo, day or datetime.now(settings.timezone).date(), arrival)
     if lines:
         await target.answer("\n".join(lines),
                             reply_markup=was_cash_kb(t, [{"id": d.entry_id, "store": d.store} for d in arrival.debts]))
@@ -934,9 +1353,13 @@ _NP_STATES = {WhSt.np_name.state, WhSt.np_cat.state, WhSt.np_unit.state, WhSt.np
 async def new_from_search(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
                           warehouse: WarehouseService) -> None:
     data = await state.get_data()
+    query = data.get("alt_new") or data.get("q") or ""
+    if data.get("flow") == FLOW_IN and query and not kromka.is_kromka(query):
+        await callback.answer()
+        await _start_new(callback.message, t, state, warehouse, query, edit=True)
+        return
     await state.update_data(np={"ret": data.get("flow")}, view="item")
     await callback.answer()
-    query = data.get("q") or ""
     if query:
         await _np_set_name(callback.message, t, state, warehouse, query, edit=True)
     else:
@@ -989,7 +1412,7 @@ async def _np_set_name(target: Message, t: Dict[str, str], state: FSMContext, wa
     hint = (await state.get_data()).get("np_cat_hint")
     sug = hint or suggest_category(name, [(p.name, p.category) for p in catalog])
     if sug:
-        sug = next((c for c in cats if c.casefold() == sug.casefold()), sug)
+        sug = next((c for c in cats if cat_group(c) == cat_group(sug)), sug)
         await _np_update(state, sug=sug)
         await _show(target, t["wh_np_suggest"].format(name=escape(name), cat=escape(cat_label(sug, _lang(t)))),
                     kb.suggest_kb(t), edit)
@@ -1275,7 +1698,7 @@ async def confirm_action(callback: CallbackQuery, t: Dict[str, str], state: FSMC
     await _show(callback.message, text, None, True)
 
 
-# ---------------- 17:30 eslatmasidagi tugmalar: 📥 Kirim / 📤 Chiqim kiritish ----------------
+# ---------------- 17:30 eslatmasidagi tugmalar: ➕ Kirim / ➖ Chiqim kiritish ----------------
 @router.callback_query(WhCb.filter(F.a == "go"))
 async def go_from_reminder(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, str], user: User,
                            state: FSMContext, store: UserStore, warehouse: WarehouseService) -> None:
@@ -1296,7 +1719,7 @@ async def _show_unpriced(target: Message, t: Dict[str, str], state: FSMContext, 
     await state.clear()
     await _reconcile_unpriced(warehouse, rows)
     if not rows:
-        await _show(target, t["wh_unpriced_none"], None, edit)
+        await _show(target, t["wh_unpriced_none"], InlineKeyboardMarkup(inline_keyboard=[[do(t["back"], "products")]]), edit)
         return
     items = _unpriced_queue(warehouse, rows)
     await state.update_data(unp=items, view="unp")
@@ -1456,7 +1879,7 @@ def _cat_exists(name: str, cats: List[str], lang: str, skip: Optional[str] = Non
     for c in cats:
         if c == skip:
             continue
-        if c.casefold() == name.casefold() or cat_label(c, lang).casefold() == name.casefold():
+        if cat_group(c) == cat_group(name) or cat_label(c, lang).casefold() == name.casefold():
             return c
     return None
 
@@ -1621,38 +2044,42 @@ async def step_back(callback: CallbackQuery, t: Dict[str, str], state: FSMContex
     msg = callback.message
 
     # --- Kirim / Chiqim ---
-    if st == WhSt.mode.state:
-        await _show_categories(msg, t, state, warehouse, edit=True)
+    if data.get("fix_i") is not None and st in (WhSt.qty.state, WhSt.price.state, WhSt.who.state, WhSt.purpose.state):
+        await _show_cart(msg, t, state, edit=True, warehouse=warehouse)       # ✏️ o'zgartirishdan voz kechildi
+    elif st == WhSt.new_unit.state:
+        await _show_start(msg, t, state, warehouse, edit=True)
     elif st == WhSt.qty.state:
-        if flow == FLOW_IN and float(cur.get("pack") or 1) > 1:
-            await _show_mode(msg, t, state, edit=True)
+        if cur.get("new"):
+            await _ask_new_unit(msg, t, state, warehouse, edit=True)
         else:
-            await _show_categories(msg, t, state, warehouse, edit=True)
-    elif st == WhSt.price.state:
-        await _ask_qty(msg, t, state, edit=True)
+            await _show_start(msg, t, state, warehouse, edit=True)
     elif st == WhSt.who.state:
+        await state.update_data(cur={k: v for k, v in cur.items() if k not in ("qty", "qty_in", "boxes")})
+        await _ask_qty(msg, t, state, edit=True)
+    elif st == WhSt.price.state:
+        await state.update_data(cur={k: v for k, v in cur.items() if k != "who"})
+        await _ask_who(msg, t, state, warehouse, edit=True)
+    elif st == WhSt.purpose.state:
+        await _show_cart(msg, t, state, edit=True, warehouse=warehouse)
+    elif st == WhSt.day.state:
+        await _show_cart(msg, t, state, edit=True, warehouse=warehouse)
+    elif st == WhSt.search.state and data.get("view") == "cart" and data.get("cart"):
+        # karta: oxirgi qo'shilgan tovarning oxirgi savoli qayta ochiladi
+        cart = list(data["cart"])
+        last = cart.pop()
+        last.pop("price" if flow == FLOW_IN else "who", None)
+        await state.update_data(cart=cart, cur=last, view="item")
         if flow == FLOW_IN:
             await _ask_price(msg, t, state, warehouse, edit=True)
         else:
-            await _ask_qty(msg, t, state, edit=True)
-    elif st == WhSt.purpose.state:
-        await _ask_who(msg, t, state, warehouse, edit=True)
-    elif st == WhSt.search.state and data.get("view") == "cart" and data.get("cart"):
-        # savat: oxirgi qo'shilgan tovar savatdan olinib, oxirgi qadami qayta ochiladi
-        cart = list(data["cart"])
-        last = cart.pop()
-        await state.update_data(cart=cart, cur=last, view="item")
-        if flow == FLOW_IN:
             await _ask_who(msg, t, state, warehouse, edit=True)
-        else:
-            await _ask_purpose(msg, t, state, edit=True)
 
     # --- ➕ Yangi mahsulot ---
     elif st == WhSt.np_name.state:
         ret = (data.get("np") or {}).get("ret")
         if ret in (FLOW_IN, FLOW_OUT):
             await state.update_data(flow=ret, np=None)
-            await _show_categories(msg, t, state, warehouse, edit=True)
+            await _show_start(msg, t, state, warehouse, edit=True)
         else:
             await state.clear()
             await _show(msg, t["wh_pm_title"], kb.pm_menu_kb(t), True)
@@ -1679,16 +2106,13 @@ async def step_back(callback: CallbackQuery, t: Dict[str, str], state: FSMContex
         if data.get("ed_name"):
             await _show_edit_card(msg, t, state, warehouse, data["ed_name"], edit=True)
         else:
-            await _show_categories(msg, t, state, warehouse, edit=True)
+            await _show_start(msg, t, state, warehouse, edit=True)
     elif st == WhSt.kir_pack.state:
-        if float(cur.get("pack") or 1) > 1:
-            await _show_mode(msg, t, state, edit=True)
-        else:
-            await _ask_qty(msg, t, state, edit=True)
+        await _ask_qty(msg, t, state, edit=True)
     elif st == WhSt.krm_size.state:
-        await _show_categories(msg, t, state, warehouse, edit=True)
+        await _show_start(msg, t, state, warehouse, edit=True)
     elif st == WhSt.krm_color.state:
-        await _krm_sizes(msg, t, state, edit=True)
+        await _krm_sizes(msg, t, state, edit=True, warehouse=warehouse)
     elif st == WhSt.krm_new.state:
         await _krm_colors(msg, t, state, warehouse, data.get("krm_size") or kromka.SIZES[0], edit=True)
     elif st in (WhSt.ed_unit.state, WhSt.ed_cat.state, WhSt.ed_min.state, WhSt.ed_pack.state,
@@ -1711,7 +2135,7 @@ async def step_back(callback: CallbackQuery, t: Dict[str, str], state: FSMContex
         elif kind == "ddel":
             await _show_dir_menu(msg, t, state, warehouse, data["act"]["dk"], edit=True)
         else:
-            await _show_categories(msg, t, state, warehouse, edit=True)
+            await _show_start(msg, t, state, warehouse, edit=True)
     elif st == WhSt.dir_add.state:
         await _show_dir_menu(msg, t, state, warehouse, data.get("dm_kind", MASTER), edit=True)
     elif st in (WhSt.cat_name.state, WhSt.cat_rn.state):
@@ -1725,13 +2149,14 @@ async def step_back(callback: CallbackQuery, t: Dict[str, str], state: FSMContex
         else:
             await _seq_show(msg, t, state, warehouse, i - 1, edit=True)
     else:
-        await _show_categories(msg, t, state, warehouse, edit=True)
+        await _show_start(msg, t, state, warehouse, edit=True)
 
 
 # ---------------- 🛡 aqlli yo'riqnoma: tushunarli xatolar ----------------
 def _available(data: Dict[str, Any], cur: Dict[str, Any]) -> float:
-    """📤 Chiqim uchun mavjud qoldiq: jadvaldagi qoldiq − shu savatda oldin olingani."""
-    taken = sum(it["qty"] for it in data.get("cart", []) if it["name"] == cur.get("name"))
+    """➖ Chiqim uchun mavjud qoldiq: jadvaldagi qoldiq − shu kartada oldin olingani (✏️ o'zgartirilayotgani — yo'q)."""
+    taken = sum(it["qty"] for i, it in enumerate(data.get("cart", []))
+                if it["name"] == cur.get("name") and i != data.get("fix_i"))
     return float(cur.get("stock") or 0) - taken
 
 
@@ -1763,7 +2188,7 @@ async def search_again(callback: CallbackQuery, t: Dict[str, str], state: FSMCon
 @router.callback_query(WhCb.filter(F.a == "tokir"))
 async def zero_stock_to_inflow(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
                                warehouse: WarehouseService) -> None:
-    """Qoldiq 0: shu mahsulot uchun 📥 Kirim ga o'tish (Chiqim savati bo'sh bo'lsa)."""
+    """Qoldiq 0: shu mahsulot uchun ➕ Kirim ga o'tish (Chiqim savati bo'sh bo'lsa)."""
     data = await state.get_data()
     cur = data.get("cur") or {}
     if data.get("cart"):
@@ -1776,9 +2201,9 @@ async def zero_stock_to_inflow(callback: CallbackQuery, t: Dict[str, str], state
     await callback.answer()
     await state.update_data(flow=FLOW_IN, cart=[])
     if product is None:
-        await _show_categories(callback.message, t, state, warehouse, edit=True)
+        await _show_start(callback.message, t, state, warehouse, edit=True)
         return
-    await _start_item(callback.message, t, state, product, edit=True)
+    await _start_item(callback.message, t, state, warehouse, product, edit=True)
 
 
 @router.callback_query(WhSt.over, WhCb.filter(F.a == "qall"))
@@ -1790,10 +2215,11 @@ async def take_all(callback: CallbackQuery, t: Dict[str, str], state: FSMContext
     if not cur or avail <= 0:
         await callback.answer(t["wh_expired"], show_alert=True)
         return
-    cur["qty"] = cur["qty_in"] = avail
+    cur.update(qty_in=avail, mode="unit")
+    _fill_qty(cur)
     await state.update_data(cur=cur)
     await callback.answer()
-    await _ask_who(callback.message, t, state, warehouse, edit=True)
+    await _next(callback.message, t, state, warehouse, edit=True)
 
 
 @router.callback_query(WhSt.over, WhCb.filter(F.a == "qre"))
@@ -1824,7 +2250,7 @@ async def continue_with_new(callback: CallbackQuery, t: Dict[str, str], state: F
         return
     await callback.answer()
     await state.update_data(flow=data.get("cont_flow", FLOW_IN), cart=data.get("cart", []))
-    await _start_item(callback.message, t, state, product, edit=True)
+    await _start_item(callback.message, t, state, warehouse, product, edit=True)
 
 
 # ---------------- ✏️ mahsulot ma'lumotlarini tahrirlash (nom, birlik, kategoriya, Мин. норматив) ----------------
@@ -1909,11 +2335,16 @@ async def edit_field(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, 
         await _show(callback.message, t["wh_ed_cat_prompt"].format(name=escape(name), examples=cat_examples(cats, _lang(t))),
                     kb.pick_kb(t, labels, "ec", current=current), True)
     else:
-        await state.set_state(WhSt.ed_min)
-        sug = await _norm_suggestion(state, warehouse, product.unit, product.category)
-        prompt = _norm_prompt(t, name, product.unit) + "\n\n" + t["wh_ed_min_current"].format(
-            min=_n(product.min_stock), unit=pu(t, product.unit))
-        await _show(callback.message, prompt, kb.norm_kb(t, _n(sug) if sug else None, product.unit), True)
+        await _ask_min(callback.message, t, state, warehouse, product, edit=True)
+
+
+async def _ask_min(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
+                   product: Product, edit: bool) -> None:
+    await state.set_state(WhSt.ed_min)
+    sug = await _norm_suggestion(state, warehouse, product.unit, product.category)
+    prompt = _norm_prompt(t, product.name, product.unit) + "\n\n" + t["wh_ed_min_current"].format(
+        min=_n(product.min_stock), unit=pu(t, product.unit))
+    await _show(target, prompt, kb.norm_kb(t, _n(sug) if sug else None, product.unit), edit)
 
 
 async def _apply_edit(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -2226,8 +2657,12 @@ async def lookup_action(callback: CallbackQuery, callback_data: WhCb, t: Dict[st
     if callback_data.k == "adj":
         await _ask_adj(callback.message, t, state, product, edit=False)
         return
+    if callback_data.k == "nm":
+        await state.update_data(ed_name=product.name)
+        await _ask_min(callback.message, t, state, warehouse, product, edit=False)
+        return
     await state.update_data(flow=FLOW_OUT if callback_data.k == "out" else FLOW_IN, cart=[])
-    await _start_item(callback.message, t, state, product, edit=False)
+    await _start_item(callback.message, t, state, warehouse, product, edit=False)
 
 
 @router.callback_query(WhCb.filter(F.a == "lkadd"))
@@ -2289,8 +2724,8 @@ async def edit_pack_text(message: Message, t: Dict[str, str], state: FSMContext,
     await _apply_pack(message, t, state, warehouse, value)
 
 
-# ---- 📥 Kirim davomida: karobkadagi miqdorni shu yerning o'zida o'zgartirish ----
-@router.callback_query(StateFilter(WhSt.mode, WhSt.qty), WhCb.filter(F.a == "chpk"))
+# ---- ➕ Kirim davomida: karobkadagi miqdorni shu yerning o'zida o'zgartirish ----
+@router.callback_query(WhSt.qty, WhCb.filter(F.a == "chpk"))
 async def kirim_change_pack(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) -> None:
     data = await state.get_data()
     cur = data.get("cur") or {}
@@ -2349,10 +2784,7 @@ async def kirim_pack_apply(callback: CallbackQuery, callback_data: WhCb, t: Dict
     cur["pack"] = value
     cur["mode"] = "unit" if value <= 1 else cur.get("mode", "unit")
     await state.update_data(cur=cur, kp_val=None)
-    if value > 1:
-        await _show_mode(callback.message, t, state, edit=True)      # karobka / dona qayta tanlanadi
-    else:
-        await _ask_qty(callback.message, t, state, edit=True)
+    await _ask_qty(callback.message, t, state, edit=True)              # karobka / dona — shu ekrandagi tugmada
 
 
 # ---------------- 💰 narxni belgilash / o'zgartirish ----------------
@@ -2478,10 +2910,26 @@ def _krm_labels(t: Dict[str, str], items: List[Product], size: str) -> List[str]
                                          stock=_n(p.stock), unit=localize_unit(p.unit, lang)) for p in items]
 
 
-async def _krm_sizes(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
+async def _krm_sizes(target: Message, t: Dict[str, str], state: FSMContext, edit: bool, warehouse=None) -> None:
+    total = 0
+    if warehouse is not None:
+        try:
+            total = len(await warehouse.products_in(kromka.CATEGORY))
+        except Exception:
+            logger.exception("Kromkalarni o'qib bo'lmadi")
     await state.set_state(WhSt.krm_size)
     await state.update_data(view="pick")
-    await _show(target, t["wh_krm_size"], kb.kromka_size_kb(t, kromka.SIZES), edit)
+    await _show(target, t["wh_krm_size"], kb.kromka_size_kb(t, kromka.SIZES, total), edit)
+
+
+@router.callback_query(WhSt.krm_size, WhCb.filter(F.a == "krl"))
+async def kromka_all(callback: CallbackQuery, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService) -> None:
+    """📋 Bo'limdagi hamma kromka («Kromka PVX» va «Кромка ПВХ» birga, o'lchamidan qat'i nazar)."""
+    names = [p.name for p in await warehouse.products_in(kromka.CATEGORY)]
+    await callback.answer()
+    await state.set_state(WhSt.search)
+    await state.update_data(opts=names, cats=[kromka.CATEGORY], cat=0, view="pick")
+    await _show_products_page(callback.message, t, state, warehouse, 0)
 
 
 async def _krm_colors(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -2520,16 +2968,16 @@ async def _krm_route(target: Message, t: Dict[str, str], state: FSMContext, ware
     if size:
         await _krm_colors(target, t, state, warehouse, size, edit)
     else:
-        await _krm_sizes(target, t, state, edit)
+        await _krm_sizes(target, t, state, edit, warehouse)
 
 
 @router.callback_query(StateFilter(WhSt), WhCb.filter(F.a == "krm"))
-async def kromka_open(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) -> None:
+async def kromka_open(callback: CallbackQuery, t: Dict[str, str], state: FSMContext, warehouse=None) -> None:
     if (await state.get_data()).get("flow") not in (FLOW_IN, FLOW_OUT):
         await callback.answer(t["wh_expired"], show_alert=True)
         return
     await callback.answer()
-    await _krm_sizes(callback.message, t, state, edit=True)
+    await _krm_sizes(callback.message, t, state, edit=True, warehouse=warehouse)
 
 
 @router.callback_query(WhSt.krm_size, WhCb.filter(F.a == "krs"))

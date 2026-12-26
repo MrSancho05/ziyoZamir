@@ -808,6 +808,14 @@ BUTTON_TOOLS = {
     "btn_users": ["draft_manage_user"],
     "btn_rollover": ["draft_year_rollover"],
     "btn_report": ["period_report", "get_business_advice"],
+    "hb_low": ["low_stock_products"],
+    "sm_btn_manage": ["low_stock_products"],
+    "sm_btn_hidden_view": ["low_stock_products"],
+    "hb_adj": ["draft_stock_adjustment"],
+    "hb_mark": ["draft_worker_mark"],
+    "hb_hol": ["draft_holidays"],
+    "hb_masters": ["draft_directory"],
+    "btn_ai": ["get_business_advice"],
     "btn_m_take": ["draft_outflow"],
     "btn_m_stock": ["search_products"],
     "btn_m_mine": ["my_outflows"],
@@ -828,7 +836,8 @@ INLINE = {
                        "lookup_adjust"],
     Role.MASTER: [],
 }
-OPENERS = {"btn_more", "btn_manage", "btn_products", "btn_voice_help", "btn_ops"}          # faqat menyu ochadi (ichidagilar alohida sanaladi)
+OPENERS = {"btn_more", "btn_manage", "btn_products", "btn_voice_help", "btn_ops", "btn_lang", "btn_h_wh", "btn_h_fin",
+           "btn_h_wk", "btn_h_stock", "btn_h_help"}          # faqat menyu ochadi (ichidagilar alohida sanaladi)
 
 
 def coverage(role):

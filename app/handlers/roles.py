@@ -11,6 +11,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.core.permissions import Role
 from app.keyboards.callbacks import VgCb
+from app.keyboards.hubs import up
 from app.keyboards.reply import main_menu_kb
 from app.locales.texts import all_texts
 from app.models import User
@@ -48,7 +49,8 @@ def voice_help_kb(t: Dict[str, str], role: Optional[Role], opened: str = "") -> 
                for c in voice_guide.categories(role)]
     if not buttons:
         return None
-    return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i + 2] for i in range(0, len(buttons), 2)])
+    return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+                                + [[up(t, "voice")]])
 
 
 @router.message(Command("voice_help"))

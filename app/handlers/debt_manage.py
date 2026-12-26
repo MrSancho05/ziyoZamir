@@ -6,7 +6,7 @@ tugmalar, ro'yxatlar va summa kiritish (`money_input`) bilan shug'ullanadi."""
 from __future__ import annotations
 
 import logging
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from aiogram import F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
@@ -14,6 +14,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from app.keyboards.hubs import do
 from app.core.permissions import Permission, has_permission
 from app.keyboards.callbacks import DmCb
 from app.locales.texts import menu_texts
@@ -35,6 +36,14 @@ class DgSt(StatesGroup):
     amount = State()
     note = State()
     pay = State()
+
+
+async def _edit(message: Any, text: str, reply_markup: Any = None) -> None:
+    """Keyingi qadam SHU xabarda ochiladi; tahrirlab bo'lmasa (eski xabar / hujjat) — yangi xabar."""
+    try:
+        await message.edit_text(text, reply_markup=reply_markup)
+    except Exception:
+        await message.answer(text, reply_markup=reply_markup)
 
 
 def _kb(rows: List[List[InlineKeyboardButton]]) -> InlineKeyboardMarkup:
@@ -89,7 +98,8 @@ async def _stores_menu(target: Message, t: Dict[str, str], debts, edit: bool = F
     total = sum(b.debt for b in bals if b.debt > 0)
     lines = [t["dg_stores_title"].format(total=total, n=len(bals)), ""]
     lines += [t["dg_store_line"].format(store=escape(b.store), debt=b.debt) for b in bals[:40]] or [t["dg_stores_empty"]]
-    kb = _kb([[_b(t["dg_btn_add"], a="sa")], [_b(t["dg_btn_rename"], a="sr")], [_b(t["dg_btn_delete"], a="sd")]])
+    kb = _kb([[_b(t["dg_btn_add"], a="sa")], [_b(t["dg_btn_rename"], a="sr")], [_b(t["dg_btn_delete"], a="sd")],
+              [do(t["back"], "debts")]])
     text = "\n".join(lines)
     if edit:
         try:
@@ -106,7 +116,7 @@ async def stores_menu(callback: CallbackQuery, t: Dict[str, str], user: User, st
         return
     await state.clear()
     await callback.answer()
-    await _stores_menu(callback.message, t, debts)
+    await _stores_menu(callback.message, t, debts, edit=True)
 
 
 def _store_pick(t: Dict[str, str], bals, action: str) -> InlineKeyboardMarkup:
@@ -123,7 +133,7 @@ async def store_add_ask(callback: CallbackQuery, t: Dict[str, str], user: User, 
     await state.clear()
     await state.set_state(DgSt.new_store)
     await callback.answer()
-    await callback.message.answer(t["dg_add_prompt"], reply_markup=_kb([[_b(t["dg_btn_cancel"], a="sm")]]))
+    await _edit(callback.message, t["dg_add_prompt"], reply_markup=_kb([[_b(t["dg_btn_cancel"], a="sm")]]))
 
 
 @router.message(DgSt.new_store, F.text)
@@ -166,10 +176,10 @@ async def store_add_near(callback: CallbackQuery, callback_data: DmCb, t: Dict[s
     await state.clear()
     await callback.answer()
     if not name:
-        await callback.message.answer(t["wh_expired"])
+        await _edit(callback.message, t["wh_expired"])
         return
     if callback_data.a == "nsy":
-        await callback.message.answer(t["dg_name_exists"].format(name=escape(near or name)))
+        await _edit(callback.message, t["dg_name_exists"].format(name=escape(near or name)))
         return
     await _draft(callback.message, t, user, "store_add", {"name": name, "force": True},
                  t["ai_d_store_add"].format(store=escape(name)))
@@ -184,10 +194,10 @@ async def store_pick(callback: CallbackQuery, callback_data: DmCb, t: Dict[str, 
     bals = await _stores(debts)
     await callback.answer()
     if not bals:
-        await callback.message.answer(t["dg_stores_empty"])
+        await _edit(callback.message, t["dg_stores_empty"])
         return
     renaming = callback_data.a == "sr"
-    await callback.message.answer(t["dg_rename_pick" if renaming else "dg_delete_pick"],
+    await _edit(callback.message, t["dg_rename_pick" if renaming else "dg_delete_pick"],
                                   reply_markup=_store_pick(t, bals, "sri" if renaming else "sdi"))
 
 
@@ -205,7 +215,7 @@ async def store_rename_ask(callback: CallbackQuery, callback_data: DmCb, t: Dict
     await state.set_state(DgSt.rename)
     await state.update_data(dg_store=store)
     await callback.answer()
-    await callback.message.answer(t["dg_rename_prompt"].format(store=escape(store)),
+    await _edit(callback.message, t["dg_rename_prompt"].format(store=escape(store)),
                                   reply_markup=_kb([[_b(t["dg_btn_cancel"], a="sm")]]))
 
 
@@ -262,7 +272,7 @@ async def debts_pick_store(callback: CallbackQuery, t: Dict[str, str], user: Use
     rows = [[_b(t["dg_btn_recent"], a="el", i=-1)]]
     rows += [[_b(f"🏪 {b.store} — {format_uzs(b.debt)}" if b.debt > 0.009 else f"🏪 {b.store}", a="el", i=i)]
              for i, b in enumerate(bals[:40])]
-    await callback.message.answer(t["dg_debts_pick"], reply_markup=_kb(rows))
+    await _edit(callback.message, t["dg_debts_pick"], reply_markup=_kb(rows + [[do(t["back"], "debts")]]))
 
 
 def _short(text: str, n: int) -> str:
@@ -326,7 +336,7 @@ async def entry_card(callback: CallbackQuery, callback_data: DmCb, t: Dict[str, 
     kb = _kb([[_b(t["dg_btn_amount"], a="ea", **cb)], [_b(t["dg_btn_note"], a="en", **cb)],
               [_b(t["dg_btn_settle"], a="ep", **cb)], [_b(t["dg_btn_del"], a="ed", **cb)],
               [_b(t["dg_btn_back"], a="el", i=callback_data.i, p=callback_data.p)]])
-    await callback.message.answer(
+    await _edit(callback.message, 
         t["dg_entry_card"].format(id=e.id, date=_ru(e.day), store=escape(e.store), type=t["ai_debt_t_" + e.kind],
                                   amount=e.amount, desc=escape(e.description or "—"), debt=bal.debt), reply_markup=kb)
 
@@ -369,7 +379,8 @@ async def amount_ask(callback: CallbackQuery, callback_data: DmCb, t: Dict[str, 
     await state.set_state(DgSt.amount)
     await state.update_data(dg_eid=e.id)
     await callback.answer()
-    await callback.message.answer(t["dg_amount_prompt"].format(id=e.id, amount=e.amount))
+    await _edit(callback.message, t["dg_amount_prompt"].format(id=e.id, amount=e.amount),
+                reply_markup=_kb([[_b(t["dg_btn_cancel"], a="em")]]))
 
 
 async def _apply_amount(message: Message, t, user: User, state: FSMContext, debts, eid: int, amount) -> None:
@@ -411,7 +422,8 @@ async def note_ask(callback: CallbackQuery, callback_data: DmCb, t: Dict[str, st
     await state.set_state(DgSt.note)
     await state.update_data(dg_eid=e.id)
     await callback.answer()
-    await callback.message.answer(t["dg_note_prompt"].format(id=e.id, desc=escape(e.description or "—")))
+    await _edit(callback.message, t["dg_note_prompt"].format(id=e.id, desc=escape(e.description or "—")),
+                reply_markup=_kb([[_b(t["dg_btn_cancel"], a="em")]]))
 
 
 @router.message(DgSt.note, F.text)
@@ -451,7 +463,7 @@ async def settle_choose(callback: CallbackQuery, callback_data: DmCb, t: Dict[st
     await state.clear()
     await callback.answer()
     cb = dict(i=callback_data.i, p=callback_data.p, e=e.id)
-    await callback.message.answer(
+    await _edit(callback.message, 
         t["dg_pay_choose"].format(store=escape(e.store), debt=bal.debt),
         reply_markup=_kb([[_b(t["dg_btn_full"].format(amount=bal.debt), a="epf", **cb)],
                           [_b(t["dg_btn_partial"], a="epp", **cb)],
@@ -504,7 +516,7 @@ async def settle_partial_ask(callback: CallbackQuery, callback_data: DmCb, t: Di
     await state.set_state(DgSt.pay)
     await state.update_data(dg_store=e.store)
     await callback.answer()
-    await callback.message.answer(t["dg_pay_prompt"].format(store=escape(e.store), debt=bal.debt))
+    await _edit(callback.message, t["dg_pay_prompt"].format(store=escape(e.store), debt=bal.debt))
 
 
 async def _apply_pay(message: Message, t, user: User, state: FSMContext, debts, amount, settings=None) -> None:

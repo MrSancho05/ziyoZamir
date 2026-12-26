@@ -6,7 +6,9 @@ from typing import Dict, List, Optional, Sequence
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from app.services.i18n_names import pu
 from app.keyboards.callbacks import HiCb, WhCb
+from app.keyboards.hubs import go, up
 
 MAX_LABEL = 30
 
@@ -14,6 +16,9 @@ MAX_LABEL = 30
 def _short(text: str, limit: int = MAX_LABEL) -> str:
     text = str(text)
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+short = _short
 
 
 def _b(text: str, a: str, i: int = 0, k: str = "") -> InlineKeyboardButton:
@@ -45,20 +50,23 @@ def _cat_label(label: str) -> str:
     return _short(label, 26) if label and not label[0].isalnum() else f"📂 {_short(label, 24)}"
 
 
-def categories_kb(t: Dict[str, str], cats: Sequence[str], cart_size: int,
-                  kromka: bool = False) -> InlineKeyboardMarkup:
-    """`cats`: foydalanuvchi tilidagi nomlar (tartibi holatdagi kanonik ro'yxat bilan bir xil).
-    kromka=True (📥 Kirim / 📤 Chiqim): yuqorida «🎞 Кромка ПВХ» tezkor tugmasi."""
-    buttons = [_b(_cat_label(c), "cat", i) for i, c in enumerate(cats)]
-    nav = [[_b(t["wh_btn_kromka"], "krm")]] if kromka else []
+def start_kb(t: Dict[str, str], names: Sequence[str], cart_size: int = 0) -> InlineKeyboardMarkup:
+    """1-qadam: ⚡ tezkor tovarlar + 📋 Hamma mahsulotlar + 📂 Bo'limlar (ixtiyoriy) + ❌."""
+    nav = [[_b(t["wh_btn_all"], "all"), _b(t["wh_btn_cats"], "sec")]]
     if cart_size:
         nav.append([_b(f"🛒 ({cart_size})", "cart")])
     nav.append(cancel_row(t, back=False))          # birinchi qadam: orqaga yo'q
-    return grid(buttons, nav)
+    return grid([_b(_short(n), "p", i) for i, n in enumerate(names)], nav)
+
+
+def categories_kb(t: Dict[str, str], cats: Sequence[str]) -> InlineKeyboardMarkup:
+    """📂 Bo'limlar: foydalanuvchi tilidagi nomlar (tartibi holatdagi kanonik ro'yxat bilan bir xil)."""
+    return grid([_b(_cat_label(c), "cat", i) for i, c in enumerate(cats)],
+                [[_b(t["wh_btn_step_back"], "cats"), _b(t["wh_btn_cancel"], "cancel")]])
 
 
 def products_kb(t: Dict[str, str], names: Sequence[str], page: int, pages: int,
-                offset: int = 0) -> InlineKeyboardMarkup:
+                offset: int = 0, back: str = "cats") -> InlineKeyboardMarkup:
     buttons = [_b(_short(n), "p", offset + i) for i, n in enumerate(names)]
     nav: List[List[InlineKeyboardButton]] = []
     if pages > 1:
@@ -67,8 +75,7 @@ def products_kb(t: Dict[str, str], names: Sequence[str], page: int, pages: int,
             _b(f"{page + 1}/{pages}", "noop"),
             _b("▶️", "pg", page + 1) if page < pages - 1 else _b("·", "noop"),
         ])
-    nav.append([_b(t["wh_btn_cats"], "cats")])
-    nav.append(cancel_row(t, back=False))          # "📂 Kategoriyalar" — orqaga tugmasi vazifasini bajaradi
+    nav.append([_b(t["wh_btn_step_back"], back), _b(t["wh_btn_cancel"], "cancel")])
     return grid(buttons, nav)
 
 
@@ -79,16 +86,9 @@ def search_kb(t: Dict[str, str], names: Sequence[str], allow_new: bool,
     if allow_new:
         label = t["wh_btn_add_query"].format(query=_short(query, 22)) if query else t["wh_btn_new_product"]
         nav.append([_b(label, "new")])
-    nav.append([_b(t["wh_btn_cats"], "cats")])
-    nav.append(cancel_row(t, back=False))
+    nav.append([_b(t["wh_btn_all"], "all"), _b(t["wh_btn_cats"], "sec")])
+    nav.append([_b(t["wh_btn_step_back"], "cats"), _b(t["wh_btn_cancel"], "cancel")])
     return grid(buttons, nav)
-
-
-def mode_kb(t: Dict[str, str], pack: str, unit: str) -> InlineKeyboardMarkup:
-    """📥 Kirim: karobka yoki dona + shu kirim uchun karobkadagi miqdorni o'zgartirish."""
-    return grid([_b(t["wh_btn_pack"].format(pack=pack, unit=unit), "mode", k="pack"),
-                 _b(t["wh_btn_unit"].format(unit=unit), "mode", k="unit")],
-                [[_b(t["wh_btn_change_pack"].format(pack=pack), "chpk")], cancel_row(t)])
 
 
 PACK_PRESETS = ((1, 10, 20, 50), (100, 200, 500, 1000))
@@ -103,9 +103,23 @@ def pack_kb(t: Dict[str, str], action: str) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
-def qty_in_kb(t: Dict[str, str], pack: str) -> InlineKeyboardMarkup:
-    """📥 Kirim miqdori: karobkadagi miqdorni shu yerning o'zida o'zgartirish tugmasi bilan."""
-    return grid([], [[_b(t["wh_btn_change_pack"].format(pack=pack), "chpk")], cancel_row(t)])
+def qty_kb(t: Dict[str, str], chips: Sequence[str], toggle: Optional[tuple] = None, change_pack: Optional[str] = None,
+           add_new: str = "") -> InlineKeyboardMarkup:
+    """Miqdor: tayyor sonlar (3 ustun) + 📦 / 🔹 almashtirish + (➕ Kirim) karobkadagi miqdor."""
+    nav: List[List[InlineKeyboardButton]] = []
+    if toggle:
+        nav.append([_b(toggle[0], "mode", k=toggle[1])])
+    if change_pack is not None:
+        nav.append([_b(t["wh_btn_change_pack"].format(pack=change_pack), "chpk")])
+    if add_new:                                  # «mix» — «Mix 4x40» emas, alohida yangi tovar bo'lsa
+        nav.append([_b(t["wh_btn_add_query"].format(query=_short(add_new, 22)), "new")])
+    return grid([_b(c, "q", int(float(c.replace(" ", "")))) for c in chips], nav + [cancel_row(t)], cols=3)
+
+
+def new_unit_kb(t: Dict[str, str], units: Sequence[str]) -> InlineKeyboardMarkup:
+    """🆕 katalogda yo'q tovar: o'lchovi (yagona qo'shimcha savol)."""
+    return grid([_b(u, "nu", i) for i, u in enumerate(units)],
+                [[_b(t["wh_btn_search_again"], "srch")], cancel_row(t)], cols=3)
 
 
 def pack_scope_kb(t: Dict[str, str]) -> InlineKeyboardMarkup:
@@ -124,9 +138,11 @@ def cancel_kb(t: Dict[str, str]) -> InlineKeyboardMarkup:
     return grid([], [cancel_row(t)])
 
 
-def who_kb(t: Dict[str, str], names: Sequence[str], new_label: str) -> InlineKeyboardMarkup:
+def who_kb(t: Dict[str, str], names: Sequence[str], new_label: str, stores: bool = False) -> InlineKeyboardMarkup:
+    """stores=True (➕ Kirim): + 💵 Naqd (do'konsiz) va ⏭ Keyinroq."""
     buttons = [_b(_short(n, 24), "who", i) for i, n in enumerate(names)]
-    return grid(buttons, [[_b(new_label, "whonew")], cancel_row(t)])
+    extra = [[_b(t["wh_btn_no_store"], "nostore")], [_b(t["wh_btn_store_later"], "wholater")]] if stores else []
+    return grid(buttons, extra + [[_b(new_label, "whonew")], cancel_row(t)])
 
 
 def purpose_kb(t: Dict[str, str], recent: Sequence[str]) -> InlineKeyboardMarkup:
@@ -134,17 +150,46 @@ def purpose_kb(t: Dict[str, str], recent: Sequence[str]) -> InlineKeyboardMarkup
     return grid(buttons, [[_b(t["wh_btn_skip"], "skip")], cancel_row(t)])
 
 
-def cart_kb(t: Dict[str, str], has_items: bool, credit: Optional[bool] = None) -> InlineKeyboardMarkup:
-    """credit — faqat 📥 Kirim: [💳 Qarzga olindi?] (bosilsa ✅ — saqlashda do'kon qarziga yoziladi)."""
-    buttons = [_b(t["wh_btn_more"], "more")]
-    if has_items:
-        buttons.append(_b(t["wh_btn_remove"], "rm"))
-    nav = []
-    if has_items and credit is not None:
-        nav.append([_b(t["wh_btn_credit_on" if credit else "wh_btn_credit_off"], "crd")])
-    nav += [[_b(t["wh_btn_save"], "save")]] if has_items else []
-    nav.append(cancel_row(t, back=has_items))     # orqaga: oxirgi qo'shilgan tovarni qayta tahrirlash
-    return grid(buttons, nav)
+def cart_kb(t: Dict[str, str], has_items: bool, credit: Optional[bool] = None, ago: int = 0) -> InlineKeyboardMarkup:
+    """Tasdiqlash kartasi. credit — faqat ➕ Kirim: [💳 Qarzga olindi?]; ago — karta sanasi necha kun oldin."""
+    if not has_items:
+        return grid([_b(t["wh_btn_more"], "more")], [cancel_row(t, back=False)])
+    rows = [[_b(t["wh_btn_save"], "save")], [_b(t["wh_btn_change"], "ch"), _b(t["wh_btn_more"], "more")]]
+    if credit is not None:
+        rows.append([_b(t["wh_btn_credit_on" if credit else "wh_btn_credit_off"], "crd")])
+    rows.append([_b(t["wh_btn_yest"], "dy", 1) if ago == 0 else _b(t["wh_btn_today"], "dy", 0),
+                 _b(t["wh_btn_day"], "day")])
+    return grid([], rows + [cancel_row(t)])
+
+
+def change_pick_kb(t: Dict[str, str], names: Sequence[str]) -> InlineKeyboardMarkup:
+    return grid([_b(f"{i + 1}. {_short(n, 24)}", "chi", i) for i, n in enumerate(names)],
+                [[_b(t["wh_btn_back"], "cart")]], cols=1)
+
+
+def change_kb(t: Dict[str, str], i: int, inflow: bool) -> InlineKeyboardMarkup:
+    """✏️ Bitta tovar: qaysi javob qayta so'ralsin."""
+    fields = [("wh_f_qty", "qty"), ("wh_f_store" if inflow else "wh_f_who", "who"),
+              ("wh_f_price", "price") if inflow else ("wh_f_pur", "pur")]
+    return grid([_b(t[key], "chf", i, k=k) for key, k in fields] + [_b(t["wh_btn_remove"], "dl", i)],
+                [[_b(t["wh_btn_back"], "cart")]])
+
+
+def day_kb(t: Dict[str, str], days: Sequence[tuple]) -> InlineKeyboardMarkup:
+    return grid([_b(label, "dy", n) for n, label in days], [cancel_row(t)], cols=4)
+
+
+def saved_kb(t: Dict[str, str], flow: str, debt: bool = False, low: int = 0, norm: bool = False) -> InlineKeyboardMarkup:
+    """Saqlangandan keyin — keyingi ish 1 bosishda (saqlangan karta o'chmaydi, yangi xabar ochiladi)."""
+    out = flow == "out"
+    rows = [[_b(t["wh_again_out" if out else "wh_again_in"], "go", k=flow), go(t["wh_go_stock"], "stock")]]
+    if debt:
+        rows.append([go(t["wh_go_debt"], "debts")])
+    if low:
+        rows.append([go(f"{t['wh_go_low']} ({low})", "low")])
+    if norm:
+        rows.append([_b(t["wh_set_norm"], "ef", k="min")])
+    return grid([], rows)
 
 
 def remove_kb(t: Dict[str, str], labels: Sequence[str]) -> InlineKeyboardMarkup:
@@ -158,7 +203,7 @@ def pm_menu_kb(t: Dict[str, str]) -> InlineKeyboardMarkup:
                  _b(t["wh_pm_delete"], "pm", k="del"), _b(t["wh_pm_cats"], "cm"),
                  _b(t["wh_pm_unpriced"], "unp"), _b(t["wh_pm_masters"], "dm", k="master"),
                  _b(t["wh_pm_units"], "dm", k="unit"), InlineKeyboardButton(text=t["wh_pm_history"], callback_data=HiCb(a="menu").pack())],
-                [cancel_row(t, back=False)])
+                [[up(t, "products")]])
 
 
 def np_category_kb(t: Dict[str, str], cats: Sequence[str]) -> InlineKeyboardMarkup:
@@ -186,7 +231,7 @@ def dir_menu_kb(t: Dict[str, str], kind: str, has_items: bool) -> InlineKeyboard
     buttons = [_b(t["wh_dir_add"], "dma", k=kind)]
     if has_items:
         buttons.append(_b(t["wh_dir_del"], "dmd", k=kind))
-    return grid(buttons, [[_b(t["wh_btn_back"], "pmm")], cancel_row(t, back=False)])
+    return grid(buttons, [[up(t, "masters") if kind == "master" else _b(t["wh_btn_back"], "pmm")]])
 
 
 def dir_pick_kb(t: Dict[str, str], kind: str, values: Sequence[str]) -> InlineKeyboardMarkup:
@@ -209,9 +254,11 @@ def seq_kb(t: Dict[str, str], last_price: Optional[str]) -> InlineKeyboardMarkup
 
 
 def lookup_kb(t: Dict[str, str], index: int) -> InlineKeyboardMarkup:
-    """Topilgan mahsulot kartasi ostida faqat emoji: [📥] [📤] [✏️] [💰] [⚖️] (har bir karta — alohida xabar)."""
-    return grid([], [[_b("📥", "lk", index, k="in"), _b("📤", "lk", index, k="out"), _b("✏️", "lk", index, k="ed"),
-                      _b("💰", "lk", index, k="pr"), _b("⚖️", "lk", index, k="adj")]])
+    """Mahsulot kartasi: shu tovar bilan qilinadigan ishlar."""
+    def b(key: str, k: str) -> InlineKeyboardButton:
+        return _b(t[key], "lk", index, k=k)
+    return grid([], [[b("wh_do_in", "in"), b("wh_do_out", "out")], [b("wh_do_norm", "nm")],
+                     [b("wh_do_adj", "adj"), b("wh_do_price", "pr")], [b("wh_do_edit", "ed")]])
 
 
 def lookup_add_kb(t: Dict[str, str], query: str) -> InlineKeyboardMarkup:
@@ -251,7 +298,8 @@ def not_found_kb(t: Dict[str, str], query: str) -> InlineKeyboardMarkup:
 
 
 def short_search_kb(t: Dict[str, str]) -> InlineKeyboardMarkup:
-    return grid([], [[_b(t["wh_btn_cats"], "cats")], cancel_row(t, back=False)])
+    return grid([], [[_b(t["wh_btn_all"], "all"), _b(t["wh_btn_cats"], "sec")],
+                     [_b(t["wh_btn_step_back"], "cats"), _b(t["wh_btn_cancel"], "cancel")]])
 
 
 def created_kb(t: Dict[str, str], flow: str) -> InlineKeyboardMarkup:
@@ -293,7 +341,7 @@ def zero_stock_kb(t: Dict[str, str], to_inflow: bool = True) -> InlineKeyboardMa
 
 
 def over_stock_kb(t: Dict[str, str], avail: str, unit: str) -> InlineKeyboardMarkup:
-    return grid([], [[_b(t["wh_btn_take_all"].format(avail=avail, unit=unit), "qall")],
+    return grid([], [[_b(t["wh_btn_take_all"].format(avail=avail, unit=pu(t, unit)), "qall")],
                      [_b(t["wh_btn_other_qty"], "qre")], cancel_row(t)])
 
 
@@ -303,9 +351,11 @@ def unpriced_reminder_kb(t: Dict[str, str], n: int) -> InlineKeyboardMarkup:
 
 
 # ---------- 🎞 Кромка ПВХ: o'lcham -> mavjud rang (faqat tugma) -> ➕ yangi kromka ----------
-def kromka_size_kb(t: Dict[str, str], sizes: Sequence[str]) -> InlineKeyboardMarkup:
+def kromka_size_kb(t: Dict[str, str], sizes: Sequence[str], total: int = 0) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.row(*[_b(s, "krs", i) for i, s in enumerate(sizes)])
+    if total:
+        kb.row(_b(t["wh_btn_krm_all"].format(n=total), "krl"))
     kb.row(*cancel_row(t))
     return kb.as_markup()
 

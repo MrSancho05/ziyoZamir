@@ -3,7 +3,7 @@
 Telegram pastki klaviaturani faqat yangi xabar bilan almashtiradi. Bot yangilanganda (tugma nomi / tartibi yoki
 Dashboard manzili o'zgarganda) foydalanuvchilar eski tugmalar bilan qolmasligi uchun:
 
-• `compute_keyboard_signature(url, ...)` — faol WEBAPP_URL + asosiy va ikkinchi (⚙️ / 🛠 / 📈) menyu tugmalari
+• `compute_keyboard_signature(url, ...)` — faol WEBAPP_URL + pastki klaviatura tugmalari
   (matn, tartib) dan qisqa SHA-256 imzo;
 • `refresh_keyboards(bot, repo, url)` — ishga tushishda va URL o'zgarganda: imzosi farq qiladigan faol Admin
   foydalanuvchiga (boshqa rollarga emas) BITTA jim xabar (`disable_notification=True`) rolga mos klaviatura bilan yuboriladi va imzo
@@ -32,7 +32,7 @@ LANGS = ("uz", "cyrl", "ru")
 
 
 def keyboard_layout(kb: ReplyKeyboardMarkup) -> List[List[List[Any]]]:
-    """[[["📥 Kirim", None], ...], ...] — matn va web_app manzili qator-qator. 📱 bir martalik «Telefon» tugmasi
+    """[[["➕ Kirim", None], ...], ...] — matn va web_app manzili qator-qator. 📱 bir martalik «Telefon» tugmasi
     imzoga kirmaydi (u o'z oqimida yo'qoladi; aks holda telefon yuborilgach ortiqcha xabar ketardi)."""
     out = []
     for row in kb.keyboard:
@@ -61,20 +61,16 @@ def compute_keyboard_signature(webapp_url: str, keyboards: Optional[Iterable[Rep
     `keyboards` berilmasa — barcha rollar × barcha tillar menyulari (umumiy imzo)."""
     from app.config import normalize_webapp_url
     if keyboards is None:
-        from app.keyboards.reply import main_menu_kb, ops_menu_kb, second_menu_kb
-        keyboards = [f(get_texts(lang), role) for role in Role for lang in LANGS
-                     for f in (main_menu_kb, second_menu_kb, ops_menu_kb)]
+        from app.keyboards.reply import main_menu_kb
+        keyboards = [main_menu_kb(get_texts(lang), role) for role in Role for lang in LANGS]
     payload = {"url": normalize_webapp_url(webapp_url) or "", "kb": [keyboard_layout(k) for k in keyboards if k is not None]}
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:SIG_LEN]
 
 
 def user_signature(webapp_url: str, user, kb: Optional[ReplyKeyboardMarkup] = None) -> str:
-    """Asosiy + ichki menyular (🛠 Boshqaruv / ⚙️ Qo'shimcha / ⚙️ Operatsiyalar): ichidagi tugma o'zgarsa ham yangilanadi."""
-    from app.keyboards.reply import ops_menu_kb, second_menu_kb
-    t = get_texts(getattr(user, "lang", None) or "uz")
-    return compute_keyboard_signature(webapp_url, [kb or user_keyboard(user), second_menu_kb(t, user.role),
-                                                   ops_menu_kb(t, user.role)])
+    """Foydalanuvchining pastki klaviaturasi imzosi (bo'limlar inline — ular eskirmaydi)."""
+    return compute_keyboard_signature(webapp_url, [kb or user_keyboard(user)])
 
 
 def _current_url() -> str:

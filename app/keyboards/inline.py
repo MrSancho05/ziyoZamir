@@ -54,6 +54,11 @@ def _grid(buttons: list[InlineKeyboardButton], nav: list[list[InlineKeyboardButt
     return kb.as_markup()
 
 
+def _up(t: dict[str, str], act: str) -> InlineKeyboardButton:
+    from app.keyboards.hubs import up
+    return up(t, act)
+
+
 def _short(text: str, limit: int = 24) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
@@ -69,16 +74,28 @@ def inspect_menu_kb(t: dict[str, str], manage: bool = False) -> InlineKeyboardMa
     """"Mahsulotlarni tekshirish": Barcha mahsulotlar / Tanqis mahsulotlar."""
     extra = [[_btn(t["sm_btn_manage"], SmCb(a="list"))], [_btn(t["sm_btn_hidden_view"], SmCb(a="hid"))]] if manage else []
     return _grid([_btn(t["btn_all_products"], ProductCb(kind="all")),
-                  _btn(t["btn_deficit_products"], ProductCb(kind="def"))], extra)
+                  _btn(t["btn_deficit_products"], ProductCb(kind="def"))], extra + [[_up(t, "stock")]])
 
 
 def deficit_menu_kb(t: dict[str, str], can_download: bool, kind: str = "def",
-                    dashboard: bool = False) -> InlineKeyboardMarkup:
+                    dashboard: bool = False, role=None) -> InlineKeyboardMarkup:
     """Ro'yxatni ko'rish hammaga; yuklab olish tugmasi faqat ruxsati borlarga; 📊 Dashboard — faqat Boss/Admin."""
     buttons = [_btn(t["btn_view"], PageCb(page=0, kind=kind))]
     if can_download:
         buttons.append(_btn(t["btn_download_file"], MenuCb(action="download", kind=kind)))
-    return _grid(buttons, [[_btn(t["back"], ProductCb(kind="menu"))]] + (dashboard_rows(t) if dashboard else []))
+    return _grid(buttons, stock_links(t, role, kind) + [[_btn(t["back"], ProductCb(kind="menu"))]] + (dashboard_rows(t) if dashboard else []))
+
+
+def stock_links(t: dict[str, str], role, kind: str) -> list[list[InlineKeyboardButton]]:
+    """Qoldiq / tanqis ro'yxatidan keyingi ish: ➕ / ➖, 🔎 karta (norma shu yerda), ⚙️ yashirish — ruxsatga qarab."""
+    from app.keyboards.hubs import can, do
+    ops = [do(t[key], act) for key, act in (("wh_do_in", "in"), ("wh_do_out", "out")) if can(role, act)]
+    rows = [ops] if ops else []
+    if can(role, "card"):
+        rows.append([do(t["wh_btn_card"], "card")])
+    if kind == "def" and can(role, "manage"):
+        rows += [[_btn(t["sm_btn_manage"], SmCb(a="list"))], [_btn(t["sm_btn_hidden_view"], SmCb(a="hid"))]]
+    return rows
 
 
 def download_kb(t: dict[str, str], kind: str = "def") -> InlineKeyboardMarkup:
@@ -93,7 +110,7 @@ def download_kb(t: dict[str, str], kind: str = "def") -> InlineKeyboardMarkup:
 
 
 def pagination_kb(page: int, total_pages: int, t: dict[str, str], kind: str = "def",
-                  can_download: bool = False) -> InlineKeyboardMarkup:
+                  can_download: bool = False, role=None) -> InlineKeyboardMarkup:
     """Ixcham, faqat emoji: [⏪] [⬅️] [📄 1/N] [➡️] [⏩] + [📄 PDF] [📊 CSV]. Har bosish — o'sha xabar tahrirlanadi."""
     last = max(total_pages - 1, 0)
     rows = []
@@ -107,7 +124,8 @@ def pagination_kb(page: int, total_pages: int, t: dict[str, str], kind: str = "d
         ])
     if can_download:
         rows.append([_btn("📄 PDF", DownloadCb(fmt="pdf", kind=kind)), _btn("📊 CSV", DownloadCb(fmt="csv", kind=kind))])
-    rows.append([_btn(t["back_to_main"], MenuCb(action="back", kind=kind))])
+    rows += stock_links(t, role, "all")
+    rows.append([_btn(t["back"], MenuCb(action="back", kind=kind))])
     return _kb(rows)
 
 
@@ -126,7 +144,7 @@ def users_list_kb(t: dict[str, str], pending: list[User], active: list[User]) ->
         marks = ("" if getattr(u, "phone", None) else "📵") + ("🧰" if getattr(u, "master_name", None) else "")
         return _short(f"{marks + ' ' if marks else ''}{u.full_name} · {t['role_' + u.role.value]}", 30)
     buttons += [_btn(label(u), AccessCb(action="open", uid=u.id)) for u in active]
-    return _grid(buttons)
+    return _grid(buttons, [[_up(t, "users")]])
 
 
 def user_card_kb(t: dict[str, str], target: User, is_self: bool) -> InlineKeyboardMarkup:
@@ -170,7 +188,7 @@ def attendance_kb(t: dict[str, str], draft: AttendanceDraft, show_send: bool = T
         kb.add(b)
     kb.adjust(2)
     kb.row(*actions)
-    kb.row(_btn(t["btn_cancel"], AttCb(action="cancel")))
+    kb.row(_btn(t["back"], AttCb(action="cancel")))         # belgilar allaqachon saqlangan
     return kb.as_markup()
 
 
@@ -185,7 +203,7 @@ def analytics_menu_kb(t: dict[str, str], kind: str) -> InlineKeyboardMarkup:
         _btn(t[key], InspectCb(kind=kind, action="tf", tf=tf))
         for key, tf in (("an_tf_daily", TF_DAILY), ("an_tf_weekly", TF_WEEKLY), ("an_tf_monthly", TF_MONTHLY),
                         ("an_tf_seasonal", TF_SEASONAL), ("an_tf_yearly", TF_YEARLY))
-    ])
+    ], [[_up(t, "check" if kind == "att" else "shopcheck")]])
 
 
 def analytics_season_kb(t: dict[str, str], kind: str) -> InlineKeyboardMarkup:
@@ -199,19 +217,23 @@ def analytics_season_kb(t: dict[str, str], kind: str) -> InlineKeyboardMarkup:
     ])
 
 
+def analytics_empty_kb(t: dict[str, str], kind: str) -> InlineKeyboardMarkup:
+    return _kb([[_btn(t["back"], InspectCb(kind=kind, action="menu"))]])
+
+
 def analytics_result_kb(t: dict[str, str], kind: str, tf: str, season: int, ymd: int,
                         showing: str) -> InlineKeyboardMarkup:
     """Natija xabari ostidagi yagona tugma: qisqacha ko'rinishda "Batafsil", batafsilda "Qisqacha".
     Bosilganda xabar o'sha joyda tahrirlanadi (yangi xabar yuborilmaydi)."""
     target, label = ("d", t["an_detail"]) if showing == "b" else ("b", t["an_brief"])
-    return _kb([[_btn(label, InspectCb(kind=kind, action="tog", tf=tf, season=season, mode=target, ymd=ymd))]]
-               + dashboard_rows(t))
+    return _kb([[_btn(label, InspectCb(kind=kind, action="tog", tf=tf, season=season, mode=target, ymd=ymd))],
+                [_btn(t["back"], InspectCb(kind=kind, action="menu"))]] + dashboard_rows(t))
 
 
 def attendance_menu_kb(t: dict[str, str]) -> InlineKeyboardMarkup:
     return _grid([_btn(t["att_btn_today"], AttCb(action="open")),
                   _btn(t["att_btn_past"], AttCb(action="past", idx=0)),
-                  _btn(t["wk_btn_mark"], WkCb(a="mk")), _btn(t["wk_btn_holidays"], WkCb(a="hol"))])
+                  _btn(t["wk_btn_mark"], WkCb(a="mk")), _btn(t["wk_btn_holidays"], WkCb(a="hol"))], [[_up(t, "att")]])
 
 
 def attendance_calendar_kb(t: dict[str, str], month_label: str, weekday_labels: list[str],
@@ -237,7 +259,7 @@ def shop_menu_kb(t: dict[str, str], today_entered: bool = False) -> InlineKeyboa
     """Bugungi xarajat allaqachon kiritilgan bo'lsa, "kiritish" o'rniga "o'zgartirish" tugmasi chiqadi."""
     first = (_btn(t["shop_btn_adjust_today"], ShopCb(action="adjmenu")) if today_entered
              else _btn(t["shop_btn_today"], ShopCb(action="open")))
-    return _grid([first, _btn(t["shop_btn_past"], ShopCb(action="past"))])
+    return _grid([first, _btn(t["shop_btn_past"], ShopCb(action="past"))], [[_up(t, "food")]])
 
 
 def shop_adjust_menu_kb(t: dict[str, str], ymd: int) -> InlineKeyboardMarkup:
@@ -282,7 +304,7 @@ def shop_calendar_kb(t: dict[str, str], month_label: str, weekday_labels: list[s
 
 # ---------- Ishchi: mening davomatim ----------
 def my_kb(t: dict[str, str]) -> InlineKeyboardMarkup:
-    return _kb([[_btn(t["my_btn_this"], MyCb(action="this")), _btn(t["my_btn_prev"], MyCb(action="prev"))]])
+    return _kb([[_btn(t["my_btn_this"], MyCb(action="this")), _btn(t["my_btn_prev"], MyCb(action="prev"))], [_up(t, "my")]])
 
 
 # ---------- Boss/Admin hisobotlari: joyida tahrirlanadigan tugmalar ----------

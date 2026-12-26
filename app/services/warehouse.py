@@ -34,6 +34,8 @@ from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 
 from app.services import cache_bus, sheet_rows
 from app.services.resolve import is_system_adjustment
+from app.services.categories import default_of as default_category
+from app.services.categories import group_key as cat_key
 from app.services.categories import merge as merge_categories
 from app.services.flows_grid import parse_cell_date
 from app.services.kromka import CATEGORY as KROMKA_CATEGORY
@@ -75,8 +77,16 @@ def party_store(party: Any) -> str:
     return str(party or "").split(DEBT_TAG)[0].split(CASH_TAG)[0].strip()
 
 
+NO_STORE = "Naqd"                # 💵 do'konsiz, naqd kirim: Приход «Поставщик» ustunida shu so'z turadi
+
+
+def is_no_store(party: Any) -> bool:
+    """«Naqd» — do'kon nomi emas (qarz daftari va tavsiyalarga kirmaydi)."""
+    return _key(party) in {"naqd", "нақд", "наличные"}
+
+
 def party_is_cash(party: Any) -> bool:
-    return CASH_TAG in str(party or "")
+    return CASH_TAG in str(party or "") or is_no_store(party)
 
 
 def party_debt_id(party: Any) -> Optional[int]:
@@ -297,6 +307,7 @@ class _FlowsCache:
     last_price: Dict[str, float] = field(default_factory=dict)
     last_supplier: Dict[str, str] = field(default_factory=dict)     # 🎙 «Petlya 50 kirim» — oxirgi do'kon
     counts: Dict[str, Counter] = field(default_factory=dict)
+    used: Dict[str, List[str]] = field(default_factory=dict)        # "in" | "out" -> tovarlar (jadval tartibida)
 
 
 class DuplicateError(Exception):
@@ -524,12 +535,14 @@ class WarehouseService:
         return sorted(seen.values(), key=str.casefold)
 
     async def products_in(self, category: str) -> List[Product]:
-        k = _key(category)
-        return sorted((p for p in await self.catalog() if _key(p.category) == k), key=lambda p: p.name.casefold())
+        k = cat_key(category)                     # «Kromka PVX» va «Кромка ПВХ» — bitta bo'lim
+        return sorted((p for p in await self.catalog() if p.category and cat_key(p.category) == k),
+                      key=lambda p: p.name.casefold())
 
     # ---------- Приход / Расход: oxirgi narx va chastota ----------
     def _read_flows(self) -> _FlowsCache:
-        cache = _FlowsCache(ts=time.monotonic(), counts={SUPPLIER: Counter(), RECIPIENT: Counter()})
+        cache = _FlowsCache(ts=time.monotonic(), counts={SUPPLIER: Counter(), RECIPIENT: Counter()},
+                            used={"in": [], "out": []})
         try:
             values = self._values(self._ws(self.inflow_tab))
             h = _header_index(values, "Наименование товара", "наименование")
@@ -545,7 +558,9 @@ class WarehouseService:
                 if price:
                     cache.last_price[_key(name)] = price        # pastdagi qator = eng oxirgi
                 sup = party_store(_cell(row, c_sup))
-                if sup and not is_system_adjustment(sup):
+                if not is_system_adjustment(sup):
+                    cache.used["in"].append(_key(name))
+                if sup and not is_system_adjustment(sup) and not is_no_store(sup):
                     cache.counts[SUPPLIER][sup] += 1
                     cache.last_supplier[_key(name)] = sup        # pastdagi qator = eng oxirgi
         except WorksheetNotFound:
@@ -555,8 +570,12 @@ class WarehouseService:
             h = _header_index(values, "Наименование товара", "наименование")
             header = values[h] if values else []
             c_who = _find_col(header, "Ответственный", "ответствен")
+            c_name = _find_col(header, "Наименование товара", "наименование")
             for row in values[h + 1:]:
                 who = str(_cell(row, c_who)).strip()
+                name = str(_cell(row, c_name)).strip()
+                if name and not is_system_adjustment(who):
+                    cache.used["out"].append(_key(name))
                 if who and not is_system_adjustment(who):
                     cache.counts[RECIPIENT][who] += 1
         except WorksheetNotFound:
@@ -577,6 +596,26 @@ class WarehouseService:
     async def last_price(self, name: str) -> Optional[float]:
         """Приход dagi oxirgi narx; kirim hali bo'lmasa — 💰 Narxni belgilash orqali eslab qolingan narx."""
         return (await self._flow_cache()).last_price.get(_key(name)) or self._price_memory.get(_key(name))
+
+    async def top_products(self, flow: str, limit: int = 8) -> List[Product]:
+        """⚡ Tezkor tanlov: shu oqimda (in / out) eng ko'p va eng oxirgi ishlatilgan tovarlar. Tarix yetmasa —
+        boshqa oqimdan, keyin katalogdan to'ldiriladi. out — faqat omborda bori."""
+        catalog = [p for p in await self.catalog() if flow != "out" or p.stock > 0]
+        by_key = {_key(p.name): p for p in catalog}
+        try:
+            used = (await self._flow_cache()).used
+        except Exception:
+            logger.warning("Tezkor tanlov: tarixni o'qib bo'lmadi", exc_info=True)
+            used = {}
+        out: List[Product] = []
+        for kind in (flow, "in" if flow == "out" else "out"):
+            rows = [k for k in used.get(kind, [])[-400:] if k in by_key]
+            score: Dict[str, float] = {}
+            for i, k in enumerate(rows, start=1):           # yangi qatorlar og'irroq
+                score[k] = score.get(k, 0.0) + i / len(rows)
+            out += [by_key[k] for k in sorted(score, key=lambda k: -score[k])]
+        out += sorted(catalog, key=lambda p: p.name.casefold())
+        return list({_key(p.name): p for p in out}.values())[:limit]
 
     async def last_supplier(self, name: str) -> Optional[str]:
         """🎙 Qisqa buyruq («Petlya 50 kirim»): shu tovar oxirgi marta qaysi do'kondan kirim qilingan (Приход)."""
@@ -844,7 +883,7 @@ class WarehouseService:
             values = ws.get_all_values()
             h, col = self._supplier_col_sync(ws, values, True)
             data = [{"range": rowcol_to_a1(i + 1, col + 1), "values": [[new]]}
-                    for i, row in enumerate(values) if i > h and _key(_cell(row, col)) == _key(old)]
+                    for i, row in enumerate(values) if i > h and str(_cell(row, col)).strip() and cat_key(_cell(row, col)) == cat_key(old)]
             if data:
                 ws.batch_update(data, value_input_option=ValueInputOption.raw)
             out["directory"] = len(data)
@@ -1546,19 +1585,27 @@ class WarehouseService:
     async def add_category(self, name: str) -> bool:
         if self.cat_store is None:
             return False
+        if any(cat_key(c) == cat_key(name) for c in await self.cat_store.names()):
+            return False                          # boshqa yozuvda (lotin / kirill) allaqachon bor
         return await self.cat_store.add(name)
 
     async def delete_category(self, name: str) -> None:
         if self.cat_store is not None:
-            await self.cat_store.delete(name)
+            for c in await self.cat_store.names():
+                if cat_key(c) == cat_key(name):
+                    await self.cat_store.delete(c)
 
     async def category_counts(self) -> Dict[str, int]:
-        """kategoriya (casefold) -> shu kategoriyadagi mahsulotlar soni."""
-        out: Dict[str, int] = {}
+        """kategoriya (casefold) -> shu bo'limdagi mahsulotlar soni (lotin / kirill yozilishlari birga)."""
+        groups: Dict[str, int] = {}
+        names = set()
         for p in await self.catalog(force=True):
             if p.category:
-                out[_key(p.category)] = out.get(_key(p.category), 0) + 1
-        return out
+                names.add(p.category)
+                groups[cat_key(p.category)] = groups.get(cat_key(p.category), 0) + 1
+        names |= {d.name for d in map(default_category, names) if d is not None}
+        names |= set(await self.cat_store.names()) if self.cat_store is not None else set()
+        return {_key(n): groups[cat_key(n)] for n in names if cat_key(n) in groups}
 
     def _rename_category_sync(self, old: str, new: str) -> int:
         ws = self._ws(self.inventory_tab)
@@ -1579,7 +1626,11 @@ class WarehouseService:
         """Ro'yxatda va `Категория` ustunidagi barcha mos kataklarda yangi nom. O'zgargan kataklar soni."""
         n = await self._sheets.run(self._rename_category_sync, old, new)
         if self.cat_store is not None:
-            await self.cat_store.rename(old, new)
+            same = [c for c in await self.cat_store.names() if cat_key(c) == cat_key(old)] or [old]
+            await self.cat_store.rename(same[0], new)
+            for c in same[1:]:                     # boshqa yozuvdagi takrori ro'yxatdan chiqadi
+                if _key(c) != _key(new):
+                    await self.cat_store.delete(c)
         self.invalidate()
         return n
 

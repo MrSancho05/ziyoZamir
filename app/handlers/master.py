@@ -1,4 +1,4 @@
-"""🧰 Usta (Master) roli — juda sodda: 📤 Mahsulot olish, 📦 Ombor qoldig'i, 📋 Mening olganlarim.
+"""🧰 Usta (Master) roli — juda sodda: ➖ Chiqim, 📊 Qoldiqlar, 🎤 Yordam (📋 Mening olganlarim shu yerda).
 
 * Usta faqat qoldiqni ko'radi (narxsiz) va FAQAT o'z chiqimini yozadi: oluvchi — Admin bog'lagan
   Справочник «Мастера» dagi ism (avtomatik, dublikatsiz). Kirim, narxlar, sozlamalar, boshqa ustalar — yopiq.
@@ -21,6 +21,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.config import Settings
 from app.core.permissions import Role
+from app.keyboards.hubs import go
 from app.keyboards.reply import main_menu_kb
 from app.locales.texts import all_texts
 from app.models import User
@@ -127,6 +128,13 @@ def _card_kb(t: Dict[str, str]) -> InlineKeyboardMarkup:
                  InlineKeyboardButton(text=t["m_btn_no"], callback_data=MCb(a="no").pack())]])
 
 
+def _qty_kb(t: Dict[str, str], stock: float) -> InlineKeyboardMarkup:
+    cells = [InlineKeyboardButton(text=str(n), callback_data=MCb(a="q", i=n).pack())
+             for n in (1, 2, 5, 10, 20, 50) if n <= float(stock or 0) + 1e-9]
+    return _kb([r for r in (cells[:3], cells[3:]) if r]
+               + [[InlineKeyboardButton(text=t["m_btn_no"], callback_data=MCb(a="no").pack())]])
+
+
 def card_text(t: Dict[str, str], name: str, qty: float, unit: str) -> str:
     """Ultra-sodda karta: ism ham, narx ham yo'q."""
     return t["m_card"].format(product=escape(_pn(t, name)), qty=_qty(qty), unit=escape(_pu(t, unit)))
@@ -156,24 +164,39 @@ async def _offer(message: Message, t: Dict[str, str], state: FSMContext, warehou
     await _chosen(message, t, state, hits[0], qty)
 
 
-async def _chosen(message: Message, t: Dict[str, str], state: FSMContext, p, qty: Optional[float]) -> None:
+async def _chosen(message: Message, t: Dict[str, str], state: FSMContext, p, qty: Optional[float],
+                  edit: bool = False) -> None:
+    show = message.edit_text if edit else message.answer            # tugma bosildi — shu xabarda davom etadi
     await state.update_data(name=p.name, unit=p.unit, stock=p.stock, cands=None)
     if qty is None:
         await state.set_state(MasterFlow.qty)
-        await message.answer(t["m_ask_qty"].format(product=escape(_pn(t, p.name)), stock=_qty(max(p.stock, 0)),
-                                                   unit=escape(_pu(t, p.unit))))
+        await show(t["m_ask_qty"].format(product=escape(_pn(t, p.name)), stock=_qty(max(p.stock, 0)),
+                                                   unit=escape(_pu(t, p.unit))),
+                             reply_markup=_qty_kb(t, p.stock))
         return
     await state.set_state(None)
     await state.update_data(qty=qty)
-    await message.answer(card_text(t, p.name, qty, p.unit), reply_markup=_card_kb(t))
+    await show(card_text(t, p.name, qty, p.unit), reply_markup=_card_kb(t))
 
 
 # ---------------- 3 ta tugma ----------------
 @router.message(F.text.in_(all_texts("btn_m_take") | all_texts("btn_outflow")))
-async def take_start(message: Message, t: Dict[str, str], state: FSMContext) -> None:
+async def take_start(message: Message, t: Dict[str, str], state: FSMContext, warehouse=None) -> None:
+    """➖ Chiqim: nomi yoziladi / aytiladi yoki ⚡ eng ko'p olinadigan tovar 1 bosishda (qoldig'i bilan)."""
     await state.clear()
     await state.set_state(MasterFlow.take)
-    await message.answer(t["m_take_prompt"])
+    top: List[Any] = []
+    if warehouse is not None and hasattr(warehouse, "top_products"):
+        try:
+            top = await warehouse.top_products("out", limit=MAX_HITS)
+        except Exception:
+            logger.exception("Usta: tezkor tanlovni o'qib bo'lmadi")
+    await state.update_data(cands=[p.name for p in top], qty=None)
+    cells = [InlineKeyboardButton(text=f"{_pn(t, p.name)[:22]} ({_qty(p.stock)})", callback_data=MCb(a="p", i=i).pack())
+             for i, p in enumerate(top)]
+    rows = [cells[i:i + 2] for i in range(0, len(cells), 2)]
+    rows.append([InlineKeyboardButton(text=t["m_btn_no"], callback_data=MCb(a="no").pack())])
+    await message.answer(t["m_take_prompt"], reply_markup=_kb(rows))
 
 
 @router.message(F.text.in_(all_texts("btn_m_stock") | all_texts("btn_deficit")))
@@ -267,8 +290,20 @@ async def pick(callback: CallbackQuery, callback_data: MCb, t: Dict[str, str], s
         await callback.answer(t["wh_expired"], show_alert=True)
         return
     await callback.answer()
-    await callback.message.edit_reply_markup(reply_markup=None)
-    await _chosen(callback.message, t, state, p, data.get("qty"))
+    await _chosen(callback.message, t, state, p, data.get("qty"), edit=True)
+
+
+@router.callback_query(StateFilter(MasterFlow.qty), MCb.filter(F.a == "q"))
+async def qty_chip(callback: CallbackQuery, callback_data: MCb, t: Dict[str, str], state: FSMContext) -> None:
+    data = await state.get_data()
+    if not data.get("name") or callback_data.i <= 0:
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer()
+    await state.set_state(None)
+    await state.update_data(qty=float(callback_data.i))
+    await callback.message.edit_text(card_text(t, data["name"], float(callback_data.i), data["unit"]),
+                                     reply_markup=_card_kb(t))
 
 
 @router.callback_query(MCb.filter(F.a == "no"))
@@ -314,7 +349,8 @@ async def confirm(callback: CallbackQuery, t: Dict[str, str], user: User, state:
         return
     await state.clear()
     await callback.answer()
-    await callback.message.edit_text(card_text(t, p.name, qty, p.unit) + "\n\n" + t["m_saved"])
+    await callback.message.edit_text(card_text(t, p.name, qty, p.unit) + "\n\n" + t["m_saved"],
+                                     reply_markup=_kb([[go(t["wh_again_out"], "out"), go(t["wh_go_stock"], "stock")]]))
     if flows is not None:
         try:
             await flows.commit(datetime.now(settings.timezone).date())

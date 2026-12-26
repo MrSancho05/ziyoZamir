@@ -27,7 +27,7 @@ import test_zero_corruption_all_sheets as Z  # noqa: E402
 from app.core.permissions import Role  # noqa: E402
 from app.handlers import ai_confirm, fallback, workers as wk  # noqa: E402
 from app.keyboards.callbacks import AiPickCb  # noqa: E402
-from app.keyboards.reply import main_menu_kb, second_menu_kb  # noqa: E402
+from app.keyboards.reply import all_menu_keys  # noqa: E402
 from app.locales.texts import TEXTS, get_texts  # noqa: E402
 from app.services import ai_agent as AA, credit_inflow as CI, money_input  # noqa: E402
 from app.services.attendance import RED, AttendanceService, HolidayError  # noqa: E402
@@ -183,14 +183,15 @@ class Menu(unittest.TestCase):
     def test_admin_buttons(self):
         for lang in ("uz", "ru", "cyrl"):
             t = get_texts(lang)
-            got = self.labels(main_menu_kb(t, Role.ADMIN), second_menu_kb(t, Role.ADMIN))
+            got = [t[k] for k in all_menu_keys(Role.ADMIN)]
             self.assertIn(t["btn_workers"], got)
             self.assertIn(t["btn_report"], got)
             self.assertNotIn(t["btn_report_ai"], got)
             self.assertNotIn(t["btn_debt_sync"], got)
-        self.assertEqual(T["btn_workers"], "👷 Ishchilar")
-        self.assertEqual(T["btn_report"], "📈 Hisobot")
-        self.assertIn(T["btn_report_ai"], self.labels(main_menu_kb(T, Role.BOSS)))
+        self.assertEqual(T["btn_workers"], "💰 Ishchilar & Oylik")
+        self.assertEqual(T["btn_report"], "📈 Hisobotlar")
+        self.assertIn("btn_ai", all_menu_keys(Role.BOSS))
+        self.assertNotIn("btn_ai", all_menu_keys(Role.ADMIN))
 
 
 # ============================== 3. bir xil ismli ishchilar ==============================
@@ -428,7 +429,7 @@ class Credit(unittest.TestCase):
         i = r.row - 1
         self.assertEqual(Z.shown(self.book, "Приход", i, 0), "17.12.2026")
         self.assertEqual(Z.value(self.book, "Приход", i, 5), 50000)
-        self.assertIn("✅ Приход ga ham qo'shildi: ", out)
+        self.assertIn("✅ Kirimga ham qo'shildi: ", out)
         self.assertIn("10 dona", out)
         self.assertNotIn("10.0", out)
         self.assertEqual(run(self.wh.last_supplier("Петля прямой")), e.store)     # do'kon nomi teg'siz
@@ -451,7 +452,7 @@ class Credit(unittest.TestCase):
         for k, desc in enumerate(("Televizor 3 dona", "Petlya 10 dona", "furnitura", "Kley 5 dona"), 1):
             out = self.buy(desc, 1000 * k)
             self.assertEqual((len(self.purchases()), self.rows()), (k, []), desc)
-            self.assertIn("Приход ga yozilmadi", out)
+            self.assertIn("Kirimga yozilmadi", out)
 
     def test_failed_write_keeps_debt_and_can_retry(self):
         orig = self.wh.save_inflow

@@ -23,6 +23,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.core.permissions import Permission, has_permission
 from app.keyboards.callbacks import WkCb
+from app.keyboards.hubs import up
 from app.locales.texts import all_texts, menu_texts, month_name
 from app.models import User
 from app.services import cache_bus, money_input
@@ -42,6 +43,7 @@ MAX_SALARY = 10**12
 
 
 class WkSt(StatesGroup):
+    card = State()             # 👤 ishchi kartasi
     name = State()
     similar = State()
     salary = State()
@@ -166,9 +168,10 @@ async def open_menu(message: Message, t: Dict[str, str], user: User, state: FSMC
     lines = "\n".join(f"{i + 1}. {escape(roster.label(t, i))}" for i in range(len(roster.names))) or t["wk_empty"]
     text = t["wk_menu"].format(month=month_name(_lang(t, lang), roster.month), year=roster.year,
                                n=len(roster.names), list=lines)
-    marks = [[_b(t["wk_btn_mark"], "mk")], [_b(t["wk_btn_holidays"], "hol")]] if can_mark(user) else []
+    marks = [[_b(t["wk_btn_card"], "cd")]] if roster.names else []
+    marks += [[_b(t["wk_btn_mark"], "mk")], [_b(t["wk_btn_holidays"], "hol")]] if can_mark(user) else []
     await message.answer(text, reply_markup=_kb([_b(t["wk_btn_add"], "add")], [_b(t["wk_btn_remove"], "rm")],
-                                                [_b(t["wk_btn_salary"], "sal")], *marks, _cancel_row(t)))
+                                                [_b(t["wk_btn_salary"], "sal")], *marks, [up(t, "workers")]))
 
 
 @router.callback_query(WkCb.filter(F.a == "cancel"))
@@ -417,6 +420,44 @@ async def do_remove(callback: CallbackQuery, callback_data: WkCb, t: Dict[str, s
     await callback.message.answer(t["wk_removed"].format(worker_name=escape(worker_label(t, w))))
 
 
+# ---------------- 👤 ishchi kartasi: 📝 davomat <-> 💰 oylik ----------------
+@router.callback_query(WkCb.filter(F.a == "cd"))
+async def start_card(callback: CallbackQuery, t: Dict[str, str], user: User, state: FSMContext,
+                     attendance: Any = None, settings: Any = None, lang: Optional[str] = None) -> None:
+    if not can_manage(user):
+        await _deny(callback, t)
+        return
+    await _pick_list(callback, t, state, attendance, settings, lang, WkSt.card, "cdp", "wk_card_pick")
+
+
+@router.callback_query(StateFilter(WkSt.card, WkSt.mark_day, WkSt.salary_new), WkCb.filter(F.a == "cdp"))
+async def pick_card(callback: CallbackQuery, callback_data: WkCb, t: Dict[str, str], user: User,
+                    state: FSMContext, settings: Any = None) -> None:
+    if not can_manage(user):
+        await _deny(callback, t)
+        return
+    w = await _picked(callback, t, state, callback_data.i, settings)
+    if w is None:
+        return
+    await callback.answer()
+    await state.set_state(WkSt.card)
+    links = [_b(t["wk_go_mark"], "cdm", callback_data.i)] if can_mark(user) else []
+    links.append(_b(t["wk_go_salary"], "cds", callback_data.i))
+    await _show(callback.message, t["wk_card"].format(name=escape(worker_label(t, w)), salary=ops.money(w["old"])),
+                _kb(links, [_b(t["back"], "cd")], _cancel_row(t)), True)
+
+
+@router.callback_query(StateFilter(WkSt.card, WkSt.mark_day, WkSt.salary_new), WkCb.filter(F.a.in_({"cdm", "cds"})))
+async def card_action(callback: CallbackQuery, callback_data: WkCb, t: Dict[str, str], user: User, state: FSMContext,
+                      attendance: Any = None, settings: Any = None) -> None:
+    if callback_data.a == "cdm":
+        await state.set_state(WkSt.mark_pick)
+        await pick_mark(callback, callback_data, t, user, state, attendance, settings)
+    else:
+        await state.set_state(WkSt.salary_pick)
+        await pick_salary(callback, callback_data, t, user, state, settings)
+
+
 # ---------------- 💰 oylikni o'zgartirish ----------------
 @router.callback_query(WkCb.filter(F.a == "sal"))
 async def start_salary(callback: CallbackQuery, t: Dict[str, str], user: User, state: FSMContext,
@@ -440,7 +481,7 @@ async def pick_salary(callback: CallbackQuery, callback_data: WkCb, t: Dict[str,
     await state.update_data(wk_sel=w)
     await state.set_state(WkSt.salary_new)
     await _show(callback.message, t["wk_sal_ask"].format(name=escape(w["name"]), row=w["row"], old=ops.money(w["old"])),
-                _kb(_cancel_row(t)), True)
+                _kb([_b(t["wk_go_mark"], "cdm", w["row"])] if can_mark(user) else [], _cancel_row(t)), True)
 
 
 @router.message(WkSt.salary_new, F.text)
@@ -505,7 +546,7 @@ async def pick_mark(callback: CallbackQuery, callback_data: WkCb, t: Dict[str, s
     cells = [_b(d.strftime("%d.%m"), "mkd", int(d.strftime("%Y%m%d"))) for d in days]
     rows = [cells[i:i + 4] for i in range(0, len(cells), 4)]
     await _show(callback.message, t["wk_mark_day"].format(name=escape(w["name"]), row=w["row"]),
-                _kb(*rows, _cancel_row(t)), True)
+                _kb(*rows, [_b(t["wk_go_salary"], "cds", w["row"])] if can_manage(user) else [], _cancel_row(t)), True)
 
 
 @router.callback_query(WkSt.mark_day, WkCb.filter(F.a == "mkd"))
@@ -622,7 +663,7 @@ async def holidays_menu(callback: CallbackQuery, t: Dict[str, str], user: User, 
     lines = "\n".join(f"🔴 {ops.range_text(g[0], g[-1])}" for g in groups) or t["wk_hol_none"]
     rows = [[_b(f"🗑 {ops.range_text(g[0], g[-1])}", "holx", int(g[0].strftime("%Y%m%d")))] for g in groups]
     await _show(callback.message, t["wk_hol_menu"].format(list=lines),
-                _kb([_b(t["wk_btn_hol_add"], "holadd")], *rows, _cancel_row(t)), True)
+                _kb([_b(t["wk_btn_hol_add"], "holadd")], *rows, [up(t, "hol")]), True)
 
 
 @router.callback_query(WkCb.filter(F.a == "holadd"))

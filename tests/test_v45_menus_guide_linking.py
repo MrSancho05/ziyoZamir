@@ -25,7 +25,7 @@ from app.core.permissions import Role  # noqa: E402
 from app.handlers import admin, ai_confirm, fallback, linking, master, menus, roles  # noqa: E402
 from app.keyboards.callbacks import AccessCb, LnCb, VgCb  # noqa: E402
 from app.keyboards.inline import user_card_kb  # noqa: E402
-from app.keyboards.reply import all_menu_keys, main_menu_kb, ops_menu_kb, second_menu_kb  # noqa: E402
+from app.keyboards.reply import all_menu_keys, main_menu_kb  # noqa: E402
 from app.keyboards.webapp import set_webapp_url  # noqa: E402
 from app.locales.texts import TEXTS, all_texts, get_texts  # noqa: E402
 from app.services import ai_agent as AA, keyboard_refresh as KR, voice_guide as VG, web_server, webapp_menu  # noqa: E402
@@ -69,7 +69,7 @@ class T1DashboardAndVoice(unittest.TestCase):
     def test_no_dashboard_on_keyboards(self):
         for lang in LANGS:
             for role in NO_DASH:
-                got = labels(main_menu_kb(get_texts(lang), role), second_menu_kb(get_texts(lang), role))
+                got = labels(main_menu_kb(get_texts(lang), role)) + [get_texts(lang)[k] for k in all_menu_keys(role)]
                 self.assertFalse([x for x in got if re.search("dashboard|дашборд", x, re.I)], role)
 
     def test_menu_button_is_explicit_and_global_default_is_reset(self):
@@ -124,7 +124,7 @@ class T1DashboardAndVoice(unittest.TestCase):
             t = get_texts(lang)
             seen = {}
             for role in VOICE_ROLES:
-                self.assertIn(t["btn_voice_help"], labels(main_menu_kb(t, role)))
+                self.assertIn("btn_voice_help", all_menu_keys(role))
                 m = Msg("/voice_help")
                 run(roles.voice_help(m, t, user(role), fsm(), SimpleNamespace(enabled=True)))
                 a = m.answers[-1]
@@ -133,9 +133,9 @@ class T1DashboardAndVoice(unittest.TestCase):
                 self.assertLess(len(plain(a.text)), 300)
                 self.assertLessEqual(len(a.text.splitlines()), 7)
                 self.assertEqual([b.text for b in buttons(a.kb)] if a.kb else [],
-                                 [t["vg_cat_" + c] for c in VG.categories(role)])
+                                 [t["vg_cat_" + c] for c in VG.categories(role)] + ([t["back"]] if a.kb else []))
             self.assertEqual(len(set(seen.values())), 4)                   # hamma rolga bitta matn emas
-            self.assertNotIn(t["btn_voice_help"], labels(main_menu_kb(t, Role.WORKER), second_menu_kb(t, Role.WORKER)))
+            self.assertNotIn(t["btn_voice_help"], labels(main_menu_kb(t, Role.WORKER)))
         self.assertNotIn("btn_voice_help", all_menu_keys(Role.WORKER))
         m, cb = Msg("/voice_help"), Cb()
         run(roles.voice_help(m, T, user(Role.WORKER), fsm()))
@@ -198,25 +198,19 @@ class T1DashboardAndVoice(unittest.TestCase):
 
 # ============================== 2) klaviaturalar ==============================
 class T2Keyboards(unittest.TestCase):
-    def test_boss_groups_operations(self):
+    def test_office_has_four_tabs(self):
         for lang in LANGS:
             t = get_texts(lang)
-            main = labels(main_menu_kb(t, Role.BOSS))
-            for k in ("btn_inflow", "btn_outflow", "btn_shop", "btn_ops_food"):
-                self.assertNotIn(t[k], main)
-            self.assertEqual(main[:4], [t[k] for k in ("btn_report_ai", "btn_debts", "btn_deficit", "btn_workers")])
-            self.assertEqual(main[4:6], [t["btn_ops"], t["btn_voice_help"]])
-            self.assertEqual(labels(ops_menu_kb(t, Role.BOSS)),
-                             [t[k] for k in ("btn_inflow", "btn_outflow", "btn_ops_food", "btn_ops_back")])
-        self.assertEqual(labels(ops_menu_kb(T, Role.BOSS)),
-                         ["📥 Kirim", "📤 Chiqim", "🍽 Oziq-ovqat xarajatlari", "⬅️ Orqaga"])
+            for role in (Role.BOSS, Role.ADMIN):
+                kb = main_menu_kb(t, role)
+                self.assertEqual(labels(kb), [t[k] for k in ("btn_h_wh", "btn_h_fin", "btn_h_wk", "btn_manage")])
+                self.assertEqual([len(r) for r in kb.keyboard], [2, 2])
 
-    def test_ops_handler_and_labels_routed(self):
+    def test_legacy_ops_button_opens_warehouse_hub(self):
         m = Msg(T["btn_ops"])
         run(menus.open_ops(m, T, user(Role.BOSS), fsm()))
-        self.assertIn("🍽 Oziq-ovqat xarajatlari", labels(m.answers[-1].kb))
-        for role in (Role.ADMIN, Role.STOREKEEPER, Role.MASTER, Role.WORKER):
-            self.assertIsNone(ops_menu_kb(T, role))
+        self.assertIn("➕ Kirim", [b.text for b in buttons(m.answers[-1].kb)])
+        for role in (Role.STOREKEEPER, Role.MASTER, Role.WORKER):
             m = Msg(T["btn_ops"])
             run(menus.open_ops(m, T, user(role), fsm()))
             self.assertEqual(m.answers[-1].text, T["no_permission"])
@@ -224,25 +218,16 @@ class T2Keyboards(unittest.TestCase):
             self.assertIn(get_texts(lang)["btn_ops_food"], all_texts("btn_shop"))
             self.assertIn(get_texts(lang)["btn_shop"], all_texts("btn_shop"))
 
-    def test_priorities(self):
-        keys = {r: all_menu_keys(r) for r in Role}
-        self.assertEqual(keys[Role.ADMIN][:4], ["btn_inflow", "btn_outflow", "btn_debts", "btn_attendance"])
-        self.assertEqual(keys[Role.STOREKEEPER][:3], ["btn_inflow", "btn_outflow", "btn_attendance"])
-        self.assertEqual(keys[Role.MASTER][0], "btn_m_take")
-        self.assertEqual(keys[Role.WORKER][0], "btn_my")
-        for role in VOICE_ROLES:
-            self.assertEqual(labels(main_menu_kb(T, role))[-1], T["btn_voice_help"])   # yordam — eng pastda
-
-    def test_ops_change_alters_boss_signature_only(self):
+    def test_main_change_alters_that_role_signature_only(self):
         from app.keyboards import reply
         boss, sk = user(Role.BOSS), user(Role.STOREKEEPER)
         a = KR.user_signature("https://x.example/a", boss), KR.user_signature("https://x.example/a", sk)
-        orig = dict(reply._OPS)
+        orig = dict(reply._MAIN)
         try:
-            reply._OPS[Role.BOSS] = ("btn_inflow",)
+            reply._MAIN[Role.BOSS] = ("btn_h_wh",)
             b = KR.user_signature("https://x.example/a", boss), KR.user_signature("https://x.example/a", sk)
         finally:
-            reply._OPS.update(orig)
+            reply._MAIN.update(orig)
         self.assertNotEqual(a[0], b[0])
         self.assertEqual(a[1], b[1])
 

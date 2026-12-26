@@ -15,7 +15,7 @@ from aiogram.fsm.storage.memory import MemoryStorage  # noqa: E402
 
 import app.handlers  # noqa: E402,F401
 from app.core.permissions import Role  # noqa: E402
-from app.keyboards.reply import main_menu_kb, second_menu_kb  # noqa: E402
+from app.keyboards.reply import all_menu_keys, main_menu_kb  # noqa: E402
 from app.locales.texts import TEXTS, get_texts  # noqa: E402
 from app.services import money_input as mi  # noqa: E402
 from app.services import sheet_format as sf  # noqa: E402
@@ -297,19 +297,15 @@ class T5Keyboards(unittest.TestCase):
         for lang, att, stock in (("uz", "📝 Yo'qlama", "📊 Qoldiqlar"), ("cyrl", None, None), ("ru", "📝 Посещаемость", "📊 Остатки")):
             t = get_texts(lang)
             main = [b.text for r in main_menu_kb(t, Role.STOREKEEPER).keyboard for b in r]
-            second = [b.text for r in second_menu_kb(t, Role.STOREKEEPER).keyboard for b in r]
-            self.assertIn(t["btn_attendance"], main)
-            self.assertNotIn(t["btn_deficit"], main)
-            self.assertIn(t["btn_deficit"], second)
-            self.assertNotIn(t["btn_attendance"], second)
-            self.assertIn(t["btn_more"], main)
+            self.assertEqual(main, [t[k] for k in ("btn_inflow", "btn_outflow", "btn_h_stock", "btn_h_help")])
+            inside = [t[k] for k in all_menu_keys(Role.STOREKEEPER)]
+            self.assertIn(t["btn_attendance"], inside)
+            self.assertIn(t["btn_deficit"], inside)
             if att:
                 self.assertEqual((t["btn_attendance"], t["btn_deficit"]), (att, stock))
 
-    def test_admin_unchanged(self):
-        t = get_texts("uz")
-        main = [b.text for r in main_menu_kb(t, Role.ADMIN).keyboard for b in r]
-        self.assertIn(t["btn_deficit"], main)
+    def test_admin_stock_in_hub(self):
+        self.assertIn("btn_deficit", all_menu_keys(Role.ADMIN))
 
 
 class T6NoAdHocParsers(unittest.TestCase):

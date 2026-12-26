@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from app.services import cache_bus
 from app.services import credit_inflow as CI
 from app.services.cascade import delete_debt_entry, inflow_piece
-from app.services.warehouse import CASH_TAG, DEBT_TAG, InflowItem, party_debt_id, party_store
+from app.services.warehouse import CASH_TAG, DEBT_TAG, InflowItem, is_no_store, party_debt_id, party_store
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ class Arrival:
 async def tracked_store(debts, name: Any) -> str:
     """Qarz daftaridagi do'kon bo'lsa — kanonik nomi («Mobaks» -> «Мобах»), aks holda ''."""
     name = party_store(name)
-    if debts is None or not name:
+    if debts is None or not name or is_no_store(name):
         return ""
     from app.services.resolve import is_food
     from app.services.store_resolver import store_key
@@ -118,7 +118,7 @@ async def save(debts, warehouse, items: Sequence[InflowItem], day: date, who: st
         store = await tracked_store(debts, it.supplier)
         if cash:
             items[i] = replace(it, supplier=(store or it.supplier) + CASH_TAG) if store else it
-        elif debts is not None and (store or force_credit):
+        elif debts is not None and (store or (force_credit and it.supplier and not is_no_store(it.supplier))):
             if it.price:
                 groups.setdefault(store or it.supplier, []).append(i)
             else:

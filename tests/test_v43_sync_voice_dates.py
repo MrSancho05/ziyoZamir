@@ -285,7 +285,7 @@ class Cards(Base):
                       price_per_unit=5000, supplier="Mobaks")
         text = ai_confirm.card_text(T, c.drafts[0])
         self.assertLessEqual(len(text.splitlines()), 5)
-        for part in ("🏪 Мобах", "— 10 ", "50,000 uzs", "📅 Sana: 17.12.2026", "Долг"):
+        for part in ("🏪 Мобах", "— 10 ", "50,000 uzs", "📅 Sana: 17.12.2026", "Qarzga"):
             self.assertIn(part, text)
         c = self.tool("draft_outflow", product=PETLYA, quantity=2, recipient="Самад уста", new_recipient="yes")
         self.assertIn("📅 Sana: 18.12.2026", ai_confirm.card_text(T, c.drafts[0]))

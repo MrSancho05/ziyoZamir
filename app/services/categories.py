@@ -75,8 +75,24 @@ _KEYWORDS: List[Tuple[str, str]] = sorted(
     key=lambda x: -len(x[0]))
 
 
+def _plain(name: str) -> str:
+    """Yozuvga (lotin / kirill), emoji va belgilarga bog'liq bo'lmagan kalit."""
+    return " ".join(re.sub(r"[^\w]+", " ", normalize(str(name))).split())
+
+
+# «Kromka PVX», «Кромка ПВХ», «🎞 Kromka PVX» — hammasi bitta standart kategoriya
+_ALIASES: Dict[str, DefaultCategory] = {_plain(x): c for c in DEFAULT_CATEGORIES for x in (c.name, c.uz, c.ru)}
+
+
 def default_of(name: str) -> Optional[DefaultCategory]:
-    return _BY_NAME.get(str(name).strip().casefold())
+    return _BY_NAME.get(str(name).strip().casefold()) or _ALIASES.get(_plain(name))
+
+
+def group_key(name: str) -> str:
+    """Bir xil kategoriyaning barcha yozilishlari (Latin / Кирилл / katta-kichik harf) uchun yagona kalit.
+    Faqat ko'rsatish va tanlash uchun — jadvaldagi yozuv o'zgartirilmaydi."""
+    d = default_of(name)
+    return d.name.casefold() if d is not None else (_plain(name) or str(name).strip().casefold())
 
 
 def label(name: str, lang: str) -> str:
@@ -110,14 +126,16 @@ def examples(names: Sequence[str], lang: str) -> str:
 
 
 def merge(stored: Iterable[str], from_sheet: Iterable[str]) -> List[str]:
-    """Saqlangan ro'yxat (tartibi bilan) + jadvalda uchragan, lekin ro'yxatda yo'q kategoriyalar."""
+    """Saqlangan ro'yxat (tartibi bilan) + jadvalda uchragan, lekin ro'yxatda yo'q kategoriyalar.
+    Lotin / kirill takrorlari («Kromka PVX» + «Кромка ПВХ») bitta bo'lib chiqadi."""
     out: List[str] = []
     seen = set()
     for n in list(stored) + sorted(from_sheet, key=str.casefold):
         n = str(n).strip()
-        if n and n.casefold() not in seen:
-            seen.add(n.casefold())
-            out.append(n)
+        if n and group_key(n) not in seen:
+            seen.add(group_key(n))
+            d = default_of(n)
+            out.append(d.name if d is not None else n)
     return out
 
 

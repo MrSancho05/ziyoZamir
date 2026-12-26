@@ -35,7 +35,7 @@ KINDS = (KIND_ALL, KIND_DEFICIT)
 def _menu_kb(t: dict[str, str], user: User, kind: str):
     # Yuklab olish tugmasi faqat DOWNLOAD_REPORTS ruxsati borlarga ko'rinadi; 📊 Dashboard — faqat Boss/Admin
     return deficit_menu_kb(t, can_download=has_permission(user.role, Permission.DOWNLOAD_REPORTS), kind=kind,
-                           dashboard=user.role in DASHBOARD_ROLES)
+                           dashboard=user.role in DASHBOARD_ROLES, role=user.role)
 
 
 def _count_text(t: dict[str, str], items: list[DeficitItem], kind: str) -> str:
@@ -115,7 +115,8 @@ async def show_page(callback: CallbackQuery, callback_data: PageCb, t: dict[str,
     await callback.answer()
     await safe_edit(callback.message, _build_page_text(list(chunk), page, total_pages, len(items), t, kind),
                     pagination_kb(page, total_pages, t, kind,
-                                  can_download=has_permission(user.role, Permission.DOWNLOAD_REPORTS)))
+                                  can_download=has_permission(user.role, Permission.DOWNLOAD_REPORTS),
+                                  role=user.role))
 
 
 @router.callback_query(MenuCb.filter(F.action == "back"))

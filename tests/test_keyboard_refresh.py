@@ -186,7 +186,7 @@ class Middleware(Base):
             self._call(1, m)
             self.assertEqual(len(m.answers), 1)
             self.assertEqual(m.answers[0][0], TX.get_texts("uz")["kb_quiet"])      # boss: "bot updated" yo'q
-            self.assertIn(TX.get_texts("uz")["btn_debts"], [b.text for row in m.answers[0][1].keyboard for b in row])
+            self.assertIn(TX.get_texts("uz")["btn_h_fin"], [b.text for row in m.answers[0][1].keyboard for b in row])
             self.assertTrue(m.answers[0][2])
             m2 = self.Msg()
             self._call(1, m2)

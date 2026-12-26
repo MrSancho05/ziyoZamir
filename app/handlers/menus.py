@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from app.services.textfix import drop_zero_skipped
 from app.services.textfix import esc as escape
 from typing import Dict, Optional
@@ -17,7 +17,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.core.permissions import Permission, Role, has_permission
-from app.keyboards.reply import main_menu_kb, ops_menu_kb, second_menu_kb
+from app.keyboards.hubs import do, up
+from app.keyboards.reply import main_menu_kb
 from app.locales.texts import all_texts
 from app.models import User
 
@@ -64,10 +65,11 @@ def _d(iso: str) -> str:
 
 
 @router.message(F.text.in_(all_texts("btn_more") | all_texts("btn_manage")))
-async def open_second(message: Message, t: Dict[str, str], user: User, state: FSMContext) -> None:
-    await state.clear()
-    key = "menu_manage_title" if user.role == Role.ADMIN else "menu_more_title"
-    await message.answer(t[key], reply_markup=second_menu_kb(t, user.role, user.real_role))
+async def open_second(message: Message, t: Dict[str, str], user: User, state: FSMContext, store=None,
+                      warehouse=None) -> None:
+    """🛠 Boshqaruv — bo'lim; eski ⚙️ Qo'shimcha (Sklad) — 📊 Qoldiq & Tanqis."""
+    from app.handlers.hubs import open_named
+    await open_named(message, t, user, state, "mng" if user.role in (Role.ADMIN, Role.BOSS) else "stock", store, warehouse)
     from app.services import test_mode
     if test_mode.is_on() and user.role == Role.ADMIN and has_permission(user.role, Permission.MANAGE_USERS):
         text, kb = test_mode_card(t)                 # jonli rejimda hech qachon ko'rinmaydi (go_live)
@@ -107,14 +109,11 @@ async def test_mode_toggle(callback: CallbackQuery, t: Dict[str, str], user: Use
 
 
 @router.message(F.text.in_(all_texts("btn_ops")))
-async def open_ops(message: Message, t: Dict[str, str], user: User, state: FSMContext) -> None:
-    """⚙️ Operatsiyalar (Boss): 📥 Kirim / 📤 Chiqim / 🍽 Oziq-ovqat xarajatlari — har biri o'z bo'limiga olib boradi."""
-    await state.clear()
-    kb = ops_menu_kb(t, user.role)
-    if kb is None:                                   # boshqa rol: eski klaviatura / qo'lda yozilgan matn
-        await message.answer(t["no_permission"], reply_markup=main_menu_kb(t, user.role, user.real_role))
-        return
-    await message.answer(t["menu_ops_title"], reply_markup=kb)
+async def open_ops(message: Message, t: Dict[str, str], user: User, state: FSMContext, store=None,
+                   warehouse=None) -> None:
+    """Eski ⚙️ Operatsiyalar tugmasi (telefonda qolgan klaviatura) — 📦 Ombor bo'limi ochiladi."""
+    from app.handlers.hubs import open_named
+    await open_named(message, t, user, state, "wh", store, warehouse)
 
 
 @router.message(F.text.in_(all_texts("btn_main_back") | all_texts("btn_ops_back")))
@@ -126,13 +125,14 @@ async def back_main(message: Message, t: Dict[str, str], user: User, state: FSMC
 # ---------------- 📈 Hisobot (Admin) / 📈 Hisobot va AI maslahat (Boss) ----------------
 @router.message(F.text.in_(all_texts("btn_report_ai") | all_texts("btn_report")))
 async def report_ai(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse=None,
-                    flows=None, shop=None, debts=None, settings=None) -> None:
+                    flows=None, shop=None, debts=None, settings=None, advice: Optional[bool] = None) -> None:
+    """advice=True — 🤖 AI maslahat (faqat Boss); False — 📈 Hisobotlar; None — eski Boss tugmasi (ikkalasi birga)."""
     if not has_permission(user.role, Permission.VIEW_EXPENSES):          # 📈 moliyaviy maslahat: Admin va Boss
         await message.answer(t["no_permission"])
         return
     await state.clear()
     from app.services.advisor import advice_text, snapshot
-    advice = user.role == Role.BOSS                  # 🤖 maslahatlar — faqat Boss; Admin — ko'rsatkichlar
+    advice = user.role == Role.BOSS and advice is not False      # 🤖 maslahatlar — faqat Boss
     tz = getattr(settings, "timezone", None)
     today = datetime.now(tz).date() if tz else datetime.now().date()
     try:
@@ -141,7 +141,57 @@ async def report_ai(message: Message, t: Dict[str, str], user: User, state: FSMC
     except Exception:
         logger.exception("Biznes maslahat tayyorlanmadi")
         text = t["error"]
-    await message.answer(text + "\n\n" + t["adv_more" if advice else "rep_state_more"], reply_markup=second_menu_kb(t, user.role, user.real_role))
+    await message.answer(text + "\n\n" + t["adv_more" if advice else "rep_state_more"],
+                         reply_markup=_report_kb(t, user, advice))
+
+
+PERIOD_KEYS = ("pr_today", "pr_week", "pr_month")
+
+
+@router.callback_query(MnCb.filter(F.a == "pr"))
+async def period_summary(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User, ai_agent=None,
+                         settings=None) -> None:
+    """📈 Kunlik / haftalik / oylik yakun: matn / ovoz bilan so'ralgandagi bilan bir xil hisob (Gemini chaqirilmaydi)."""
+    if not has_permission(user.role, Permission.VIEW_EXPENSES) or ai_agent is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    from app.services.ai_agent import Ctx
+    await callback.answer("⏳")
+    tz = getattr(settings, "timezone", None)
+    today = datetime.now(tz).date() if tz else datetime.now().date()
+    start = {1: today - timedelta(days=today.weekday()), 2: today.replace(day=1)}.get(callback_data.i, today)
+    key = PERIOD_KEYS[callback_data.i if callback_data.i in (1, 2) else 0]
+    try:
+        r = await ai_agent._t_period_report(Ctx(user.id, user.role, t.get("lang_code", "uz")),
+                                            start_date=start.isoformat(), end_date=today.isoformat())
+        lines = [t["pr_title"].format(name=t[key], label=r["period_label"]), ""]
+        for part, label in (("kirim", "pr_in"), ("chiqim", "pr_out")):
+            if part in r:
+                lines.append(t[label].format(n=r[part]["rows"], sum=r[part]["sum"]))
+        if "xarajat" in r:
+            lines.append(t["pr_exp"].format(food=r["xarajat"]["food_sum"], other=r["xarajat"]["other_sum"]))
+        if "qarz" in r and has_permission(user.role, Permission.VIEW_DEBTS):
+            lines.append(t["pr_debt"].format(bought=r["qarz"]["period_purchased"], paid=r["qarz"]["period_paid"],
+                                             left=r["qarz"]["active_unpaid_now"]))
+        text = "\n".join(lines)
+    except Exception:
+        logger.exception("Davr yakunini tayyorlab bo'lmadi")
+        text = t["error"]
+    await _swap(callback.message, text, _report_kb(t, user, False))
+
+
+def _report_kb(t: Dict[str, str], user: User, advice: bool) -> InlineKeyboardMarkup:
+    """📈 Hisobotlar: davr bo'yicha (kunlik … yillik), qoldiqlar (PDF / CSV), Boss — tahlillar."""
+    from app.keyboards.hubs import can
+    rows = []
+    if not advice:
+        rows.append([InlineKeyboardButton(text=t[key], callback_data=MnCb(a="pr", i=i).pack())
+                     for i, key in enumerate(PERIOD_KEYS)])
+        rows.append([InlineKeyboardButton(text=t["btn_all_period"], callback_data=SpCb(s=-1, a="m").pack())])
+        rows.append([InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())])
+        rows.append([do(t["btn_deficit"], "stock")])          # ichida: 📄 PDF / 📊 CSV yuklab olish
+        rows += [[do(t["btn_check"], "check")], [do(t["btn_shop_check"], "shopcheck")]] if can(user.role, "check") else []
+    return InlineKeyboardMarkup(inline_keyboard=rows + [[up(t, "ai" if advice else "report")]])
 
 
 # ---------------- 💳 Do'konlar qarzi ----------------
@@ -153,7 +203,8 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
     bals = await _report_list(debts)
     if not bals:
         manage = _manage_rows(t, user)         # 🏪 birinchi do'konni tugma bilan qo'shish mumkin
-        await message.answer(t["debts_menu_empty"], reply_markup=InlineKeyboardMarkup(inline_keyboard=manage) if manage else None)
+        await message.answer(t["debts_menu_empty"],
+                             reply_markup=InlineKeyboardMarkup(inline_keyboard=manage + [[up(t, "debts")]]))
         return
     total = sum(b.debt for b in bals if b.debt > 0)
     lines = [t["debts_menu_title"].format(total=_n(total), n=sum(1 for b in bals if b.debt > 0)), ""]
@@ -169,12 +220,13 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
                [InlineKeyboardButton(text=t["btn_all_period"], callback_data=SpCb(s=-1, a="m").pack())]]
     await message.answer("\n".join(lines) + "\n\n" + t["debts_menu_hint"],
                          reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + overall
-                                                           + _manage_rows(t, user) + rows))
+                                                           + _manage_rows(t, user) + rows + [[up(t, "debts")]]))
 
 
 # ---------------- 🏪 Do'kon qarzi / ✅ Qarz yopish (tugmalar: Boss, Admin, Sklad) ----------------
 class DebtSt(StatesGroup):
     amount = State()
+    pay = State()            # 💵 do'kon kartasidan to'lov summasi
 
 
 def _manage_rows(t: Dict[str, str], user: User) -> list:
@@ -223,7 +275,8 @@ async def debt_ops_pick(callback: CallbackQuery, callback_data: MnCb, t: Dict[st
     rows = [[InlineKeyboardButton(text=(f"🏪 {b.store} — {_n(b.debt)}" if b.debt > 0.009 else f"🏪 {b.store}")[:60],
                                   callback_data=MnCb(a=callback_data.a + "s", i=i).pack())]
             for i, b in enumerate(bals[:40])]
-    await callback.message.answer(t["dm_pick_store"], reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    rows.append([do(t["back"], "debts")])
+    await _swap(callback.message, t["dm_pick_store"], InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 async def _pick_list(debts, action: str):
@@ -259,7 +312,8 @@ async def debt_ops_store(callback: CallbackQuery, callback_data: MnCb, t: Dict[s
     await state.clear()
     await state.set_state(DebtSt.amount)
     await state.update_data(dm_store=store)
-    await callback.message.answer(t["dm_amount_prompt"].format(store=escape(store)))
+    await _swap(callback.message, t["dm_amount_prompt"].format(store=escape(store)),
+                InlineKeyboardMarkup(inline_keyboard=[[do(t["wh_btn_cancel"], "debts")]]))
 
 
 @router.message(DebtSt.amount, F.text)
@@ -320,11 +374,98 @@ async def store_report(callback: CallbackQuery, callback_data: MnCb, t: Dict[str
         return
     await callback.answer()
     rep = await store_summary(debts, bals[callback_data.i].store)
-    kb = InlineKeyboardMarkup(inline_keyboard=[
+    top = []
+    if has_permission(user.role, Permission.RECORD_OPS):
+        top.append(InlineKeyboardButton(text=t["st_btn_in"], callback_data=MnCb(a="si", i=callback_data.i).pack()))
+    if has_permission(user.role, Permission.MANAGE_DEBTS):
+        top.append(InlineKeyboardButton(text=t["st_btn_pay"], callback_data=MnCb(a="py", i=callback_data.i).pack()))
+    kb = InlineKeyboardMarkup(inline_keyboard=[[b] for b in top] + [
         [InlineKeyboardButton(text=t["btn_store_period"], callback_data=SpCb(s=callback_data.i, a="m").pack())],
         [InlineKeyboardButton(text=t["btn_store_pdf"], callback_data=MnCb(a="sp", i=callback_data.i).pack()),
-         InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())]])
-    await callback.message.answer(format_store(t, rep), reply_markup=kb)
+         InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())],
+        [do(t["back"], "debts")]])
+    await _swap(callback.message, format_store(t, rep), kb)
+
+
+async def _swap(message: Message, text: str, kb: InlineKeyboardMarkup) -> None:
+    """Shu xabarning o'zida almashtiradi (bo'lmasa — yangi xabar)."""
+    try:
+        await message.edit_text(text, reply_markup=kb)
+    except Exception:
+        await message.answer(text, reply_markup=kb)
+
+
+# ---------------- 🏪 do'kon kartasidan: ➕ shu do'kondan kirim, 💵 to'lov ----------------
+@router.callback_query(MnCb.filter(F.a == "si"))
+async def store_inflow(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User, state: FSMContext,
+                       store=None, warehouse=None, debts=None) -> None:
+    from app.handlers.warehouse import FLOW_IN, _open_flow
+    if not has_permission(user.role, Permission.RECORD_OPS) or debts is None or warehouse is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    bals = await _report_list(debts)
+    if callback_data.i >= len(bals):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    await callback.answer()
+    await _open_flow(callback.message, t, user, state, store, warehouse, FLOW_IN, edit=True,
+                     pre={"who": bals[callback_data.i].store})
+
+
+@router.callback_query(MnCb.filter(F.a.in_({"py", "pya"})))
+async def store_pay(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User, state: FSMContext,
+                    debts=None, ai_agent=None) -> None:
+    """💵 To'lov: 1 bosishda to'liq / yarmi yoki aniq summa yoziladi -> ✅ tasdiqlash kartasi. y — bosilgan summa."""
+    if not has_permission(user.role, Permission.MANAGE_DEBTS) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    bals = await _report_list(debts)
+    if callback_data.i >= len(bals):
+        await callback.answer(t["wh_expired"], show_alert=True)
+        return
+    b = bals[callback_data.i]
+    if b.debt <= 0.009:
+        await callback.answer(t["st_pay_none"], show_alert=True)
+        return
+    await callback.answer()
+    await state.clear()
+    if callback_data.a == "pya":
+        await _pay(callback.message, t, user, ai_agent, b.store, callback_data.y)
+        return
+    await state.set_state(DebtSt.pay)
+    await state.update_data(dm_store=b.store)
+    from app.utils.formatting import format_uzs
+    full = int(round(b.debt))
+    rows = [[InlineKeyboardButton(text=t["dg_btn_full"].format(amount=full),
+                                  callback_data=MnCb(a="pya", i=callback_data.i, y=full).pack())]]
+    if full >= 2000:
+        half = full // 2000 * 1000
+        rows.append([InlineKeyboardButton(text=f"➗ {format_uzs(half)}",
+                                          callback_data=MnCb(a="pya", i=callback_data.i, y=half).pack())])
+    rows.append([InlineKeyboardButton(text=t["back"], callback_data=MnCb(a="st", i=callback_data.i).pack())])
+    await _swap(callback.message, t["st_pay_pick"].format(store=escape(b.store), debt=b.debt),
+                InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+async def _pay(message: Message, t: Dict[str, str], user: User, ai_agent, store: str, amount) -> None:
+    await _send_drafts(message, t, user, ai_agent, "draft_store_payment", {"store": store, "amount": str(int(amount))})
+
+
+@router.message(DebtSt.pay, F.text)
+async def store_pay_amount(message: Message, t: Dict[str, str], user: User, state: FSMContext, ai_agent=None) -> None:
+    from aiogram.dispatcher.event.bases import SkipHandler
+    from app.locales.texts import menu_texts
+    from app.services import money_input
+    if message.text in menu_texts() or message.text.startswith("/"):
+        await state.clear()
+        raise SkipHandler()
+    p = money_input.parse_uzs(message.text)
+    store = (await state.get_data()).get("dm_store")
+    if p.status != money_input.OK or not p.amount or float(p.amount) <= 0 or not store:
+        await message.answer(t["dm_amount_bad"])
+        return
+    await state.clear()
+    await _pay(message, t, user, ai_agent, store, p.amount)
 
 
 @router.callback_query(MnCb.filter(F.a == "ov"))
@@ -336,8 +477,8 @@ async def overall_report(callback: CallbackQuery, t: Dict[str, str], user: User,
         return
     await callback.answer()
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-        text=t["btn_all_period"], callback_data=SpCb(s=-1, a="m").pack())]])
-    await callback.message.answer(format_overall(t, await overall_summary(debts)), reply_markup=kb)
+        text=t["btn_all_period"], callback_data=SpCb(s=-1, a="m").pack())], [do(t["back"], "debts")]])
+    await _swap(callback.message, format_overall(t, await overall_summary(debts)), kb)
 
 
 @router.callback_query(MnCb.filter(F.a == "sp"))
@@ -484,7 +625,8 @@ def _spr_tf_kb(t: Dict[str, str], s_idx: int) -> InlineKeyboardMarkup:
     btns = [InlineKeyboardButton(text=t[k], callback_data=SpCb(s=s_idx, a="tf", tf=tf).pack())
             for k, tf in (("an_tf_daily", TF_DAILY), ("an_tf_weekly", TF_WEEKLY), ("an_tf_monthly", TF_MONTHLY),
                           ("an_tf_seasonal", TF_SEASONAL), ("an_tf_yearly", TF_YEARLY))]
-    return InlineKeyboardMarkup(inline_keyboard=[btns[i:i + 2] for i in range(0, len(btns), 2)])
+    return InlineKeyboardMarkup(inline_keyboard=[btns[i:i + 2] for i in range(0, len(btns), 2)]
+                                + [[do(t["back"], "debts")]])
 
 
 def _spr_season_kb(t: Dict[str, str], s_idx: int) -> InlineKeyboardMarkup:
@@ -554,8 +696,8 @@ async def store_period(callback: CallbackQuery, callback_data: SpCb, t: Dict[str
     name = escape(_label(t, store)) if store else ""
     if cb.a == "m":
         await callback.answer()
-        await callback.message.answer(t["spr_menu"].format(store=name) if store else t["spr_menu_all"],
-                                      reply_markup=_spr_tf_kb(t, cb.s))
+        await _swap(callback.message, t["spr_menu"].format(store=name) if store else t["spr_menu_all"],
+                    _spr_tf_kb(t, cb.s))
         return
     if cb.tf not in TIMEFRAMES:
         await callback.answer(t["no_data"], show_alert=True)

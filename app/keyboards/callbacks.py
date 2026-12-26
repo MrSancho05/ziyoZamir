@@ -151,3 +151,10 @@ class SmCb(CallbackData, prefix="sm"):
     a: str
     k: str = ""
     i: int = 0
+
+
+class HubCb(CallbackData, prefix="hb"):
+    """🧸 Bo'limlar (hub): h = bo'lim (wh | fin | wk | mng | stock | help | me | info) — ochiladi;
+    h = "do" | "go" — `a` amali bajariladi (go — yangi xabarda); h = "up" — `a` amali turgan bo'limga ⬅️ qaytiladi."""
+    h: str
+    a: str = ""

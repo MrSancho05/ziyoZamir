@@ -19,6 +19,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.core.permissions import Permission, Role
 from app.filters.permission import HasPermission
+from app.keyboards.hubs import bare, up
 from app.locales.texts import all_texts, menu_texts
 from app.models import User
 from app.services.other_expenses import DEFAULT_CATEGORIES, category_label
@@ -98,7 +99,7 @@ async def _menu(target: Message, t: Dict[str, str], state: FSMContext, warehouse
     buttons = [_b(t["ox_btn_add"], "add")]
     if admin:                                       # 📄 🥗 oylik oziq-ovqat PDF — qo'lda Bossga yuborish
         buttons.append(_b(t["ox_btn_food_pdf"], "fpdf"))
-    await _show(target, "\n".join(lines), _kb(buttons, [_nav(t, back=False)], cols=1), edit)
+    await _show(target, "\n".join(lines), _kb(buttons, [[up(t, "other")]], cols=1), edit)
 
 
 @router.message(F.text.in_(all_texts("btn_other_exp")))
@@ -148,7 +149,7 @@ async def _ask_desc(target: Message, t: Dict[str, str], state: FSMContext, edit:
     ox = (await state.get_data()).get("ox") or {}
     await state.set_state(ExSt.desc)
     await _show(target, t["ox_desc_prompt"].format(cat=escape(category_label(ox.get("cat", ""), _lang(t)), quote=False)),
-                _kb([], [_nav(t)]), edit)
+                _kb([_b(t["ox_btn_nodesc"], "nodesc")], [_nav(t)]), edit)
 
 
 @router.callback_query(ExSt.cat, ExCb.filter(F.a == "cat"))
@@ -176,6 +177,16 @@ async def type_cat(message: Message, t: Dict[str, str], state: FSMContext) -> No
 async def _ask_amount(target: Message, t: Dict[str, str], state: FSMContext, edit: bool) -> None:
     await state.set_state(ExSt.amount)
     await _show(target, t["ox_amount_prompt"], _kb([], [_nav(t)]), edit)
+
+
+@router.callback_query(ExSt.desc, ExCb.filter(F.a == "nodesc"))
+async def skip_desc(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) -> None:
+    """⏭ Izohsiz: izoh o'rniga xarajat turi yoziladi (jadvalda bo'sh katak qolmaydi)."""
+    await callback.answer()
+    ox = dict((await state.get_data()).get("ox") or {})
+    ox["desc"] = bare(category_label(ox.get("cat", ""), "uz")) or "—"
+    await state.update_data(ox=ox)
+    await _ask_amount(callback.message, t, state, edit=True)
 
 
 @router.message(ExSt.desc, F.text)
@@ -221,7 +232,7 @@ async def _save_amount(message: Message, t: Dict[str, str], user: User, state: F
     await message.answer(
         t["ox_saved"].format(cat=escape(category_label(ox["cat"], _lang(t)), quote=False), desc=escape(ox["desc"]),
                              amount=fmt_money(int(round(value))), tab=escape(warehouse.other.tab)),
-        reply_markup=_kb([_b(t["ox_btn_more"], "add")], [_nav(t, back=False)]))
+        reply_markup=_kb([_b(t["ox_btn_more"], "add")], [[up(t, "other")]]))
 
 
 @router.callback_query(StateFilter(ExSt), ExCb.filter(F.a == "back"))
@@ -266,7 +277,7 @@ async def food_pdf(callback: CallbackQuery, t: Dict[str, str], user: User, wareh
             caption=t["fr_sent"].format(n=n) if n else t["fr_sent_none"])
     except Exception:
         logger.exception("Oylik oziq-ovqat PDF ni yuborib bo'lmadi")
-        await callback.message.answer(t["wh_save_error"])
+        await callback.message.answer(t["error"])
 
 
 @router.callback_query(ExCb.filter())

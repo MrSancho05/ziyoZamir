@@ -30,7 +30,7 @@ from aiogram.fsm.storage.memory import MemoryStorage  # noqa: E402
 from app.core.permissions import Permission, Role, has_permission  # noqa: E402
 from app.handlers import ai_confirm, attendance as att_h, shop as shop_h, workers as wk  # noqa: E402
 from app.keyboards.callbacks import AiCb, AttCb, ShopCb  # noqa: E402
-from app.keyboards.reply import main_menu_kb, second_menu_kb  # noqa: E402
+from app.keyboards.reply import all_menu_keys  # noqa: E402
 from app.locales.texts import get_texts  # noqa: E402
 from app.services import ai_agent as AA  # noqa: E402
 from app.services.attendance import AttendanceService  # noqa: E402
@@ -303,15 +303,10 @@ class Permissions(unittest.TestCase):
             self.assertFalse(has_permission(role, Permission.MANAGE_WORKERS), role)
 
     def test_menu_button_visible_only_for_allowed_roles(self):
-        label = T["btn_workers"]
-
-        def texts(kb):
-            return [b.text for row in kb.keyboard for b in row]
-        self.assertIn(label, texts(main_menu_kb(T, Role.BOSS)))
-        self.assertIn(label, texts(main_menu_kb(T, Role.STOREKEEPER)))
-        self.assertIn(label, texts(second_menu_kb(T, Role.ADMIN)))
+        for role in (Role.BOSS, Role.STOREKEEPER, Role.ADMIN):
+            self.assertIn("btn_workers", all_menu_keys(role))
         for role in (Role.MASTER, Role.WORKER):
-            self.assertNotIn(label, texts(main_menu_kb(T, role)) + texts(second_menu_kb(T, role)))
+            self.assertNotIn("btn_workers", all_menu_keys(role))
 
     def test_new_top_level_button_changes_keyboard_signature(self):
         from app.services import keyboard_refresh as KR
@@ -319,7 +314,7 @@ class Permissions(unittest.TestCase):
         before = KR.compute_keyboard_signature("https://x.example/app")
         orig = dict(reply._MAIN)
         try:
-            reply._MAIN[Role.BOSS] = tuple(k for k in orig[Role.BOSS] if k != "btn_workers")
+            reply._MAIN[Role.BOSS] = tuple(k for k in orig[Role.BOSS] if k != "btn_h_wk")
             old = KR.compute_keyboard_signature("https://x.example/app")
         finally:
             reply._MAIN.clear()

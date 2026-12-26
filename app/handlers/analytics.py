@@ -16,7 +16,7 @@ from app.config import Settings
 from app.core.permissions import Permission, has_permission
 from app.filters.permission import HasPermission
 from app.keyboards.callbacks import InspectCb, ViewCb
-from app.keyboards.inline import analytics_menu_kb, analytics_result_kb, analytics_season_kb
+from app.keyboards.inline import analytics_empty_kb, analytics_menu_kb, analytics_result_kb, analytics_season_kb
 from app.locales.texts import all_texts, weekday_name
 from app.models import User
 from app.services.attendance import AttendanceService
@@ -187,7 +187,7 @@ async def _send_result(callback: CallbackQuery, cb: InspectCb, t: dict[str, str]
         await callback.message.answer(t["error"])
         return
     if rendered.empty is not None:                                  # ma'lumot yo'q / yetarli emas
-        await callback.message.answer(rendered.empty)
+        await callback.message.answer(rendered.empty, reply_markup=analytics_empty_kb(t, cb.kind))
         return
     await callback.message.answer(
         rendered.brief,
@@ -214,7 +214,7 @@ async def toggle_detail(callback: CallbackQuery, callback_data: InspectCb, t: di
         await callback.message.answer(t["error"])
         return
     if rendered.empty is not None:                                  # ma'lumot o'chib ketgan bo'lsa
-        await _safe_edit(callback.message, rendered.empty, None)
+        await _safe_edit(callback.message, rendered.empty, analytics_empty_kb(t, cb.kind))
         return
     detailed = cb.mode == "d"
     await _safe_edit(

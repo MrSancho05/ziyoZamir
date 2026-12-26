@@ -20,7 +20,7 @@ from aiogram.types import MenuButtonCommands, MenuButtonWebApp  # noqa: E402
 from app.core.permissions import ROLE_PERMISSIONS, Permission, Role, has_permission  # noqa: E402
 from app.handlers import ai_confirm, debt_manage as dm  # noqa: E402
 from app.keyboards.callbacks import AiCb, DmCb  # noqa: E402
-from app.keyboards.reply import all_menu_keys, main_menu_kb, second_menu_kb  # noqa: E402
+from app.keyboards.reply import all_menu_keys, main_menu_kb  # noqa: E402
 from app.locales.texts import TEXTS, get_texts  # noqa: E402
 from app.services import ai_agent as AA  # noqa: E402
 from app.services import cache_bus  # noqa: E402
@@ -125,7 +125,7 @@ class T1bNoReplyDashboardButton(unittest.TestCase):
         label = {v["btn_dashboard"] for v in TEXTS.values() if "btn_dashboard" in v}
         for role in Role:
             self.assertNotIn("btn_dashboard", all_menu_keys(role))
-            for kb in (main_menu_kb(T, role), second_menu_kb(T, role)):
+            for kb in (main_menu_kb(T, role),):
                 texts = {b.text for row in kb.keyboard for b in row}
                 self.assertFalse(texts & label, role)
 
@@ -384,7 +384,7 @@ class T2ButtonCrud(unittest.TestCase):
         self.assertIn("1,500,000 uzs", text)                       # Akfa: 2,000,000 - 500,000
         self.assertIn("300,000 uzs", text)
         labels = [b.text for b in buttons(markup)]
-        self.assertEqual(labels, [T["dg_btn_add"], T["dg_btn_rename"], T["dg_btn_delete"]])
+        self.assertEqual(labels, [T["dg_btn_add"], T["dg_btn_rename"], T["dg_btn_delete"], T["back"]])
 
     def test_add_store(self):
         self.cb(dm.store_add_ask, a="sa")
