@@ -2,6 +2,7 @@ from aiogram import Router
 
 from app.handlers import (
     menus,
+    move_batch,
     admin,
     ai_confirm,
     ai_lists,
@@ -56,6 +57,7 @@ router.include_routers(
     deficit.router,
     download.router,
     history.router,     # 🗂 Yozuvlarni tahrirlash / o'chirish (menyu)
+    move_batch.router,  # 📦 bitta xabardagi 2+ mahsulot — bitta karta
     ai_confirm.router,  # ✍️ qoralamalar (AI va 🗂 menyu): ✅ Tasdiqlash / ❌ Bekor qilish
     ai_lists.router,    # 📄 AI ro'yxatlari: sahifalash, PDF / CSV, 📄 Batafsil
     fallback.router,  # doim eng oxirida

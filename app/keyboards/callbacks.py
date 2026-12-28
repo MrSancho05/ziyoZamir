@@ -102,6 +102,12 @@ class AiPayCb(CallbackData, prefix="kp"):
     b: int = 0
 
 
+class MvCb(CallbackData, prefix="mv"):     # 📦 bitta xabardagi bir nechta mahsulot — bitta karta
+    b: str
+    a: str
+    i: int = 0
+
+
 class AiBatchCb(CallbackData, prefix="ab"):
     """📦 Bir ovozli xabardagi bir nechta karta: a = ok (✅ Hammasini tasdiqlash) | no (❌ Hammasini bekor), b = id."""
     a: str

@@ -2801,7 +2801,6 @@ _V31_TEXTS = {
         "ai_voice_failed": "⚠️ Ovozni tushunib bo'lmadi. Qayta, aniqroq ayting yoki yozing: <i>Petlya 50 kirim</i>",
         "ai_flow_reset": "↩️ Ochiq amal bekor qilindi — ovozli buyruq bajarilmoqda.",
         "ai_auto_supplier": "<i>(🔁 oxirgi do'kon)</i>",
-        "ai_pick_hint": "👇 Kimga berilganini tugma bilan tanlang.",
         "ai_pick_recipient": "👷 <b>{product}</b> × {qty} — kimga berildi?",
         "ai_batch_title": "📦 Bitta xabarda <b>{n} ta</b> karta. Har birini alohida yoki hammasini birdan tasdiqlang:",
         "ai_batch_ok": "✅ Hammasini tasdiqlash ({n} ta)",
@@ -2841,7 +2840,6 @@ _V31_TEXTS = {
         "ai_voice_failed": "⚠️ Не удалось распознать голос. Повторите чётче или напишите: <i>Петля 50 приход</i>",
         "ai_flow_reset": "↩️ Открытое действие отменено — выполняю голосовую команду.",
         "ai_auto_supplier": "<i>(🔁 последний магазин)</i>",
-        "ai_pick_hint": "👇 Выберите кнопкой, кому выдано.",
         "ai_pick_recipient": "👷 <b>{product}</b> × {qty} — кому выдано?",
         "ai_batch_title": "📦 В одном сообщении <b>{n}</b> карточек. Подтвердите по одной или все сразу:",
         "ai_batch_ok": "✅ Подтвердить все ({n})",
@@ -3942,6 +3940,33 @@ for _lang, _new in {
         "pick_close": "❓ <b>Вы имели в виду это?</b>\n«{query}» — {qty}",
         "pick_none": "❓ «{query}» — {qty}: нет на складе.", "pick_new": "➕ Новый товар",
         "pick_need": "Сначала выберите товар",
+    },
+}.items():
+    TEXTS[_lang].update(_new)
+
+# 📦 v54: bitta xabardagi bir nechta mahsulot — bitta karta
+for _lang, _new in {
+    "uz": {
+        "mv_t_out": "➖ CHIQIM", "mv_t_in": "➕ KIRIM", "mv_t_mix": "📦 KIRIM / CHIQIM",
+        "mv_pick_hint": "(tanlang 👇)", "mv_ask_item": "👇 <b>{n}-qator:</b> «{query}» — qaysi biri?",
+        "mv_ask_who": "👷 <b>Kimga berildi?</b> 👇", "mv_new_who": "➕ {name} (yangi usta)",
+        "mv_short": "omborda faqat {stock} {unit} bor", "mv_not_found": "omborda topilmadi",
+        "mv_no_qty": "miqdori aytilmagan", "mv_dropped": "o'tkazib yuborildi", "mv_new": "➕ yangi mahsulot",
+        "mv_save": "✅ Hammasini saqlash", "mv_save_n": "✅ Saqlash ({n} ta)", "mv_save_today": "📅 Bugungi sana bilan saqlash",
+        "mv_skip": "⏭ Bu qatorsiz", "mv_done": "✅ <b>Saqlandi — {n} ta mahsulot</b>",
+        "mv_failed": "⚠️ Saqlanmadi — hech narsa yozilmadi. Qayta bosing.",
+        "mv_future": "📅 Aytilgan sana kelajakda — bugungi sana bilan yoziladi.",
+    },
+    "ru": {
+        "mv_t_out": "➖ РАСХОД", "mv_t_in": "➕ ПРИХОД", "mv_t_mix": "📦 ПРИХОД / РАСХОД",
+        "mv_pick_hint": "(выберите 👇)", "mv_ask_item": "👇 <b>Строка {n}:</b> «{query}» — что из этого?",
+        "mv_ask_who": "👷 <b>Кому выдано?</b> 👇", "mv_new_who": "➕ {name} (новый мастер)",
+        "mv_short": "на складе только {stock} {unit}", "mv_not_found": "нет на складе",
+        "mv_no_qty": "не указано количество", "mv_dropped": "пропущено", "mv_new": "➕ новый товар",
+        "mv_save": "✅ Сохранить всё", "mv_save_n": "✅ Сохранить ({n})", "mv_save_today": "📅 Сохранить сегодняшней датой",
+        "mv_skip": "⏭ Без этой строки", "mv_done": "✅ <b>Сохранено — товаров: {n}</b>",
+        "mv_failed": "⚠️ Не сохранено — ничего не записано. Нажмите ещё раз.",
+        "mv_future": "📅 Дата в будущем — запишется сегодняшней датой.",
     },
 }.items():
     TEXTS[_lang].update(_new)

@@ -399,6 +399,9 @@ async def _ask_ai(message: Message, t: Dict[str, str], user: User, state: FSMCon
     await state.clear()
     if reply.text and reply.text != "…":
         await message.answer(reply.text)
+    if getattr(reply, "batch", None) is not None:  # 📦 2+ mahsulot — BITTA karta
+        from app.handlers.move_batch import send_batch
+        await send_batch(message, t, reply.batch, ai_agent._wh)
     if reply.drafts:                               # ✍️ yozish faqat ✅ Tasdiqlash dan keyin (2+ — 📦 hammasini)
         await send_drafts(message, t, reply.drafts)
     if reply.picks:

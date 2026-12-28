@@ -1497,6 +1497,11 @@ async def pay_name_text(message: Message, t: Dict[str, str], user: User, state: 
     chosen = ("credit" if info.get("kind") == "debtor" else "paid", name, info.get("method", ""))
     deps = dict(warehouse=warehouse, flows=flows, shop=shop, pending=pending, settings=settings, bot=bot, repo=repo,
                 audit=audit, attendance=attendance, att_store=att_store, debts=debts)
+    if info.get("b") == 2:                                   # 📦 bitta kartadagi paket
+        from app.handlers import move_batch
+        await move_batch.typed_name(message, t, user, info, name, warehouse=warehouse, flows=flows,
+                                    settings=settings, bot=bot, repo=repo, audit=audit, debts=debts)
+        return
     if info.get("b"):
         await _run_batch(message, str(info.get("d")), True, t, user, ai_agent=ai_agent, chosen=chosen, **deps)
         return

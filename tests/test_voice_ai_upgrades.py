@@ -586,9 +586,12 @@ class T4BatchConfirm(unittest.TestCase):
         agent = make_agent(gem, wh=self.wh)
         msg = Msg(voice=True, uid=self.u.id)
         run(fallback._ask_ai(msg, T, self.u, State(), agent))
-        self.assertEqual(len(agent.drafts._items), 3)
-        self.assertEqual([b.text for b in msg.answers[-1].reply_markup.inline_keyboard[0]],
-                         [T["pay_batch_credit"], T["pay_batch_paid"]])          # kirimlar paketi: avval to'lov turi
+        self.assertEqual(len(agent.drafts._items), 0)                 # alohida kartalar yo'q
+        card = msg.answers[-1]                                        # v54: BITTA paket kartasi
+        self.assertIn("KIRIM", card.text)
+        self.assertEqual(card.text.count("✅"), 3)
+        self.assertEqual([b.text for b in card.reply_markup.inline_keyboard[0]],
+                         [T["pay_btn_credit"], T["pay_btn_paid"]])            # avval to'lov turi
 
 
 # ============================== 5) 👔 Boss qarz CRUD + 🔕 ovoz ==============================

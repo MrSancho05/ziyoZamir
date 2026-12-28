@@ -173,13 +173,17 @@ def lookup(query: str, names: Sequence[str]) -> Tuple[Optional[str], List[str]]:
         return (same[0], []) if len(same) == 1 else (None, [n for n in staples if Q.staple_code(n).startswith(code)] or staples)
     if hit:
         return hit, []
+    from app.services import name_match as NM
+    hit, variants = NM.match(q, names)                  # 🎯 «polugarbatiy», so'z tartibi
+    if hit:
+        return hit, []
     alias = Q.spoken_alias(q)
     if alias:
         hit = exact(alias, names)
         hits = [] if hit else partial(alias, names)
         if hit or hits:
             return hit, hits
-    return None, partial(q, names)
+    return None, list(dict.fromkeys([*partial(q, names), *variants]))
 
 
 # ---------------- yangi mahsulot nomi ----------------

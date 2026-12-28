@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
+from app.services import name_match as NM
 from app.services import product_clean as PQ
 from app.services.product_query import is_staple_query, normalize_query, spoken_alias, staple_code
 from app.services.i18n_names import exact_any, localize_product_name, pn, pu
@@ -184,6 +185,8 @@ def is_exact(query: str, name: str) -> bool:
     for v in (query, q, spoken_alias(q) or ""):
         if v and (exact_match(v, [name]) or exact_any(v, [name])):
             return True
+    if NM.same_name(query, name):
+        return True
     return bool(is_staple_query(q) and staple_code(q) and is_staple_query(name) and staple_code(q) == staple_code(name))
 
 
@@ -193,6 +196,8 @@ def suggest(query: str, catalog: Sequence[Any], limit: int = 3) -> List[Any]:
     by = {p.name: p for p in catalog}
     best = match(query, catalog)
     out = [best.name] if best is not None else []
+    hit, variants = NM.match(query, names)                  # 🎯 «polugarbatiy», hamma petlyalar
+    out += [hit] if hit else variants
     q = normalize_query(PQ.clean(query))
     if len(normalize(q)) >= 3:
         out += PQ.partial(q, names)
@@ -223,7 +228,7 @@ def plan(description: str, store: str, catalog: Sequence[Any]) -> List[Dict[str,
         if p is not None and unit_fits(ln.unit, p) and is_exact(ln.query, p.name):
             row.update(name=p.name, punit=p.unit, base=base_qty(ln.qty, ln.unit, p))
         else:
-            row["cands"] = [c.name for c in suggest(ln.query, catalog, limit=5)]
+            row["cands"] = [c.name for c in suggest(ln.query, catalog, limit=NM.LIMIT)]
         out.append(row)
     return out
 

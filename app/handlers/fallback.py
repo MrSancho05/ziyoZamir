@@ -278,7 +278,7 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
     if reply.new_lang and reply.new_lang != t.get("lang_code"):
         await _switch_language(message, user, reply.new_lang, repo)          # 🎙 «Tilni rus tiliga o'zgartir»
         t = get_texts(reply.new_lang)
-        if not reply.drafts:
+        if not reply.drafts and getattr(reply, "batch", None) is None:
             return
     elif reply.dashboard and not reply.drafts and not reply.files and reply.list is None:
         await launch_dashboard(message, t, user)       # 📊 faqat bitta ixcham xabar + tugma
@@ -301,6 +301,9 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
                                       caption=t["ai_file_caption"].format(name=name))
     if reply.dashboard:
         await launch_dashboard(message, t, user)
+    if getattr(reply, "batch", None) is not None:  # 📦 2+ mahsulot — BITTA karta
+        from app.handlers.move_batch import send_batch
+        await send_batch(message, t, reply.batch, ai_agent._wh)
     if reply.drafts:                               # ✍️ yozish faqat tasdiqlangandan keyin (2+ — 📦 hammasini)
         await send_drafts(message, t, reply.drafts)
     if getattr(reply, "picks", None):              # 👆 «Petlya 10 chiqim» — kimga? (1 bosish)

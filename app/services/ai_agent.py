@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import html
 from app.services import product_clean as PQ
+from app.services import name_match as NM
 from app.services.product_query import is_staple_query, normalize_query, spoken_alias, staple_code
 from app.services.textfix import esc as _esc
 from app.utils.formatting import format_uzs
@@ -66,7 +67,7 @@ TIMEOUT_TEXT = 10.0                  # soniya: bitta Gemini chaqiruvi (matn); o'
 TIMEOUT_MEDIA = 35.0                 # ovoz / rasm
 MAX_ANSWER = 3800
 MAX_RANGE_DAYS = 366
-PICK_HITS = 8                        # 👆 noaniq mahsulot: tugmalar soni
+PICK_HITS = 10                       # 👆 noaniq mahsulot: tugmalar soni
 MAX_PRODUCT_HITS = 5                 # 🔎 mahsulot qidiruvi: eng mos 3–5 ta (uzun ro'yxat to'kilmaydi)
 
 # 🤖 USE_AI: Admin, Boss, Sklad nazoratchisi va Usta — har biri FAQAT o'z tugmalaridagi amallarni (permissions.py)
@@ -698,6 +699,7 @@ class AgentReply:
     picks: List[Dict[str, Any]] = field(default_factory=lambda: [])     # 👆 oluvchi tanlash tugmalari
     unclear: bool = False                # 🤔 buyruq tushunilmadi — matn qisqa yo'riqnoma
     missing_product: str = ""            # 📦 ombor so'rovi, lekin katalogda yo'q tovar («➕ ... ni omborga qo'shish»)
+    batch: Any = None                    # 📦 2+ mahsulot — bitta karta (move_batch.Batch)
 
 
 _HEAVY = re.compile(r"hisobot|tahlil|maslahat|nega|nima\s+uchun|solishtir|foyda|ҳисобот|таҳлил|маслаҳат|нега|отч[её]т|анализ|"
@@ -1219,10 +1221,14 @@ class AIAgent:
             near = [n for n in staples if staple_code(n)[:len(code)] == code] or \
                    [n for n in staples if re.sub(r"\D", "", staple_code(n)) == digits]
             return None, (near or staples)[:PICK_HITS]
-        hit, hits = PQ.find(query, names)          # 🧹 qo'shimchalar («50dan») ham katalogga qarab kesiladi
-        if not hit and spoken_alias(query):        # «Salaska 50» -> «Салазки 50 см»
-            hit, more = PQ.find(spoken_alias(query), names)
-            hits = more or hits
+        hit, hits = NM.match(NM.uncounted(query), names)   # 🎯 «polugarbatiy», so'z tartibi, hamma variantlar
+        if not hit and not hits:
+            hit, hits = PQ.find(query, names)      # 🧹 qo'shimchalar («50dan») ham katalogga qarab kesiladi
+            if not hit and spoken_alias(query):    # «Salaska 50» -> «Салазки 50 см»
+                hit, more = PQ.find(spoken_alias(query), names)
+                hits = more or hits
+            if not hit:                            # «petlya <tushunarsiz>» — butun oila ko'rsatiladi
+                hits = list(dict.fromkeys([*hits, *NM.family(query, names)]))
         if hit:
             return by[hit], []
         return None, hits[:PICK_HITS]
@@ -1673,9 +1679,10 @@ class AIAgent:
         if not is_new and said:
             from app.services import credit_inflow as CI
             if not CI.is_exact(said, p.name):               # qo'shimcha / qisman moslik — kartada so'raladi
-                others = [x.name for x in CI.suggest(said, await self._wh.catalog()) if x.name != p.name]
+                others = [x.name for x in CI.suggest(said, await self._wh.catalog(), limit=NM.LIMIT)
+                          if x.name != p.name]
                 payload["lines"] = [{"q": said, "qty": qty, "unit": "", "price": None, "name": None, "base": qty,
-                                     "cands": [p.name, *others][:3]}]
+                                     "cands": [p.name, *others][:NM.LIMIT]}]
         res = await self._store_draft(ctx, "inflow", payload, _clean(supplier, 60), future)
         if last_used:
             res["price_used"] = {"last_price": _r(price)}
@@ -3670,8 +3677,9 @@ class AIAgent:
             f"do not guess: reply in {language} with 2-3 short friendly lines — what was not understood, then exactly "
             "how to phrase THAT command, based on what they tried to say, with 1-2 concrete examples. Nothing else. "
             f"Phrasings for this role: {voice_guide.phrasings(t, role)}\n"
-            "PRODUCTS: pass the product words exactly as said (handle sizes like «12.8 lik ruchka», staple codes like "
-            "«ef 15 skoba»); the bot normalizes them and shows choice buttons — never ask which product. If an "
+            "PRODUCTS: pass the product words as said (handle sizes like «12.8 lik ruchka», staple codes like "
+            "«ef 15 skoba»), except where the [CATALOG] note lets you pass the one exact catalog name; the bot "
+            "normalizes them and shows choice buttons — never ask which product. If an "
             "arrival is for a product that is not in the catalog, still call draft_inflow (with `unit`).\n"
             "LANGUAGE: if the user asks to switch the language, call change_language at once.\n"
             "Product names: tool results include `display_name` in the user's language — ALWAYS show display_name "
@@ -3848,7 +3856,7 @@ class AIAgent:
             prompt += ("\n[OPEN CARD, not confirmed yet] " + " ".join(_plain(card.card).split())[:300]
                        + " — if the user only names / corrects the store call change_draft_store; if they say it was "
                          "cash / already paid call draft_mark_cash; otherwise ignore this card.")
-        parts.append(types.Part(text=prompt[:2600]))
+        parts.append(types.Part(text=prompt[:2600] + await self._catalog_hint(role)))
         history = self._history_for(user_id)
         contents: List[Any] = list(history) + [types.Content(role="user", parts=parts)]
         answer = ""
@@ -3856,6 +3864,8 @@ class AIAgent:
                                "light": not (audio or image) and is_light(text)}
         product_calls: List[Tuple[str, Dict[str, Any], Any]] = []
         called: List[str] = []                          # 🧠 xotira uchun ixcham niyat: vosita(argumentlar)
+        moves: List[Tuple[str, Dict[str, Any]]] = []    # 📦 bitta javobdagi 2+ kirim / chiqim
+        batch = None
         async with self._sem:
             since = time.monotonic()
             turn = _TURN_START.set(since)
@@ -3870,6 +3880,14 @@ class AIAgent:
                     contents.append(resp.candidates[0].content)     # thought signature'lar ham saqlanadi
                     replies = []
                     drafted = 0
+                    many = [c for c in calls if self._is_move(c.name, role)]
+                    if len(many) >= 2 and hasattr(self._wh, "catalog"):     # 📦 bitta karta: alohida yurmaydi
+                        moves = [(c.name, dict(c.args or {})) for c in many]
+                        called += [_brief_call(n, a) for n, a in moves]
+                        for call in (c for c in calls if c not in many):
+                            called.append(_brief_call(call.name, dict(call.args or {})))
+                            await self.run_tool(call.name, dict(call.args or {}), ctx)
+                        break
                     for call in calls:
                         logger.info("AI vositasi: %s (user=%s)", call.name, user_id)
                         called.append(_brief_call(call.name, dict(call.args or {})))
@@ -3882,10 +3900,15 @@ class AIAgent:
                     if drafted == len(calls) and not ctx.new_lang:
                         break                       # kartalar tayyor — «tasdiqlang» matni uchun modelga qaytilmaydi
                     contents.append(types.Content(role="user", parts=replies))
+                moves = moves or self._split_moves(ctx, product_calls)     # model birma-bir chaqirgan bo'lsa ham
+                if moves:
+                    from app.services import move_batch
+                    batch = await move_batch.build(self, ctx, moves)
+                    answer = ""
             finally:
                 _TURN_START.reset(turn)
         out_lang = ctx.new_lang or lang
-        unclear = self._is_unclear(ctx, product_calls)
+        unclear = self._is_unclear(ctx, product_calls) and batch is None
         refused = voice_guide.is_refusal(answer)
         if refused and voice_guide.is_off_topic("" if audio else text):
             answer, unclear = get_texts(out_lang)["ai_offtopic"], False
@@ -3900,9 +3923,10 @@ class AIAgent:
                 answer = to_telegram_html(answer)
         else:
             answer = to_telegram_html(answer)
-        if not answer:                              # karta tayyor — ortiqcha matnsiz (tugmalari o'zi tushunarli)
-            answer = "" if ctx.drafts else (
-                get_texts(out_lang)["ai_pick_hint"] if ctx.picks else
+        if batch is not None:
+            answer = ""
+        elif not answer:                            # karta tayyor — ortiqcha matnsiz (tugmalari o'zi tushunarli)
+            answer = "" if ctx.drafts or ctx.picks else (
                 get_texts(out_lang)["ai_lang_done"] if ctx.new_lang else "…")
         if audio:                                   # 🎙 transkript chatga ham, xotiraga ham yozilmaydi — faqat niyat
             note = "[🎙 voice] " + ("; ".join(called) if called else "(no tool call)")
@@ -3914,11 +3938,52 @@ class AIAgent:
         remembered = _plain(answer)
         if ctx.drafts:                              # keyingi savol uchun kartada nima borligi eslab qolinadi
             remembered = _plain(answer) + "\n" + " | ".join(" ".join(_plain(d.card).split()) for d in ctx.drafts)
+        if batch is not None:
+            remembered = " | ".join(f"{ln.flow}: {ln.said} — {ln.qty:g}" for ln in batch.lines)
         history.append(types.Content(role="model", parts=[types.Part(text=remembered[:800])]))
         if wants_quiet(text):                                # 🔕 matnda «bossga yuborma» — barcha kartalar jim
             for d in ctx.drafts:
                 d.payload["notify_boss"] = False
                 d.payload["deferred"] = False
+            if batch is not None:
+                batch.quiet = True
         return AgentReply(answer, ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
                           ctx.dashboard, ctx.analytic, ctx.picks, unclear,
-                          "" if ctx.drafts or ctx.picks else missing_product(text, product_calls))
+                          "" if ctx.drafts or ctx.picks or batch else missing_product(text, product_calls), batch)
+
+    def _is_move(self, name: str, role: Optional[Role]) -> bool:
+        tool = self._tools.get(name)
+        return name in ("draft_outflow", "draft_inflow") and tool is not None and tool.allow(role)
+
+    def _split_moves(self, ctx: Ctx, product_calls) -> List[Tuple[str, Dict[str, Any]]]:
+        """Model kirim / chiqimni alohida-alohida raundlarda chaqirgan bo'lsa ham — bitta paketga."""
+        done = [(n, a) for n, a, r in product_calls if self._is_move(n, ctx.role) and isinstance(r, dict)
+                and str(r.get("status", "")).startswith("awaiting_user")]
+        drafts = [d for d in ctx.drafts if d.kind in ("inflow", "outflow")]
+        picks = [p for p in ctx.picks if p["tool"] in ("draft_outflow", "draft_inflow")]
+        if len(done) < 2 or len(drafts) + len(picks) < 2 or not hasattr(self._wh, "catalog"):
+            return []
+        for d in drafts:
+            self.drafts.take(d.id)
+            ctx.drafts.remove(d)
+        for p in picks:
+            ctx.picks.remove(p)
+        return done
+
+    async def _catalog_hint(self, role: Optional[Role]) -> str:
+        """📦 Ombordagi HAMMA mahsulot nomi (SQLite ko'zgusidagi «Справочник» / qoldiqlar) — modelga."""
+        if self._wh is None or not hasattr(self._wh, "catalog"):
+            return ""
+        try:
+            names = [localize_product_name(p.name, "uz") for p in await self._wh.catalog()]
+        except Exception:
+            logger.debug("Katalogni o'qib bo'lmadi", exc_info=True)
+            return ""
+        if not names:
+            return ""
+        return ("\n[CATALOG — all warehouse products] " + "; ".join(names)[:4000]
+                + "\nFor draft_outflow / search_products pass the exact CATALOG name when the words clearly mean one "
+                  "item (Uzbek / Russian / spelling variants: «polugarbatiy», «полугорбатый» = polugarbati; never "
+                  "drop «polu»). If several fit (e.g. just «petlya») or a size / word differs, pass the words as said "
+                  "— the bot shows every option. For draft_inflow pass the words as said. Several items in one "
+                  "message: one draft call per item, ALL in the same response.")

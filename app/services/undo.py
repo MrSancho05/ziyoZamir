@@ -200,6 +200,19 @@ async def revert(op_id: str, user_id: int, now: Optional[float] = None) -> str:
     return OK
 
 
+async def rollback(op: Op) -> None:
+    """Paket yozuvi yarmida yiqildi: yozilgan qadamlar shu zahoti qaytariladi — «yo hammasi, yo hech narsa»."""
+    days: set = set()
+    with nested(), write_behind.group(f"r-{op.id}"):
+        while op.steps:
+            await _undo_step(op.steps[-1], days)
+            op.steps.pop()
+    mirror = getattr(_svc.get("sheets"), "mirror", None)
+    if mirror is not None and mirror.active:
+        mirror.cancel_pair(op.id, f"r-{op.id}")
+    await _after(op.id, days)
+
+
 async def _guard_negative(steps: List[Dict[str, Any]]) -> None:
     """Kirim bekor qilinsa qoldiq manfiy bo'lib qolmasin (tovar shu orada sarflangan bo'lishi mumkin)."""
     wh, need = _svc.get("warehouse"), {}
@@ -284,6 +297,7 @@ async def _after(op_id: str, days: set) -> None:
         if days and getattr(wh, "unpriced_store", None) is not None:
             from app.handlers.warehouse import _reconcile_unpriced
             await _reconcile_unpriced(wh, await wh.unpriced())
-        await _db.execute("DELETE FROM boss_ledger WHERE tx_key LIKE ?", (f"%:{op_id}",))
+        await _db.execute("DELETE FROM boss_ledger WHERE tx_key LIKE ? OR tx_key LIKE ?",
+                          (f"%:{op_id}", f"%:{op_id}.%"))            # paket qatorlari: «<op>.<n>»
     except Exception:
         logger.debug("↩️ kunlik hisobni yangilab bo'lmadi", exc_info=True)
