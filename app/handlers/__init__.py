@@ -19,6 +19,7 @@ from app.handlers import (
     master,
     my_attendance,
     other_expenses,
+    pay_report,
     profile,
     quick,
     reports,
@@ -43,6 +44,7 @@ router.include_routers(
     stock_manage.router,  # ⚙️ Tanqislarni boshqarish (Skladchi, Admin, Boss)
     master.router,      # 🧰 Usta: faqat 3 tugma va o'z chiqimi (boshqa bo'limlardan OLDIN)
     debt_manage.router,   # 🏪 / 💳 tugmali CRUD (Boss, Admin) — AI siz
+    pay_report.router,    # 📊 To'lov hisoboti (Skladchi va AI orqali)
     menus.router,       # 🧸 ⚙️ Qo'shimcha / 🛠 Boshqaruv / 📈 / 💳 / 📊 / 💰 / 📅
     reports.router,     # Boss/Admin hisobotlari: Batafsil <-> Qisqacha (joyida tahrirlash)
     warehouse.router,

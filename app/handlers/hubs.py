@@ -146,7 +146,7 @@ async def open_named(message: Any, t: Dict[str, str], user: User, state: Optiona
 # ---------------- amallar: mavjud ekranlar ----------------
 async def _run(act: str, cb: InPlaceCb, d: Dict[str, Any]) -> None:
     from app.handlers import (admin, analytics, attendance, deficit, language, master, menus, my_attendance,
-                              other_expenses, roles, shop, stock_manage, warehouse, workers)
+                              other_expenses, pay_report, roles, shop, stock_manage, warehouse, workers)
     m, user = cb.message, d["user"]
     usta = user.role == Role.MASTER
 
@@ -172,6 +172,8 @@ async def _run(act: str, cb: InPlaceCb, d: Dict[str, Any]) -> None:
         await warehouse._show_dir_menu(m, d["t"], d["state"], d["warehouse"], warehouse.MASTER, edit=True)
     elif act == "debts":
         await _call(menus.debts_menu, m, d)
+    elif act == "payrep":
+        await _call(pay_report.open_screen, m, d)
     elif act == "food":
         await _call(shop.back_to_menu, cb, d, callback_data=ShopCb(action="menu"))
     elif act == "other":

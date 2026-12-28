@@ -147,6 +147,11 @@ async def main() -> None:
         await debts.ensure_sheets()
     except Exception:
         logging.exception("Qarz varaqlarini tayyorlab bo'lmadi (keyingi yozishda qayta urinadi)")
+    try:                                               # 🧹 ranglar jadval ichida, bo'sh «Column N», toza izohlar
+        from app.services.sheet_cleanup import cleanup_debt_sheets
+        await cleanup_debt_sheets(sheets)
+    except Exception:
+        logging.exception("🧹 Qarz varaqlarini tozalab bo'lmadi (keyingi ishga tushishda qayta)")
     try:                                               # 🔄 SQLite <-> Sheets: «arvoh» qatorlar, yo'q yozuvlar
         if not mirror.pending():
             await debts.reconcile_debts_with_sheets()

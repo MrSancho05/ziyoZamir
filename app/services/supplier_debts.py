@@ -21,6 +21,7 @@ from gspread.exceptions import WorksheetNotFound
 from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 
 from app.services import cache_bus
+from app.services.debt_text import clean_description, split_description
 from app.services.search import normalize
 from app.services.sheet_rows import insert_row_by_date
 from app.services.sheets import MONEY_PATTERN, SheetsClient
@@ -136,6 +137,7 @@ class DebtEntry:
     sheet_row: Optional[int]
     closed_on: str = ""                       # ✅ yopilgan sikl sanasi (bo'sh — joriy sikl)
     party: str = ""                           # 👤 qarz kimning nomiga («Асил» ...)
+    source: str = ""                          # "shop" (Магазин kun summasi) / "other" (Прочие расходы) / ""
 
     @property
     def kind(self) -> str:
@@ -226,11 +228,17 @@ class SupplierDebtService:
             cols += [("supplier_debts", c) for c in AUDIT_COLS]          # 👤 kim kiritdi (audit)
             cols.append(("supplier_debts", "tx_id"))                       # 🔗 Магазин / food_tx bilan bog'lanish
             cols.append(("supplier_debts", "party"))                       # 👤 «Кому долг»
+            cols.append(("supplier_debts", "source"))                      # 🧽 ko'rinmas manba belgisi
             for table, col in cols:
                 try:
                     await self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
                 except Exception:
                     pass                                    # ustun allaqachon bor
+            for r in await self._db.fetchall("SELECT id, description, source FROM supplier_debts"):
+                text, source = split_description(r["description"])          # 🧽 eski yozuvlar (idempotent)
+                if text != (r["description"] or "") or source and not r["source"]:
+                    await self._db.execute("UPDATE supplier_debts SET description = ?, source = ? WHERE id = ?",
+                                           (text, r["source"] or source, r["id"]))
             self._ready = True
 
     # ---------------- varaqlar ----------------
@@ -243,7 +251,8 @@ class SupplierDebtService:
             ws.update([list(headers)], f"A1:{rowcol_to_a1(1, len(headers))}", value_input_option=ValueInputOption.raw)
             try:
                 requests = [
-                    {"repeatCell": {"range": {"sheetId": ws.id, "startRowIndex": 0, "endRowIndex": 1},
+                    {"repeatCell": {"range": {"sheetId": ws.id, "startRowIndex": 0, "endRowIndex": 1,
+                                              "startColumnIndex": 0, "endColumnIndex": len(headers)},
                                     "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
                                     "fields": "userEnteredFormat.textFormat.bold"}},
                     {"updateSheetProperties": {"properties": {"sheetId": ws.id,
@@ -280,7 +289,7 @@ class SupplierDebtService:
         """✏️ Mahsulot nomi o'zgarganda: izohi aynan shu nom bo'lgan qarz yozuvlari (varaq bilan bir xil qoida)."""
         await self.ensure()
         rows = await self._db.fetchall("SELECT id, description FROM supplier_debts")
-        ids = [r["id"] for r in rows if _key(r["description"] or "") == _key(old)]
+        ids = [r["id"] for r in rows if _key(clean_description(r["description"])) == _key(clean_description(old))]
         for i in ids:
             await self._db.execute("UPDATE supplier_debts SET description = ? WHERE id = ?", (new, i))
         if ids:
@@ -298,6 +307,7 @@ class SupplierDebtService:
         """Jurnalga qator (USER_ENTERED, ISO sana) — sanasi bo'yicha xronologik joyiga (`insert_row_by_date`).
         `state` — qayta urinishda qator ikki marta tushmasin; o'rtaga qo'yilsa state["shift"] = (varaq, qator);
         `tab` — boshqa yil varag'i (tiklash / solishtirish), u holda «Баланс магазинов» ga tegilmaydi."""
+        description = clean_description(description)
         title = tab or self.ledger_tab
         ledger = self._ws(title, LEDGER_HEADERS)
         if state is not None and state.get("row"):
@@ -395,7 +405,7 @@ class SupplierDebtService:
     def _level(self, row: List[Any], e: "DebtEntry") -> int:
         """Moslik darajasi: 3 — sana + izoh, 2 — sana yoki izoh, 1 — faqat (do'kon, tur, summa)."""
         same_day = self._cell_day(row[0]) == e.day
-        same_desc = _key(row[2] if len(row) > 2 else "") == _key(e.description)
+        same_desc = _key(clean_description(row[2] if len(row) > 2 else "")) == _key(clean_description(e.description))
         return 3 if same_day and same_desc else (2 if same_day or same_desc else 1)
 
     def _locate(self, values: List[List[Any]], e: "DebtEntry", taken: Any = (), min_level: int = 1) -> Optional[int]:
@@ -437,7 +447,7 @@ class SupplierDebtService:
         r = self._find(self._values(ledger), e, list(peers))
         if r is None:
             return None
-        ledger.update([[day, e.store, desc, purchase or 0, paid or 0]], f"A{r}:E{r}",
+        ledger.update([[day, e.store, clean_description(desc), purchase or 0, paid or 0]], f"A{r}:E{r}",
                       value_input_option=ValueInputOption.user_entered)
         return r
 
@@ -586,7 +596,7 @@ class SupplierDebtService:
         out: Dict[str, str] = {}
         rows = await self._db.fetchall("SELECT store, description, purchase, paid FROM supplier_debts ORDER BY day, id")
         for r in rows:
-            text = " ".join(str(plain_description(r["description"])).split())      # «#277A26 · Магазин» siz
+            text = clean_description(plain_description(r["description"]))
             if not float(r["purchase"] or 0):
                 text = f"{text or PAY_NOTE}: {format_uzs(float(r['paid'] or 0))}"
             out[_key(r["store"])] = (text or "Xarid")[:200]
@@ -1080,7 +1090,7 @@ class SupplierDebtService:
             best = None
             for r, row in free.items():
                 score = ((self._cell_day(row[0]) == e.day) + (_key(row[1]) == _key(e.store))
-                         + (_key(row[2]) == _key(e.description))
+                         + (_key(clean_description(row[2])) == _key(clean_description(e.description)))
                          + (abs(self._num(row[3]) - e.purchase) < 0.01 and abs(self._num(row[4]) - e.paid) < 0.01))
                 rank = (score, r == e.sheet_row, -abs(r - e.sheet_row))
                 if (score >= 3 or (score == 2 and r == e.sheet_row)) and (best is None or rank > best[0]):
@@ -1096,8 +1106,8 @@ class SupplierDebtService:
             out["day"] = day
         if store and _key(store) != _key(e.store):
             out["store"] = store
-        if desc and _key(desc) != _key(e.description):
-            out["description"] = desc
+        if desc and _key(clean_description(desc)) != _key(clean_description(e.description)):
+            out["description"] = clean_description(desc)
         purchase, paid = self._num(row[3]), self._num(row[4])
         if (purchase > 0.009 or paid > 0.009) and (abs(purchase - e.purchase) >= 0.01 or abs(paid - e.paid) >= 0.01):
             out.update(purchase=purchase, paid=paid)
@@ -1408,7 +1418,8 @@ class SupplierDebtService:
         return DebtEntry(int(r["id"]), r["day"], r["store"], r["description"] or "", float(r["purchase"] or 0),
                          float(r["paid"] or 0), r["who"] or "", r["sheet_row"],
                          (r["closed_on"] if "closed_on" in keys else None) or "",
-                         (r["party"] if "party" in keys else None) or "")
+                         (r["party"] if "party" in keys else None) or "",
+                         (r["source"] if "source" in keys else None) or "")
 
     async def entry(self, entry_id: int) -> Optional[DebtEntry]:
         await self.ensure()
@@ -1446,10 +1457,12 @@ class SupplierDebtService:
                 purchase = float(amount)
             else:
                 paid = float(amount)
-        desc = e.description if description is None else description
+        desc, source = (e.description, "") if description is None else split_description(description)
         iso = e.day if day is None else day.isoformat()
         async with self._mx:
             await self._edit_locked(e, iso, desc, purchase, paid)
+            if source and source != e.source:
+                await self._db.execute("UPDATE supplier_debts SET source = ? WHERE id = ?", (source, e.id))
         await self._reopen_if_broken(e.store, e.closed_on)     # ✏️ yopilgan siklni buzgan bo'lsa — qayta ochiladi
         await self._settle(e.store, day or date.fromisoformat(e.day))
         cache_bus.invalidate_all()
@@ -1654,8 +1667,9 @@ class SupplierDebtService:
         await self.ensure()
         store = await self.canonical_store(store, new_store=new_store)
         known = any(_key(s) == _key(store) for s in await self.stores())
+        description, source = split_description(description)          # 🧽 xesh / yorliqlar ko'rinmaydi
         async with self._mx:
-            await self._record_locked(day, store, description, purchase, paid, who, tx_id, party)
+            await self._record_locked(day, store, description, purchase, paid, who, tx_id, party, source)
         await self._touch_store(store)                       # ⚡ tezkor tanlovda yuqoriga + reyestrda saqlanadi
         if not known:
             await self._dir_sync("add", store)               # 🏪 yangi do'kon — Справочник «Поставщики» ham
@@ -1671,7 +1685,7 @@ class SupplierDebtService:
         return bal
 
     async def _record_locked(self, day: date, store: str, description: str, purchase: float, paid: float, who: str,
-                             tx_id: Optional[str], party: str = "") -> None:
+                             tx_id: Optional[str], party: str = "", source: str = "") -> None:
         # 1) Google Sheets (429/503 — qayta, qator ikki marta tushmaydi). Xato -> DebtSyncError, hech narsa saqlanmaydi.
         st: Dict[str, Any] = {}
         row = await self._run("append", self._append_sync, day, store, description, purchase, paid, who, st,
@@ -1682,10 +1696,10 @@ class SupplierDebtService:
         try:
             await self._db.execute(
                 "INSERT INTO supplier_debts (created_at, day, store, description, purchase, paid, who, sheet_row, "
-                "created_by_user_id, created_by_name, created_by_username, created_by_phone, tx_id, party) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "created_by_user_id, created_by_name, created_by_username, created_by_phone, tx_id, party, source) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (int(time.time()), day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who,
-                 row, a.user_id, a.name or who, a.username, a.phone, tx_id, party))
+                 row, a.user_id, a.name or who, a.username, a.phone, tx_id, party, source))
         except Exception:
             ghost = DebtEntry(0, day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who, row)
             try:

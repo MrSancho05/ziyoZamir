@@ -38,6 +38,7 @@ ACTS: Dict[str, Act] = {
     "food": Act("btn_shop", P.MARK_EXPENSES),
     "other": Act("btn_other_exp", P.MANAGE_WAREHOUSE),
     "report": Act("btn_report", P.VIEW_EXPENSES, (Role.ADMIN, Role.BOSS)),
+    "payrep": Act("hb_payrep", P.RECORD_OPS, (Role.STOREKEEPER,)),       # 📊 naqd / karta / qarz hisoboti
     "shopcheck": Act("btn_shop_check", P.VIEW_ANALYTICS),
     "att": Act("btn_attendance", P.MARK_ATTENDANCE),
     "mark": Act("hb_mark", P.MARK_ATTENDANCE),
@@ -69,7 +70,7 @@ HUBS: Dict[Role, Dict[str, Rows]] = {
     Role.BOSS: _OFFICE,
     Role.STOREKEEPER: {
         "wh": (("in", "out"), ("stock", "low"), ("manage", "hidden"), ("products", "adj")),
-        "more": (("workers",), ("other",), ("voice",), ("lang",)),
+        "more": (("payrep",), ("workers",), ("other",), ("voice",), ("lang",)),
     },
     Role.MASTER: {"more": (("voice",), ("lang",))},
     Role.WORKER: {"me": (("my",), ("mypay",)), "info": (("myprev", "stock"), ("lang", "help"))},

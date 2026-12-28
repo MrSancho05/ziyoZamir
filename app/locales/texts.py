@@ -3999,6 +3999,51 @@ TEXTS["ru"].update({
     "ai_del_negative": "⛔ Удалить нельзя: на складе всего {stock}.",
 })
 
+TEXTS["uz"].update({
+    "hb_payrep": "📊 To'lov hisoboti",
+    "pr_title": "📊 <b>To'lov hisoboti</b>", "pr_period": "📅 Davr: <b>{period}</b>",
+    "pr_filters": "💳 To'lov turi: {method} · 👤 Kim: {actor}", "pr_all": "Hammasi", "pr_anyone": "👤 Hamma",
+    "pr_m_all": "Hammasi", "pr_m_naqd": "💵 Naqd", "pr_m_karta": "💳 Karta", "pr_m_qarz": "📌 Qarzga",
+    "pr_p_d": "Bugun", "pr_p_m": "Shu oy", "pr_p_l": "O'tgan oy", "pr_p_y": "Shu yil",
+    "pr_p_q": "Chorak / Mavsum", "pr_p_r": "📅 Sana oralig'i",
+    "pr_p_q1": "1-chorak", "pr_p_q2": "2-chorak", "pr_p_q3": "3-chorak", "pr_p_q4": "4-chorak",
+    "pr_p_s0": "❄️ Qish", "pr_p_s1": "🌱 Bahor", "pr_p_s2": "☀️ Yoz", "pr_p_s3": "🍂 Kuz",
+    "pr_pick_q": "📅 <b>Qaysi chorak yoki mavsum?</b>",
+    "pr_ask_range": "📅 <b>Sana oralig'ini yozing:</b>\nMasalan: <code>01.12.2026 - 28.12.2026</code>",
+    "pr_bad_range": "⚠️ Sanani shunday yozing: <code>01.12.2026 - 28.12.2026</code>",
+    "pr_empty": "Bu filtr bo'yicha yozuv yo'q.", "pr_total": "<b>Jami: {n} ta — {total}</b>",
+    "pr_by_actor": "👤 <b>Kim bo'yicha:</b>", "pr_by_store": "🏪 <b>Do'konlar:</b>", "pr_top": "🧾 <b>Yirik yozuvlar:</b>",
+    "pr_nobody": "Yozilmagan", "pr_no_store": "Do'konsiz", "pr_more": "… yana {n} ta", "pr_list": "Barcha yozuvlar",
+    "pr_more_pdf": "… yana {n} ta yozuv — PDF da",
+    "pr_repaid": "💸 Shu davrda qarz to'lovlari: {n} ta — {total} (jamiga qo'shilmagan)",
+    "pr_unpriced": "⚠️ Narxi yozilmagan kirimlar: {n} ta (summaga kirmagan)",
+    "pr_pdf": "📄 PDF yuklab olish", "pr_pdf_wait": "📄 PDF tayyorlanmoqda…", "pr_caption": "📊 To'lov hisoboti · {period}",
+    "pr_kpi_total": "Jami summa", "pr_kpi_count": "Yozuvlar", "pr_col_actor": "Kim", "pr_col_store": "Do'kon",
+    "pr_col_sum": "Summa", "pr_col_date": "Sana", "pr_col_item": "Tovar / izoh", "pr_col_type": "Turi",
+})
+TEXTS["ru"].update({
+    "hb_payrep": "📊 Отчёт по оплатам",
+    "pr_title": "📊 <b>Отчёт по оплатам</b>", "pr_period": "📅 Период: <b>{period}</b>",
+    "pr_filters": "💳 Тип оплаты: {method} · 👤 Кто: {actor}", "pr_all": "Все", "pr_anyone": "👤 Все",
+    "pr_m_all": "Все", "pr_m_naqd": "💵 Наличные", "pr_m_karta": "💳 Карта", "pr_m_qarz": "📌 В долг",
+    "pr_p_d": "Сегодня", "pr_p_m": "Этот месяц", "pr_p_l": "Прошлый месяц", "pr_p_y": "Этот год",
+    "pr_p_q": "Квартал / Сезон", "pr_p_r": "📅 Даты",
+    "pr_p_q1": "1 кв.", "pr_p_q2": "2 кв.", "pr_p_q3": "3 кв.", "pr_p_q4": "4 кв.",
+    "pr_p_s0": "❄️ Зима", "pr_p_s1": "🌱 Весна", "pr_p_s2": "☀️ Лето", "pr_p_s3": "🍂 Осень",
+    "pr_pick_q": "📅 <b>Какой квартал или сезон?</b>",
+    "pr_ask_range": "📅 <b>Напишите период:</b>\nНапример: <code>01.12.2026 - 28.12.2026</code>",
+    "pr_bad_range": "⚠️ Напишите даты так: <code>01.12.2026 - 28.12.2026</code>",
+    "pr_empty": "По этому фильтру записей нет.", "pr_total": "<b>Всего: {n} — {total}</b>",
+    "pr_by_actor": "👤 <b>По людям:</b>", "pr_by_store": "🏪 <b>Магазины:</b>", "pr_top": "🧾 <b>Крупные записи:</b>",
+    "pr_nobody": "Не указано", "pr_no_store": "Без магазина", "pr_more": "… ещё {n}", "pr_list": "Все записи",
+    "pr_more_pdf": "… ещё {n} записей — в PDF",
+    "pr_repaid": "💸 Оплаты долгов за период: {n} — {total} (в итог не входят)",
+    "pr_unpriced": "⚠️ Приходы без цены: {n} (в сумму не вошли)",
+    "pr_pdf": "📄 Скачать PDF", "pr_pdf_wait": "📄 Готовлю PDF…", "pr_caption": "📊 Отчёт по оплатам · {period}",
+    "pr_kpi_total": "Сумма", "pr_kpi_count": "Записей", "pr_col_actor": "Кто", "pr_col_store": "Магазин",
+    "pr_col_sum": "Сумма", "pr_col_date": "Дата", "pr_col_item": "Товар / описание", "pr_col_type": "Тип",
+})
+
 TEXTS["cyrl"] = {k: (_to_cyrl(v) if isinstance(v, str) else v) for k, v in TEXTS["uz"].items()}
 TEXTS["cyrl"].update({
     "lang_code": "cyrl",

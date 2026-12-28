@@ -102,6 +102,17 @@ class AiPayCb(CallbackData, prefix="kp"):
     b: int = 0
 
 
+class RpCb(CallbackData, prefix="pyr"):
+    """📊 To'lov hisoboti: a = v | q | r | pdf; p — davr kodi, m — to'lov turi, k — shaxs kaliti,
+    s / e — ixtiyoriy oraliq (date.toordinal)."""
+    a: str
+    p: str = "m"
+    m: str = "all"
+    k: str = ""
+    s: int = 0
+    e: int = 0
+
+
 class RowCb(CallbackData, prefix="rw"):
     """🗑 Bir nechta mos yozuvdan bittasini tanlash (qoralama id, tanlov raqami)."""
     d: str

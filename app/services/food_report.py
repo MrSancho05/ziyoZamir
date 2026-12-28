@@ -14,16 +14,13 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.locales.texts import month_name
+from app.services.debt_text import (MIRROR_TAG, SHOP_TAG, clean_description, is_other_entry, is_shop_entry)
 from app.utils.formatting import format_uzs
 from app.services.resolve import FOOD_CATEGORY, FOOD_STORE
 
 logger = logging.getLogger(__name__)
 
-# «Прочие расходы» dan ko'chirilgan qarz yozuvi izohining oxiri (Dashboard ikki marta sanamasligi uchun)
-MIRROR_TAG = " · Прочие расходы"
-# «Магазин {yil}» kunlik summasidan ko'chirilgan qarz yozuvi (Dashboard kunlik summani alohida sanaydi)
-SHOP_TAG = " · Магазин"
-_TAGS = (MIRROR_TAG, SHOP_TAG)
+_TAGS = (MIRROR_TAG, SHOP_TAG)          # ichki manba belgisi — saqlashda `debt_text` ajratib oladi
 
 
 def is_food_category(category: str) -> bool:
@@ -38,19 +35,6 @@ def mirror_description(description: str) -> str:
 
 def shop_description(day: date) -> str:
     return f"{FOOD_CATEGORY} {day.strftime('%d.%m.%Y')}{SHOP_TAG}"
-
-
-def is_other_mirror(description: str) -> bool:
-    return str(description or "").endswith(MIRROR_TAG)
-
-
-def is_shop_mirror(description: str) -> bool:
-    return str(description or "").endswith(SHOP_TAG)
-
-
-def is_mirror(description: str) -> bool:
-    """Boshqa varaqdan ko'chirilgan (Прочие расходы yoki Магазин) — Dashboard ikki marta sanamaydi."""
-    return is_other_mirror(description) or is_shop_mirror(description)
 
 
 def plain_description(description: str, lang: Optional[str] = None) -> str:
@@ -78,7 +62,7 @@ class ShopFoodSync:
     async def day_changed(self, day: date, amount) -> None:
         from app.services import actor
         mine = [e for e in await self.debts.entries(FOOD_STORE, day=day, limit=10_000)
-                if is_shop_mirror(e.description) and e.purchase > 0]
+                if is_shop_entry(e) and e.purchase > 0]
         amount = float(amount or 0)
         if amount <= 0:
             for e in mine:
@@ -103,8 +87,9 @@ class FoodMirror:
 
     async def _find(self, iso: str, amount: float, description: str = ""):
         found = [e for e in await self.debts.entries(FOOD_STORE, day=date.fromisoformat(iso), limit=10_000)
-                 if is_other_mirror(e.description) and abs(e.purchase - float(amount)) < 0.5 and not e.closed_on]
-        exact = [e for e in found if plain_description(e.description).strip() == str(description or "").strip()]
+                 if is_other_entry(e) and abs(e.purchase - float(amount)) < 0.5 and not e.closed_on]
+        want = clean_description(description).casefold()
+        exact = [e for e in found if clean_description(e.description).casefold() == want]
         return (exact or found or [None])[0]
 
     async def added(self, day: date, description: str, amount: float, who: str) -> None:

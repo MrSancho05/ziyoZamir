@@ -268,6 +268,11 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         logger.exception("AI yordamchi xatosi")
         await message.answer(t["ai_error"])
         return
+    if getattr(reply, "report", None):             # 📊 to'lov hisoboti — filtr tugmalari bilan karta
+        from app.handlers import pay_report
+        await pay_report.show(message, t, user, reply.report, ai_agent._debts, ai_agent._wh)
+        if not reply.drafts and getattr(reply, "batch", None) is None:
+            return
     markup = None
     missing = getattr(reply, "missing_product", "")
     if missing and user.role in ACTION_ROLES and state is not None:

@@ -357,7 +357,8 @@ class Menus(World):
                          ["➕ Kirim", "➖ Chiqim", "📊 Qoldiqlar", "⚠️ Tanqislar", "⚙️ Tanqislarni boshqarish",
                           "🔇 Yashirilgan mahsulotlar", "📋 Mahsulotlar", "🔄 Korrektirovka"])
         p = self.phone(Role.STOREKEEPER).say("⚙️ Qo'shimcha")
-        self.assertEqual(p.labels(), ["💰 Ishchilar & Oylik", "🧾 Boshqa xarajatlar", "🎤 Ovozli buyruqlar", "🌐 Til"])
+        self.assertEqual(p.labels(), ["📊 To'lov hisoboti", "💰 Ishchilar & Oylik", "🧾 Boshqa xarajatlar", "🎤 Ovozli buyruqlar",
+                                      "🌐 Til"])
         self.assertFalse([w for w in ("Yo'qlama", "Oziq") if w in p.text])
         for act in ("ai", "users", "roll", "sync", "debts", "report"):
             self.assertFalse(H.can(Role.STOREKEEPER, act), act)

@@ -289,6 +289,7 @@ class Ctx:
     only_today: bool = False                                        # «bugungi ...» — eski yozuvga o'tilmaydi
     find_day: str = ""                                              # find_entries ga berilgan aniq sana (ISO)
     notice: str = ""                                                # javob o'rniga aynan shu matn chiqadi
+    report: Optional[Dict[str, str]] = None                         # 📊 to'lov hisoboti filtri
 
 
 @dataclass
@@ -713,6 +714,7 @@ class AgentReply:
     unclear: bool = False                # 🤔 buyruq tushunilmadi — matn qisqa yo'riqnoma
     missing_product: str = ""            # 📦 ombor so'rovi, lekin katalogda yo'q tovar («➕ ... ni omborga qo'shish»)
     batch: Any = None                    # 📦 2+ mahsulot — bitta karta (move_batch.Batch)
+    report: Optional[Dict[str, str]] = None      # 📊 to'lov hisoboti filtri (karta tugmalari bilan chiziladi)
 
 
 _HEAVY = re.compile(r"hisobot|tahlil|maslahat|nega|nima\s+uchun|solishtir|foyda|ҳисобот|таҳлил|маслаҳат|нега|отч[её]т|анализ|"
@@ -969,6 +971,14 @@ class AIAgent:
                   "offset": {"type": "integer", "description": "0 — joriy davr, -1 — oldingi (o'tgan), -2 ..."},
                   "season": {"type": "integer", "description": "Faqat period=s: 0 qish, 1 bahor, 2 yoz, 3 kuz"}},
                  [], _perm(Permission.VIEW_DEBTS), self._t_debts),
+            Tool("payment_report", "📊 Xarid / to'lov hisoboti davr, to'lov turi va shaxs bo'yicha: «naqdga olinganlarni "
+                 "ko'rsat», «bu oydagi karta to'lovlari», «Asilga yozilgan qarzlar», «ZZM naqdga olgan narsalar». "
+                 "Hisobot kartasi foydalanuvchiga o'zi chiqadi — javob matni yozma.",
+                 {"method": {"type": S, "description": "all | naqd | karta | qarz (qarzga)"},
+                  "actor": {"type": S, "description": "Kim: З-З-М, Асил yoki boshqa ism (ixtiyoriy)"},
+                  "start_date": {"type": S, "description": "Davr boshi YYYY-MM-DD (aytilmagan bo'lsa — bo'sh)"},
+                  "end_date": {"type": S, "description": "Davr oxiri YYYY-MM-DD"}},
+                 [], _perm(Permission.RECORD_OPS), self._t_pay_report),
             Tool("get_store_statement", "📄 Do'kon hisob varaqasi (PDF): FAQAT oxirgi qarz yopilgan sanadan KEYINGI "
                  "xaridlar (sana, tovar, narx) va to'lovlar, joriy qarz. «Akfa hisobini PDF qilib ber», «Akfaga "
                  "qancha qarzmiz, nimalar olingan».",
@@ -1177,7 +1187,7 @@ class AIAgent:
     def tools_for(self, role: Optional[Role]) -> List[Tool]:
         return [t for t in self._tools.values() if t.allow(role)]
 
-    _NO_CACHE = {"export_file", "open_live_dashboard", "change_language", "get_store_statement"}
+    _NO_CACHE = {"export_file", "open_live_dashboard", "change_language", "get_store_statement", "payment_report"}
 
     def _period(self, args: Dict[str, Any]):
         today = self.today()
@@ -1575,6 +1585,21 @@ class AIAgent:
         if tool is None or not tool.allow(role):
             return ""
         return format_hint(*parsed)
+
+    async def _direct_report(self, text: str, role: Optional[Role]) -> Optional[Dict[str, str]]:
+        """«naqdga olinganlarni ko'rsat», «Asilga yozilgan qarzlar» -> filtr; aniq do'kon aytilsa — model hal qiladi."""
+        from app.services import pay_report as PR
+        tool = self._tools.get("payment_report")
+        if tool is None or not tool.allow(role) or self._debts is None:
+            return None
+        try:
+            found = PR.parse_query(text, self.today(), await PR.actor_names(self._debts))
+        except Exception:
+            logger.debug("Hisobot so'rovi tahlil qilinmadi", exc_info=True)
+            return None
+        if found is None or PR.mentions_store(text, await self._store_names()):
+            return None
+        return found
 
     async def _store_names(self) -> List[str]:
         try:
@@ -2711,6 +2736,24 @@ class AIAgent:
                                                "send": send and not sent}, card, future=future)
 
     # ---- 💳 do'kon qarzlari ----
+    async def _t_pay_report(self, ctx: Ctx, method: str = "", actor: str = "", start_date: str = "",
+                            end_date: str = "") -> Any:
+        """📊 Filtr tayyorlanadi; kartani (tugmalar bilan) handler chizadi — raqamlar model orqali o'tmaydi."""
+        from app.services import pay_report as PR
+        today = self.today()
+        start = self._parse_day(start_date, None)
+        end = self._parse_day(end_date, None)
+        if start is None and end is None:
+            start, end = PR.period_bounds("y", today)
+        start, end = PR.period_bounds("r", today, start or end, end or today)
+        name = _clean(actor, 40)
+        if name:
+            name = PR.find_actor(name, await PR.actor_names(self._debts)) or name
+        m = _clean(method, 12).lower()
+        ctx.report = {"p": PR.period_code(start, end, today), "s": start.isoformat(), "e": end.isoformat(),
+                      "m": m if m in PR.METHODS else "all", "a": PR.actor_key(name)}
+        return {"status": "report_shown", "note": "The report card is shown to the user. Do not add any text."}
+
     async def _t_debts(self, ctx: Ctx, store: str = "", period: str = "", offset: Any = 0, season: Any = None) -> Any:
         """💳 Umumiy (store yo'q) yoki bitta do'kon hisoboti — bot tugmalari bilan BIR XIL (store_debt_report).
         period berilsa — 📈 davrli xarajat hisoboti (bot «📈 Davr bo'yicha» va Dashboard bilan bir xil manba)."""
@@ -3692,9 +3735,10 @@ class AIAgent:
                       "(draft_attendance; one worker on one day — draft_worker_mark), 📅 days off (draft_holidays), 👷 workers "
                       "(draft_worker, draft_worker_salary), 🥗 food expense (draft_shop_expense mode=add, food_entries, "
                       "draft_food_entry_change), 🧾 other expenses (draft_other_expense), 🏪 store credit purchase "
-                      "(draft_store_purchase), stock / deficit lists, PDF/CSV (export_file). "
+                      "(draft_store_purchase), stock / deficit lists, PDF/CSV (export_file), 📊 To'lov hisoboti — purchases by "
+                      "period, payment type (naqd / karta / qarzga) and person (payment_report). "
                       "NOT allowed: the Dashboard, store debt balances and payments, closing debts, attendance analytics, payroll "
-                      "reports, period finance reports, user management — politely say the Admin or the Boss does it. " + common)
+                      "reports, other period finance reports, user management — politely say the Admin or the Boss does it. " + common)
         elif role == Role.MASTER:
             rights = ("ROLE = MASTER (Usta): ONLY two things, exactly like the master's buttons: ➖ take materials "
                       "for HIMSELF (draft_outflow — the recipient is ALWAYS the master himself, never ask who), 📦 stock "
@@ -3906,6 +3950,13 @@ class AIAgent:
                    audio_mime, voice) -> AgentReply:
         from google.genai import types
         from app.services import sheet_sync, sheets_reconcile
+        if text and not audio and not image:                # 📊 hisobot so'rovi — Gemini'siz, SQLite dan
+            direct = await self._direct_report(text, role)
+            if direct is not None:
+                history = self._history_for(user_id)
+                history.append(types.Content(role="user", parts=[types.Part(text=text.strip()[:500])]))
+                history.append(types.Content(role="model", parts=[types.Part(text="(to'lov hisoboti ko'rsatildi)")]))
+                return AgentReply("", report=direct)
         await sheets_reconcile.reconcile_from_sheets(ttl=sheets_reconcile.TTL)   # 🔄 o'chirilgan qator ko'rinmasin
         await sheet_sync.ensure_fresh()                  # 🔄 AI kontekstidan oldin: jadvaldagi qo'lda tahrirlar
         ctx = Ctx(user_id, role, lang, name, master_name=master_name or "")
@@ -3971,7 +4022,8 @@ class AIAgent:
                         product_calls.append((call.name, dict(call.args or {}), result))
                         replies.append(types.Part.from_function_response(name=call.name, response={"result": result}))
                         if isinstance(result, dict) and result.get("status") in ("awaiting_user_confirmation",
-                                                                                 "awaiting_user_choice"):
+                                                                                 "awaiting_user_choice",
+                                                                                 "report_shown"):
                             drafted += 1                 # karta yoki 👆 tanlov tugmalari — modelga qaytilmaydi
                     if drafted == len(calls) and not ctx.new_lang:
                         break                       # kartalar tayyor — «tasdiqlang» matni uchun modelga qaytilmaydi
@@ -4001,7 +4053,7 @@ class AIAgent:
             answer = to_telegram_html(answer)
         if ctx.notice and not ctx.drafts:          # «bugun ... topilmadi» — model o'zicha boshqa qator taklif qilmaydi
             answer, unclear = _esc(ctx.notice), False
-        if batch is not None:
+        if batch is not None or ctx.report:
             answer = ""
         elif not answer:                            # karta tayyor — ortiqcha matnsiz (tugmalari o'zi tushunarli)
             answer = "" if ctx.drafts or ctx.picks else (
@@ -4027,7 +4079,8 @@ class AIAgent:
                 batch.quiet = True
         return AgentReply(answer, ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
                           ctx.dashboard, ctx.analytic, ctx.picks, unclear,
-                          "" if ctx.drafts or ctx.picks or batch else missing_product(text, product_calls), batch)
+                          "" if ctx.drafts or ctx.picks or batch else missing_product(text, product_calls), batch,
+                          ctx.report)
 
     def _is_move(self, name: str, role: Optional[Role]) -> bool:
         tool = self._tools.get(name)

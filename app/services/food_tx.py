@@ -20,7 +20,8 @@ from typing import Any, Dict, List, Optional
 
 from app.services import actor
 from app.utils.formatting import format_uzs
-from app.services.food_report import SHOP_TAG, is_shop_mirror, plain_description
+from app.services.debt_text import SHOP_TAG, is_shop_entry
+from app.services.food_report import plain_description
 from app.services.resolve import FOOD_STORE
 
 logger = logging.getLogger(__name__)
@@ -160,7 +161,7 @@ class FoodLedger:
         """v23 dagi kunlik «· Магазин» qarz qatorlari (tx_id siz) — tranzaksiya sifatida bog'lanadi."""
         known = {t["tx_id"] for t in await self.txs(day)}
         entries = [e for e in await self._debts.entries(FOOD_STORE, day=day, limit=10_000)
-                   if is_shop_mirror(e.description) and e.purchase > 0]
+                   if is_shop_entry(e) and e.purchase > 0]
         linked = await self._debts.tx_ids([e.id for e in entries])
         for e in sorted(entries, key=lambda e: e.id):
             if linked.get(e.id) in known:
@@ -301,7 +302,7 @@ class FoodLedger:
             out[date.fromisoformat(r["day"])] = float(r["s"] or 0)
         s, e = start.isoformat(), end.isoformat()
         mirrors = [x for x in await self._debts.entries(FOOD_STORE, limit=10_000_000)
-                   if s <= x.day <= e and x.purchase > 0 and is_shop_mirror(x.description)]
+                   if s <= x.day <= e and x.purchase > 0 and is_shop_entry(x)]
         linked = await self._debts.tx_ids([x.id for x in mirrors]) if mirrors else {}
         for x in mirrors:
             if not linked.get(x.id):

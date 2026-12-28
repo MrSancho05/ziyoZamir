@@ -41,7 +41,8 @@ from app.locales.texts import get_texts, month_name, weekday_short
 from app.services.categories import label as cat_label
 from app.services.inspect_reports import period_label
 from app.services.other_expenses import category_label as other_label
-from app.services.food_report import is_mirror, plain_description
+from app.services.debt_text import is_mirror_entry
+from app.services.food_report import plain_description
 from app.services.resolve import FOOD_CATEGORY, FOOD_STORE, is_system_adjustment
 from app.utils.periods import SEASONS, TIMEFRAMES, TF_SEASONAL, TF_YEARLY, WINTER, Range, shifted_range
 
@@ -315,12 +316,12 @@ class DashboardService:
                     food_all = await self.debts.entries(FOOD_STORE, limit=100000)
                     d.food_month_debt = food_month_debt(food_all, d.food_pending, today)
                     for en in food_all:
-                        if (en.day == today.isoformat() and en.purchase > 0 and not is_mirror(en.description)
+                        if (en.day == today.isoformat() and en.purchase > 0 and not is_mirror_entry(en)
                                 and not past_year):        # 🥗 bugun to'g'ridan-to'g'ri qarzga olingan
                             d.food_today = (d.food_today or 0.0) + en.purchase
                         if s <= en.day <= e:
                             d.food_paid += en.paid
-                            if en.purchase > 0 and is_mirror(en.description):
+                            if en.purchase > 0 and is_mirror_entry(en):
                                 continue                # «Прочие расходы» qatori allaqachon sanalgan
                             d.food_credit += en.purchase
                             d.food_entries.append({"date": en.day, "kind": "debt", "desc": en.description,

@@ -807,6 +807,7 @@ BUTTON_TOOLS = {
     "wh_pm_history": ["find_entries", "draft_edit_entry", "draft_delete_entry"],
     "lookup_adjust": ["draft_stock_adjustment"],
     "btn_other_exp": ["draft_other_expense"],
+    "hb_payrep": ["payment_report"],
     "ox_btn_food_pdf": ["send_month_debt_report"],
     "btn_attendance": ["draft_attendance"],
     "btn_users": ["draft_manage_user"],
