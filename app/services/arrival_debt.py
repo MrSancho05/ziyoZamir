@@ -17,7 +17,8 @@ from typing import Any, Dict, List, Optional, Sequence
 from app.services import cache_bus
 from app.services import credit_inflow as CI
 from app.services.cascade import delete_debt_entry, inflow_piece
-from app.services.warehouse import CASH_TAG, DEBT_TAG, InflowItem, is_no_store, party_debt_id, party_store
+from app.services.warehouse import (DEBT_TAG, InflowItem, is_no_store, paid_party, party_debt_id,
+                                    party_store)
 
 logger = logging.getLogger(__name__)
 
@@ -92,32 +93,38 @@ async def _unlinked(debts, warehouse, day: date, store: str, items: Sequence[Inf
     return None
 
 
-async def _open_debt(debts, warehouse, day: date, store: str, items: Sequence[InflowItem], who: str, tx: str) -> Linked:
+async def _open_debt(debts, warehouse, day: date, store: str, items: Sequence[InflowItem], who: str, tx: str,
+                     party: str = "") -> Linked:
     amount = round(sum(i.qty * i.price for i in items), 2)
     desc = ", ".join(inflow_piece(i.name, i.qty, i.unit, i.price) for i in items)[:400]
     entry = await debts.entry_by_tx(tx)                       # shu amal allaqachon yozilgan (qayta urinish)
     created = False
     if entry is None:
         entry = await _unlinked(debts, warehouse, day, store, items, amount)
+    extra = {"party": party} if party else {}                 # 👤 «Кому долг»
     if entry is None:
-        bal = await debts.purchase(day, store, desc, amount, who, tx_id=tx)
+        bal = await debts.purchase(day, store, desc, amount, who, tx_id=tx, **extra)
         entry, created = await debts.entry_by_tx(tx), True
     else:
+        if party and hasattr(debts, "set_party"):
+            await debts.set_party(entry.id, party)
         bal = await debts.balance(entry.store)
     return Linked(entry.id, bal.store, entry.description, amount, bal.debt, created)
 
 
 async def save(debts, warehouse, items: Sequence[InflowItem], day: date, who: str, key: str, cash: bool = False,
-               force_credit: bool = False) -> Arrival:
+               force_credit: bool = False, method: str = "", payer: str = "", party: str = "") -> Arrival:
     """«Приход» + (kuzatiladigan do'kon va naqd emas bo'lsa) bog'langan qarz yozuvlari.
-    key — amalning barqaror kaliti; force_credit — foydalanuvchi «💳 Qarzga olindi» ni o'zi bosgan (yangi do'kon ham)."""
+    key — amalning barqaror kaliti; force_credit — foydalanuvchi «💳 Qarzga olindi» ni o'zi bosgan (yangi do'kon ham).
+    method / payer — «✅ To'langan»: karta yoki naqd, pulni kim bergani; party — «💳 Qarzga»: qarz kimning nomiga."""
     out = Arrival()
     groups: Dict[str, List[int]] = {}
     items = list(items)
     for i, it in enumerate(items):
         store = await tracked_store(debts, it.supplier)
         if cash:
-            items[i] = replace(it, supplier=(store or it.supplier) + CASH_TAG) if store else it
+            if store or method or payer:
+                items[i] = replace(it, supplier=paid_party(store or it.supplier, method or "naqd", payer))
         elif debts is not None and (store or (force_credit and it.supplier and not is_no_store(it.supplier))):
             if it.price:
                 groups.setdefault(store or it.supplier, []).append(i)
@@ -126,7 +133,8 @@ async def save(debts, warehouse, items: Sequence[InflowItem], day: date, who: st
     claimed: List[int] = []
     try:
         for n, (store, idx) in enumerate(groups.items()):
-            linked = await _open_debt(debts, warehouse, day, store, [items[i] for i in idx], who, f"{key}:{n}")
+            linked = await _open_debt(debts, warehouse, day, store, [items[i] for i in idx], who, f"{key}:{n}",
+                                      party)
             out.debts.append(linked)
             if await CI.claim(debts._db, linked.entry_id):
                 claimed.append(linked.entry_id)

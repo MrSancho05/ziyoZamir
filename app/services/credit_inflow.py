@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from app.services import product_clean as PQ
 from app.services.product_query import is_staple_query, normalize_query, spoken_alias, staple_code
-from app.services.i18n_names import localize_product_name, pn, pu
+from app.services.i18n_names import exact_any, localize_product_name, pn, pu
 from app.services.resolve import canonical_unit, is_known_unit
 from app.services.search import exact_match, normalize
 from app.services.textfix import esc
@@ -64,6 +64,15 @@ _NOISE = re.compile(r"\b(keldi|kelgan|oldik|olindi|olingan|oldim|qarzga|nasiyaga
 _SUM = re.compile(r"\d[\d ]*(?:[.,]\d+)?\s*(?:ming|mln|минг|млн|тыс)?\s*(?:so['’ʻ`]?m|сўм|сум|uzs)\w*", re.IGNORECASE)
 
 
+# «1*19» / «1x19» (bo'sh joysiz, ikkinchi son < 1000) — o'lcham, «miqdor × narx» emas
+_DIM = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)([x*×х])(?=\d{1,3}(?![\d.,]*\d))", re.IGNORECASE)
+_DIM_MARK = {"x": "\ue001", "X": "\ue001", "*": "\ue002", "×": "\ue003", "х": "\ue004", "Х": "\ue004"}
+_DIM_BACK = str.maketrans({"\ue001": "x", "\ue002": "*", "\ue003": "×", "\ue004": "х"})
+# sanoq so'zi («2 ta kromka» — rulonda hisoblansa ham 2 rulon); o'lchov birliklari bundan mustasno
+_GENERIC_UNITS = {"ta", "та", "dona", "донa", "дона", "dana", "шт", "sht", "shtuk", "shtuka", "штук", "штука", "штуки"}
+_MEASURED_UNITS = {"кг", "м", "метр", "литр", "л", "кв. м", "м²"}
+
+
 def _f(text: Any) -> float:
     return float(str(text).replace(" ", "").replace(",", "."))
 
@@ -77,15 +86,21 @@ def parse_lines(description: str, store: str = "") -> List[Line]:
         s = " ".join(w for w in s.split() if not any(normalize(w).startswith(k) for k in keys)).strip(" -–—.:")
         if not s:
             continue
+        s = _DIM.sub(lambda d: d.group(1) + _DIM_MARK[d.group(2)], s)
         m = _NAME_QTY.match(s)
-        if m and (not m["u"] or is_known_unit(m["u"])):
-            out.append(Line(m["name"].strip(), _f(m["q"]), m["u"] or "", _f(m["p"]) if m["p"] else None))
+        lead = _QTY_NAME.match(s)
+        if lead and not is_known_unit(lead["u"]):
+            lead = None
+        if m and m["u"] in ("dan", "дан") and re.search(r"[.,]", m["q"]):   # «kromka 1.19 dan»: 1.19 — o'lcham
+            m = None
+        if m and (not m["u"] or is_known_unit(m["u"])) and not (lead and not m["u"]):   # «2 ta kromka 1.19»
+            out.append(Line(m["name"].strip().translate(_DIM_BACK), _f(m["q"]), m["u"] or "",
+                            _f(m["p"]) if m["p"] else None))
             continue
-        m = _QTY_NAME.match(s)
-        if m and is_known_unit(m["u"]):
-            out.append(Line(m["name"].strip(), _f(m["q"]), m["u"]))
+        if lead:
+            out.append(Line(lead["name"].strip().translate(_DIM_BACK), _f(lead["q"]), lead["u"]))
             continue
-        out.append(Line(s, None))
+        out.append(Line(s.translate(_DIM_BACK), None))
     return out
 
 
@@ -135,12 +150,93 @@ def resolve_lines(lines: Sequence[Line], catalog: Sequence[Any]) -> List[Line]:
         if whole and exact_match(whole, names):               # «Kromka 22» — 22 miqdor emas, nomning o'zi
             ln = Line(whole, None)
         p = match(ln.query, catalog) if ln.qty and ln.qty > 0 else None
+        if p is not None and unit_fits(ln.unit, p):
+            ln.product, ln.base_qty = p, base_qty(ln.qty, ln.unit, p)
+        # boshqa birlik (kg ↔ dona) — o'zi aylantirilmaydi: foydalanuvchidan so'raladi (`plan`)
+        out.append(ln)
+    return out
+
+
+def _is_pack(unit: str) -> bool:
+    return canonical_unit(unit, ["пачка"]) == "пачка"
+
+
+def unit_fits(unit: str, product: Any) -> bool:
+    """Aytilgan birlik mahsulot birligiga to'g'ri keladimi. «ta / dona» — sanaladigan har qanday birlik (рулон, мешок)."""
+    if not unit or canonical_unit(unit, [product.unit]) == product.unit:
+        return True
+    if _is_pack(unit) and (product.pack or 0) > 1:
+        return True
+    return unit.strip(" .").casefold() in _GENERIC_UNITS and str(product.unit).casefold() not in _MEASURED_UNITS
+
+
+def base_qty(qty: float, unit: str, product: Any) -> float:
+    """Qadoq aytilgan bo'lsa — asosiy birlikka (5 pachka × 100), aks holda o'zi."""
+    if unit and _is_pack(unit) and (product.pack or 0) > 1 and canonical_unit(unit, [product.unit]) != product.unit:
+        return qty * product.pack
+    return qty
+
+
+def is_exact(query: str, name: str) -> bool:
+    """Aytilgan nom — katalog nomining o'zi (yozuv / tarjima / «1.19» = «1×19» farqi bilan). Qo'shimcha («-dan»),
+    qisman yoki o'xshash moslik — False: «Shuni nazarda tutdingizmi?» so'raladi."""
+    q = normalize_query(query)
+    for v in (query, q, spoken_alias(q) or ""):
+        if v and (exact_match(v, [name]) or exact_any(v, [name])):
+            return True
+    return bool(is_staple_query(q) and staple_code(q) and is_staple_query(name) and staple_code(q) == staple_code(name))
+
+
+def suggest(query: str, catalog: Sequence[Any], limit: int = 3) -> List[Any]:
+    """Yaqin mosliklar (eng ishonchlisi birinchi). Bo'sh — katalogda o'xshashi yo'q: faqat yangi mahsulot."""
+    names = [p.name for p in catalog]
+    by = {p.name: p for p in catalog}
+    best = match(query, catalog)
+    out = [best.name] if best is not None else []
+    q = normalize_query(PQ.clean(query))
+    if len(normalize(q)) >= 3:
+        out += PQ.partial(q, names)
+        good = PQ.similar(q, names, limit=limit)
+        out += good if out else [n for n in good if _close(q, n)]
+    return [by[n] for n in dict.fromkeys(out)][:limit]
+
+
+def _close(query: str, name: str) -> bool:
+    q = normalize(query).replace(" ", "")
+    keys = {normalize(name).replace(" ", ""), normalize(localize_product_name(name, "uz")).replace(" ", "")}
+    return max(difflib.SequenceMatcher(None, q, k).ratio() for k in keys) >= 0.6
+
+
+def plan(description: str, store: str, catalog: Sequence[Any]) -> List[Dict[str, Any]]:
+    """Karta uchun tovar qatorlari (miqdori bor bo'laklar). name=None — foydalanuvchi tanlashi kerak (cands)."""
+    names = [p.name for p in catalog]
+    out: List[Dict[str, Any]] = []
+    for ln in parse_lines(description, store):
+        if not ln.qty or ln.qty <= 0:
+            continue
+        whole = f"{ln.query} {format_qty(ln.qty)}" if not ln.unit else ""
+        if whole and exact_match(whole, names):
+            continue                                        # «Kromka 22» — miqdor emas, nom: Приход uchun son yo'q
+        row: Dict[str, Any] = {"q": ln.query, "qty": ln.qty, "unit": ln.unit, "price": ln.price, "name": None,
+                               "base": ln.qty, "cands": []}
+        p = match(ln.query, catalog)
+        if p is not None and unit_fits(ln.unit, p) and is_exact(ln.query, p.name):
+            row.update(name=p.name, punit=p.unit, base=base_qty(ln.qty, ln.unit, p))
+        else:
+            row["cands"] = [c.name for c in suggest(ln.query, catalog, limit=5)]
+        out.append(row)
+    return out
+
+
+def planned_lines(rows: Sequence[Dict[str, Any]], catalog: Sequence[Any]) -> List[Line]:
+    """Kartada tasdiqlangan qatorlar -> `Line` (tanlanmagan / o'tkazib yuborilganida product=None)."""
+    by = {p.name: p for p in catalog}
+    out = []
+    for r in rows:
+        ln = Line(r.get("name") or r["q"], r["qty"], r.get("unit") or "", r.get("price"))
+        p = by.get(r.get("name") or "")
         if p is not None:
-            if not ln.unit or canonical_unit(ln.unit, [p.unit]) == p.unit:
-                ln.product, ln.base_qty = p, ln.qty
-            elif canonical_unit(ln.unit, ["пачка"]) == "пачка" and (p.pack or 0) > 1:
-                ln.product, ln.base_qty = p, ln.qty * p.pack
-            # boshqa birlik (kg ↔ dona) — aylantirib bo'lmaydi: Приход yozilmaydi
+            ln.product, ln.base_qty = p, float(r.get("base") or r["qty"])
         out.append(ln)
     return out
 
@@ -172,10 +268,12 @@ async def preview(warehouse, description: str, store: str, amount: float) -> Lis
         return []
 
 
-async def cash_items(warehouse, description: str, store: str, amount: float) -> "tuple[List[InflowItem], List[str]]":
-    """💵 Naqd xarid: «Приход» qatorlari (izoh «Mobaks · Naqd») + omborda topilmagan nomlar."""
-    lines = resolve_lines(parse_lines(description, store), await warehouse.catalog(force=True))
-    return (_items(lines, amount, f"{store}{CASH_TAG}"), [ln.query for ln in lines if ln.product is None])
+async def cash_items(warehouse, description: str, store: str, amount: float, supplier: str = "",
+                     rows: Optional[Sequence[Dict[str, Any]]] = None) -> "tuple[List[InflowItem], List[str]]":
+    """💵 To'langan xarid: «Приход» qatorlari (izoh «Mobaks · Naqd · Асил») + omborda topilmagan nomlar."""
+    catalog = await warehouse.catalog(force=True)
+    lines = planned_lines(rows, catalog) if rows else resolve_lines(parse_lines(description, store), catalog)
+    return (_items(lines, amount, supplier or f"{store}{CASH_TAG}"), [ln.query for ln in lines if ln.product is None])
 
 
 async def claim(db, debt_id: int) -> bool:
@@ -202,13 +300,15 @@ async def _existing(warehouse, day: date, debt_id: int, store: str, items: Seque
     return "manual" if manual == len(items) else ""
 
 
-async def record(db, warehouse, debt_id: int, day: date, store: str, description: str, amount: float) -> Result:
+async def record(db, warehouse, debt_id: int, day: date, store: str, description: str, amount: float,
+                 rows: Optional[Sequence[Dict[str, Any]]] = None) -> Result:
     """Qarz yozuvi (`debt_id`) uchun «Приход» — bir marta. Xato qarz yozuvini buzmaydi (status='failed')."""
     lines: List[Line] = []
     claimed = False
     items: List[InflowItem] = []
     try:
-        lines = resolve_lines(parse_lines(description, store), await warehouse.catalog(force=True))
+        catalog = await warehouse.catalog(force=True)
+        lines = planned_lines(rows, catalog) if rows else resolve_lines(parse_lines(description, store), catalog)
         items = _items(lines, amount, f"{store}{DEBT_TAG}{debt_id}")
         if not items:
             return Result("none", lines=lines)

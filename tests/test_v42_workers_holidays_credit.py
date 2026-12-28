@@ -483,7 +483,7 @@ class Credit(unittest.TestCase):
         a.today = lambda: TODAY
         c = W.actx()
         run(a._w_debt_purchase(c, store="Мобах", amount="50 000", description="Petlya pryamoy 10 dona"))
-        self.assertIn(T["pc_t_both"], c.drafts[0].card)                           # 📥 Приход + 💳 Долг
+        self.assertIn(T["pc_t_in"], c.drafts[0].card)                             # 📥 Приход; qarzmi — tugmada
         res = run(a._w_inflow(c, product="Petlya pryamoy", quantity=10, supplier="Мобах"))
         self.assertEqual((res["status"], len(c.drafts)), ("already_included", 1))
 

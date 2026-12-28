@@ -1205,7 +1205,7 @@ class AIAgent:
         names = [p.name for p in catalog]
         by = {p.name: p for p in catalog}
         query = normalize_query(query)                                      # 12.8 lik ruchka / ef 15 skoba
-        hit = exact_match(query, names) or exact_any(query, names)
+        hit = exact_match(query, names) or exact_any(query, names) or PQ.exact(query, names)   # «kromka 1.19 dona»
         if hit:
             return by[hit], []
         query = normalize_query(PQ.clean(query))                            # 🧹 «mahsuloti», «kram», «48 kg»
@@ -1576,8 +1576,8 @@ class AIAgent:
         labels = [f"{localize_product_name(c, ctx.lang)} ({_n(by[c].stock)} {localize_unit(by[c].unit, ctx.lang)})"
                   for c in cands]
         query = args.get(param)
-        if tool == "draft_inflow" and not PQ.partial(normalize_query(query), list(by)):
-            options.append(NEW_PRODUCT)                      # faqat o'xshashlari bor: yangi tovar ham bo'lishi mumkin
+        if tool == "draft_inflow" and query:
+            options.append(NEW_PRODUCT)                      # yaqin mosliklar + ➕ yangi tovar + ❌
             labels.append(t["np_pick_new"].format(name=_clean(PQ.new_name(query), 40)))
         if quiet:
             args["notify_boss"] = "false"
@@ -1669,6 +1669,13 @@ class AIAgent:
             payload["new_product"] = True
         if self._is_cash(ctx, payment):
             payload["cash"] = True
+        said = _clean(product, 80)
+        if not is_new and said:
+            from app.services import credit_inflow as CI
+            if not CI.is_exact(said, p.name):               # qo'shimcha / qisman moslik — kartada so'raladi
+                others = [x.name for x in CI.suggest(said, await self._wh.catalog()) if x.name != p.name]
+                payload["lines"] = [{"q": said, "qty": qty, "unit": "", "price": None, "name": None, "base": qty,
+                                     "cands": [p.name, *others][:3]}]
         res = await self._store_draft(ctx, "inflow", payload, _clean(supplier, 60), future)
         if last_used:
             res["price_used"] = {"last_price": _r(price)}
@@ -2995,48 +3002,32 @@ class AIAgent:
             if pick is not None:
                 return pick
         payload = {"store": canon, "amount": value, "description": desc, "iso": day.isoformat()}
-        items = []
         if canon != FOOD_STORE:
             from app.services import credit_inflow as CI
-            items = await CI.preview(self._wh, desc, canon, value)
-            names = {i.name for i in items}
+            catalog = await self._wh.catalog() if hasattr(self._wh, "catalog") else []
+            lines = CI.plan(desc, canon, catalog) if catalog else []
+            names = {r["name"] or (r["cands"] or [""])[0] for r in lines} - {""}
             for d in [d for d in ctx.drafts if d.kind == "inflow" and d.payload.get("name") in names]:
                 if not canon or not PC.store_of(d.payload) or _key_eq(PC.store_of(d.payload), canon):
                     self.drafts.take(d.id)                  # shu xabardagi 📥 kartasi — xuddi shu xarid: bitta karta
                     ctx.drafts.remove(d)
                 else:
                     payload["no_inflow"] = True             # boshqa do'kondan alohida kirim — ikki marta yozilmasin
-            if not items and not payload.get("no_inflow"):
-                lines = CI.parse_lines(desc, canon)
-                if len(lines) == 1 and lines[0].qty:
-                    line = lines[0]
-                    catalog = await self._wh.catalog()
-                    found, cands = self._match_product(line.query, catalog)
-                    if not (PQ.partial(normalize_query(line.query), cands) or is_staple_query(line.query)):
-                        cands = search_products(PQ.clean(line.query), cands, limit=PICK_HITS, cutoff=0.7)   # faqat juda o'xshash
-                    if found is None and cands:
-                        units = {p.name: p.unit for p in catalog}
-                        return await self._product_pick(
-                            ctx, "draft_store_purchase",
-                            {"store": canon, "amount": amount, "description": description, "date": date,
-                             "payment": payment}, cands, param="description",
-                            values=[f"{c} {_n(line.qty)} {units[c]}" for c in cands])
-                    if found is None and line.unit and _new_name(line.query):
-                        if self._is_cash(ctx, payment):     # naqd: faqat Приход (yangi tovar bilan)
-                            return await self._w_inflow(ctx, product=line.query, quantity=line.qty,
-                                                        price_per_unit=value / line.qty, supplier=canon or store,
-                                                        date=date, payment="cash", unit=line.unit,
-                                                        new_product="yes")
-                        payload["new_item"] = {"name": _new_name(line.query), "unit": _new_unit(line.unit)}
-                        payload["description"] = f"{_new_name(line.query)} {_n(line.qty)} {line.unit}"
-                        payload["items_text"] = f"{_new_name(line.query)} — {_n(line.qty)} {line.unit}"
-            if items and not payload.get("no_inflow"):
-                payload["credit_items"] = [i.name for i in items]
-                payload["items_text"] = ", ".join(f"{pn(ctx.lang, i.name)} — {_n(i.qty)} {pu(ctx.lang, i.unit)}"
-                                                  for i in items)
-                if len(items) == 1 and len(CI.parse_lines(desc, canon)) == 1:
-                    i = items[0]
-                    payload["single"] = {"name": i.name, "unit": i.unit, "qty": i.qty, "price": i.price}
+            if lines and not payload.get("no_inflow"):
+                line = lines[0]
+                if len(lines) == 1 and not line["name"] and not line["cands"] and line["unit"] \
+                        and _new_name(line["q"]):           # katalogda o'xshashi ham yo'q — yangi tovar taklifi
+                    qty = line["qty"]
+                    if self._is_cash(ctx, payment):         # naqd: faqat Приход (yangi tovar bilan)
+                        return await self._w_inflow(ctx, product=line["q"], quantity=qty,
+                                                    price_per_unit=value / qty, supplier=canon or store,
+                                                    date=date, payment="cash", unit=line["unit"], new_product="yes")
+                    payload["new_item"] = {"name": _new_name(line["q"]), "unit": _new_unit(line["unit"])}
+                    payload["description"] = f"{_new_name(line['q'])} {_n(qty)} {line['unit']}"
+                    payload["items_text"] = f"{_new_name(line['q'])} — {_n(qty)} {line['unit']}"
+                else:
+                    payload["lines"] = lines
+                    PC.refresh_items(get_texts(ctx.lang), SimpleNamespace(kind="debt_purchase", payload=payload))
         if not canon:                                       # 🏪 do'kon aytilmagan — tugmalar (qolgan maydonlar saqlanadi)
             res = await self._store_draft(ctx, "debt_purchase", payload, "", future)
         else:

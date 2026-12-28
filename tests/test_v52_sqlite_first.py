@@ -14,6 +14,7 @@ from types import SimpleNamespace as NS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mirror_env import TODAY, TZ, MirrorWorld, V, W, World, run  # noqa: E402
+from pay_steps import pay_taps  # noqa: E402
 
 from app.core.permissions import Role  # noqa: E402
 from app.handlers import quick  # noqa: E402
@@ -237,7 +238,7 @@ class Undo(MirrorWorld):
 
     def test_inflow_with_debt(self):
         before = self.stock_of()
-        p = self.phone(Role.STOREKEEPER).say("📦 Ombor").tap("➕ Kirim").say("Mobaksdan 5 ta ruchka 3000 dan").tap("✅ Saqlash")
+        p = self.phone(Role.STOREKEEPER).say("📦 Ombor").tap("➕ Kirim").say("Mobaksdan 5 ta ruchka 3000 dan").tap("💳 Qarzga").tap("Асил")
         self.assertEqual((self.stock_of(), run(self.debts.balance("Мобах")).debt), (before + 5, 15_000))
         p.tap(UNDO)
         self.assertEqual((self.stock_of(), run(self.debts.balance("Мобах")).debt), (before, 0))
@@ -305,7 +306,9 @@ class Undo(MirrorWorld):
             d = self.tool(tool, role=role, **kw).drafts[0]
             p = self.phone(role).say("📦 Ombor")
             d.user_id, was = p.user.id, state()
-            p.press(AiCb(a="ok", d=str(d.id)).pack())
+            from app.services import purchase_card as PC
+            for data in (pay_taps(d.id) if PC.needs_pay(d) else [AiCb(a="ok", d=str(d.id)).pack()]):
+                p.press(data)
             self.assertNotEqual(state(), was, tool)
             p.tap(UNDO)
             self.assertEqual((state(), UNDONE in [m.text for m in p.mine]), (was, True), tool)

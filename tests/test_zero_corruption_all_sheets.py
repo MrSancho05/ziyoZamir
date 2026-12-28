@@ -331,6 +331,8 @@ class Book:
                               g.get("startColumnIndex", 0), g.get("endColumnIndex"), dict(fmt["numberFormat"]))
             elif kind == "updateTable":
                 tb = b["table"]
+                if "range" not in tb:                      # faqat ustun xususiyatlari yangilanadi
+                    continue
                 for t in self.tables.get(tb["range"]["sheetId"], []):
                     if t["tableId"] == tb["tableId"]:
                         t["range"] = {k: v for k, v in tb["range"].items() if k != "sheetId"}

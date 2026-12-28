@@ -3911,6 +3911,41 @@ TEXTS["ru"].update({
     "wk_mark_done": "👤 <b>{name}</b> — {date}: <b>{status}</b>\n💰 К выплате: <b>{payable}</b>",
 })
 
+# 💳 Qarzga / ✅ To'langan bosqichlari va «Shuni nazarda tutdingizmi?»
+for _lang, _new in {
+    "uz": {
+        "pay_btn_credit": "💳 Qarzga", "pay_btn_paid": "✅ To'langan", "pay_btn_karta": "💳 Karta",
+        "pay_btn_naqd": "💵 Naqd", "pay_btn_new_debtor": "➕ Yangi nom", "pay_btn_new_payer": "➕ Yangi",
+        "pay_ask_status": "👇 Qarzga olindimi yoki to'langanmi?",
+        "pay_ask_debtor": "❓ <b>Qarz kimga yoziladi?</b>", "pay_ask_method": "❓ <b>To'lov usuli?</b>",
+        "pay_ask_payer": "❓ <b>Pulni kim berdi?</b>",
+        "pay_type_debtor": "✍️ Qarz kimga yoziladi — ismini yozing:",
+        "pay_type_payer": "✍️ Pulni kim berdi — ismini yozing:", "pay_bad_name": "Ismni harflar bilan yozing.",
+        "pay_line_credit": "👤 Qarz kimga: <b>{name}</b>", "pay_line_paid": "✅ To'langan: {method} · <b>{name}</b>",
+        "pay_batch_credit": "💳 Hammasi qarzga", "pay_batch_paid": "✅ Hammasi to'langan",
+        "pay_batch_need": "to'lov turi tanlanmagan — o'sha kartadagi tugmani bosing",
+        "pick_close": "❓ <b>Shuni nazarda tutdingizmi?</b>\n«{query}» — {qty}",
+        "pick_none": "❓ «{query}» — {qty}: omborda topilmadi.", "pick_new": "➕ Yangi mahsulot",
+        "pick_need": "Avval mahsulotni tanlang",
+    },
+    "ru": {
+        "pay_btn_credit": "💳 В долг", "pay_btn_paid": "✅ Оплачено", "pay_btn_karta": "💳 Карта",
+        "pay_btn_naqd": "💵 Наличные", "pay_btn_new_debtor": "➕ Новое имя", "pay_btn_new_payer": "➕ Новый",
+        "pay_ask_status": "👇 Взято в долг или оплачено?",
+        "pay_ask_debtor": "❓ <b>На кого записать долг?</b>", "pay_ask_method": "❓ <b>Способ оплаты?</b>",
+        "pay_ask_payer": "❓ <b>Кто отдал деньги?</b>",
+        "pay_type_debtor": "✍️ На кого записать долг — напишите имя:",
+        "pay_type_payer": "✍️ Кто отдал деньги — напишите имя:", "pay_bad_name": "Напишите имя буквами.",
+        "pay_line_credit": "👤 Долг на: <b>{name}</b>", "pay_line_paid": "✅ Оплачено: {method} · <b>{name}</b>",
+        "pay_batch_credit": "💳 Всё в долг", "pay_batch_paid": "✅ Всё оплачено",
+        "pay_batch_need": "не выбран тип оплаты — нажмите кнопку на той карточке",
+        "pick_close": "❓ <b>Вы имели в виду это?</b>\n«{query}» — {qty}",
+        "pick_none": "❓ «{query}» — {qty}: нет на складе.", "pick_new": "➕ Новый товар",
+        "pick_need": "Сначала выберите товар",
+    },
+}.items():
+    TEXTS[_lang].update(_new)
+
 TEXTS["cyrl"] = {k: (_to_cyrl(v) if isinstance(v, str) else v) for k, v in TEXTS["uz"].items()}
 TEXTS["cyrl"].update({
     "lang_code": "cyrl",

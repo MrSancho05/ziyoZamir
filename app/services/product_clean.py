@@ -29,6 +29,8 @@ _SIZE_UNITS = r"(?:sm|см|mm|мм|l|л|m|м)"
 _NUM = r"\d+(?:[.,]\d+)?"
 _QTY_UNIT = re.compile(rf"(?<![\w.,]){_NUM}\s*{_COUNT_UNITS}{_TAIL}\.?(?![\w'])", re.I)   # «48 kg»
 _UNIT = re.compile(rf"(?<![\w'])(?<!\d\s)(?<!\d){_COUNT_UNITS}{_TAIL}\.?(?![\w'])", re.I)  # «Mix kram»
+# oxirida sonsiz qolgan sanoq so'zi: «kromka 1.19 dona» / «… ta» (1.19 — o'lcham, miqdor emas)
+_TRAIL_COUNT = re.compile(r"(?<=\S)\s+(?:ta|dona|та|дона|шт)\.?$", re.I)
 _LONE_SIZE = re.compile(rf"(?<![\w'])(?<!\d\s)(?<!\d){_SIZE_UNITS}\.?(?![\w'])", re.I)
 
 # uzunidan qisqasiga
@@ -85,7 +87,7 @@ def stems(text: str) -> List[str]:
 
 def _variants(query: str) -> List[str]:
     out: List[str] = []
-    for v in (query, strip_filler(query), clean(query), *stems(query)):
+    for v in (query, strip_filler(query), _TRAIL_COUNT.sub("", _squash(str(query or ""))), clean(query), *stems(query)):
         if v and v not in out:
             out.append(v)
     return out

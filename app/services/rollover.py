@@ -497,6 +497,7 @@ async def _rollover(wh, year: int, bot=None, repo=None, flows=None, shop=None) -
     try:                                                    # yangi yil nusxasidagi «Статус» ustuni turi
         from app.services import data_fix
         await wh._sheets.run(data_fix.fix_status_columns_sync, wh._sheets.spreadsheet)
+        await wh._sheets.run(data_fix.fix_balance_format_sync, wh._sheets.spreadsheet)
     except Exception:
         logger.warning("«Статус» ustuni turini tuzatib bo'lmadi", exc_info=True)
     wh.invalidate()

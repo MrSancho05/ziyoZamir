@@ -17,7 +17,7 @@ import test_catalog_sync as C  # noqa: E402
 import test_v43_sync_voice_dates as V  # noqa: E402
 
 from app.handlers import ai_confirm  # noqa: E402
-from app.keyboards.callbacks import AiPickCb  # noqa: E402
+from app.keyboards.callbacks import AiPayCb, AiPickCb  # noqa: E402
 from app.services import data_fix, product_query as PQ  # noqa: E402
 from app.services.credit_inflow import match  # noqa: E402
 
@@ -110,16 +110,21 @@ class Picker(V.Base):
         c = self.tool("search_products", query="skoba")
         self.assertGreaterEqual(len(c.picks[0]["options"]), 4)
         c = self.tool("draft_store_purchase", store="Mobaks", amount="70 000", description="skoba 2 dona")
-        pk, = c.picks
-        sent, _ = self.pick(c, 0)
-        self.assertEqual(sent[0].payload["single"]["qty"], 2)
+        d, = c.drafts                                   # «Shuni nazarda tutdingizmi?» — kartaning o'zida
+        labels = [b.text for row in ai_confirm.draft_kb(T, d).inline_keyboard for b in row]
+        self.assertGreaterEqual(sum(x.startswith("📦 ") for x in labels), 3)
+        self.assertIn(T["pick_new"], labels)
+        run(ai_confirm.on_pay(V.Cb(), AiPayCb(a="pick", d=d.id), T, user(V.Role.ADMIN), ai_agent=self.agent,
+                              warehouse=self.wh, debts=self.debts))
+        self.assertEqual(d.payload["single"]["qty"], 2)
 
     def test_unknown_arrival_adds_product_and_row_in_one_tap(self):
         c = self.tool("draft_inflow", product="Televizor kronshteyni", quantity=4, price_per_unit=5000,
                       supplier="Mobaks", unit="dona")
         d = c.drafts[0]
         self.assertIn(T["np_ask"].split("</b>")[1], d.card)
-        self.assertEqual(ai_confirm.draft_kb(T, d).inline_keyboard[0][0].text, T["np_btn_ok"])
+        self.assertEqual([b.text for b in ai_confirm.draft_kb(T, d).inline_keyboard[0]],
+                         [T["pay_btn_credit"], T["pay_btn_paid"]])
         out = self.do(d)
         self.assertIn("Omborga qo'shildi", out)
         self.assertNotIn("0 ta", out)
@@ -133,7 +138,7 @@ class Picker(V.Base):
     def test_unknown_credit_purchase_adds_product(self):
         c = self.tool("draft_store_purchase", store="Mobaks", amount="70 000", description="Televizor 1 dona")
         d = c.drafts[0]
-        self.assertIn(T["pc_t_both"], d.card)
+        self.assertIn(T["pc_t_in"], d.card)
         self.do(d)
         r, = self.arrivals("Televizor")
         self.assertEqual((r.qty, r.price, self.debt()), (1, 70000, 70000))

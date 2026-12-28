@@ -393,7 +393,7 @@ def _ledger_block(t: Dict[str, str], lang: str, ledger: Sequence[Dict[str, Any]]
     brief = [t["ev_entries_title"].format(n=len(ledger), amount=_money(total))]
     groups: Dict[str, List[Dict[str, Any]]] = {}
     for e in ledger:
-        groups.setdefault(bl.KIND_GROUP.get(e.get("kind", ""), "other"), []).append(e)
+        groups.setdefault(bl.group_of(e), []).append(e)
     for g in bl.GROUP_ORDER:
         items = groups.get(g)
         if items:

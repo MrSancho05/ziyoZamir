@@ -587,7 +587,8 @@ class T4BatchConfirm(unittest.TestCase):
         msg = Msg(voice=True, uid=self.u.id)
         run(fallback._ask_ai(msg, T, self.u, State(), agent))
         self.assertEqual(len(agent.drafts._items), 3)
-        self.assertEqual(msg.answers[-1].reply_markup.inline_keyboard[0][0].text, T["ai_batch_ok"].format(n=3))
+        self.assertEqual([b.text for b in msg.answers[-1].reply_markup.inline_keyboard[0]],
+                         [T["pay_batch_credit"], T["pay_batch_paid"]])          # kirimlar paketi: avval to'lov turi
 
 
 # ============================== 5) 👔 Boss qarz CRUD + 🔕 ovoz ==============================

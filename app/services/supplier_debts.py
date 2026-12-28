@@ -22,17 +22,20 @@ from gspread.utils import ValueInputOption, ValueRenderOption, rowcol_to_a1
 from app.services import cache_bus
 from app.services.search import normalize
 from app.services.sheet_rows import insert_row_by_date
-from app.services.sheets import SheetsClient
+from app.services.sheets import MONEY_PATTERN, SheetsClient
 from app.storage.database import Database
+from app.utils.formatting import format_uzs
 
 logger = logging.getLogger(__name__)
 
 LEDGER_TAB = "Долги магазинам"
 SUMMARY_TAB = "Баланс магазинов"
 LEDGER_HEADERS = ("Дата", "Магазин", "Товар / Описание", "Сумма покупки", "Оплачено", "Баланс по магазину",
-                  "Статус", "Кто внёс", "Цикл / Статус")
+                  "Статус", "Кто внёс", "Цикл / Статус", "Кому долг")
 SUMMARY_HEADERS = ("Магазин", "Всего куплено (сум)", "Всего оплачено (сум)", "Текущий долг (сум)",
-                   "Последняя операция", "Статус", "Дата последнего закрытия")
+                   "Последняя операция", "Статус", "Дата последнего закрытия", "Последнее описание")
+PARTY_COL = LEDGER_HEADERS.index("Кому долг")            # J: qarz kimning nomiga yozilgan
+DESC_COL = SUMMARY_HEADERS.index("Последнее описание")   # H: oxirgi amal nima uchun edi
 GREEN = {"red": 0xD9 / 255, "green": 0xEA / 255, "blue": 0xD3 / 255}       # #D9EAD3 — yopilgan sikl
 YELLOW = {"red": 1.0, "green": 0xF2 / 255, "blue": 0xCC / 255}             # #FFF2CC — qisman to'lov
 CYCLE_ACTIVE = "🔴 Активный долг"
@@ -41,7 +44,18 @@ CYCLE_PARTIAL = "🟡 Частичная оплата"
 CYCLE_PAID = "🟢 Оплачено"                         # joriy siklda xarid to'liq qoplangan (sikl hali ochiq)
 CYCLE_CLOSED = "✅ Закрыт ({date})"
 AUDIT_COLS = ("created_by_user_id", "created_by_name", "created_by_username", "created_by_phone")
+PAY_NOTE = "To'lov"
 CARRY_DESC = "Перенос долга из"                  # 📅 yangi yil: o'tgan yildan ko'chirilgan ochiq qarz
+
+
+def money_format_request(sheet_id: int, start_row: int = 1, end_row: Optional[int] = None) -> Dict[str, Any]:
+    """«Баланс магазинов» B:D — `#,##0" uzs"` (faqat ko'rinish: qiymat va formulalar son bo'lib qoladi)."""
+    rng: Dict[str, Any] = {"sheetId": sheet_id, "startRowIndex": start_row, "startColumnIndex": 1, "endColumnIndex": 4}
+    if end_row is not None:
+        rng["endRowIndex"] = end_row
+    return {"repeatCell": {"range": rng, "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER",
+                                                                                       "pattern": MONEY_PATTERN}}},
+                           "fields": "userEnteredFormat.numberFormat"}}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS supplier_debts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -115,6 +129,7 @@ class DebtEntry:
     who: str
     sheet_row: Optional[int]
     closed_on: str = ""                       # ✅ yopilgan sikl sanasi (bo'sh — joriy sikl)
+    party: str = ""                           # 👤 qarz kimning nomiga («Асил» ...)
 
     @property
     def kind(self) -> str:
@@ -204,6 +219,7 @@ class SupplierDebtService:
             cols = [("supplier_debts", "closed_on"), ("supplier_stores", "last_closed")]
             cols += [("supplier_debts", c) for c in AUDIT_COLS]          # 👤 kim kiritdi (audit)
             cols.append(("supplier_debts", "tx_id"))                       # 🔗 Магазин / food_tx bilan bog'lanish
+            cols.append(("supplier_debts", "party"))                       # 👤 «Кому долг»
             for table, col in cols:
                 try:
                     await self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
@@ -252,6 +268,7 @@ class SupplierDebtService:
         await self.ensure()
         await self._sheets.run(self._ensure_sheets_sync)
         await self.ensure_food_store()
+        await self.refresh_descriptions()
 
     async def rename_description(self, old: str, new: str) -> int:
         """✏️ Mahsulot nomi o'zgarganda: izohi aynan shu nom bo'lgan qarz yozuvlari (varaq bilan bir xil qoida)."""
@@ -271,7 +288,7 @@ class SupplierDebtService:
             await self.register_store(FOOD_STORE)
 
     def _append_sync(self, day: date, store: str, description: str, purchase: float, paid: float, who: str,
-                     state: Optional[Dict[str, Any]] = None, tab: Optional[str] = None) -> int:
+                     state: Optional[Dict[str, Any]] = None, tab: Optional[str] = None, party: str = "") -> int:
         """Jurnalga qator (USER_ENTERED, ISO sana) — sanasi bo'yicha xronologik joyiga (`insert_row_by_date`).
         `state` — qayta urinishda qator ikki marta tushmasin; o'rtaga qo'yilsa state["shift"] = (varaq, qator);
         `tab` — boshqa yil varag'i (tiklash / solishtirish), u holda «Баланс магазинов» ga tegilmaydi."""
@@ -283,7 +300,8 @@ class SupplierDebtService:
             slot = insert_row_by_date(ledger, 0, day, lambda n: [
                 day.isoformat(), store, description, purchase or 0, paid or 0,
                 f"=SUMIFS($D$2:D{n},$B$2:B{n},B{n})-SUMIFS($E$2:E{n},$B$2:B{n},B{n})",
-                f'=IF(F{n}>0,"Долг","Закрыт")', who, CYCLE_PARTIAL if paid and not purchase else CYCLE_ACTIVE],
+                f'=IF(F{n}>0,"Долг","Закрыт")', who, CYCLE_PARTIAL if paid and not purchase else CYCLE_ACTIVE,
+                party],
                 spreadsheet=self._sheets.spreadsheet, values=self._values(ledger), state=state)
             r = slot.row
             if slot.opened and state is not None:
@@ -545,7 +563,8 @@ class SupplierDebtService:
             if not bal.is_active:                       # 🧹 oxirgi yozuv o'chirildi — 0 uzs qator qolmaydi
                 return {"pruned": await self.prune_idle_summary_rows(only=store)}
             closed = await self.last_closed(store) if bal.debt <= 0.009 else ""
-            return await self._sheets.run(self._sync_summary_sync, store, bal.debt, closed)
+            return await self._sheets.run(self._sync_summary_sync, store, bal.debt, closed,
+                                          await self.last_description(store))
         except Exception:
             logger.warning("%s: «Баланс магазинов» qatorini tekshirib bo'lmadi", store, exc_info=True)
             return {}
@@ -555,7 +574,42 @@ class SupplierDebtService:
         return {1: f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})", 2: f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
                 3: f"=B{sr}-C{sr}", 4: self._last_op_formula(lt, sr), 5: f'=IF(D{sr}>0,"Долг","Закрыт")'}
 
-    def _sync_summary_sync(self, store: str, debt: float, closed_iso: str) -> Dict[str, int]:
+    async def _descriptions(self) -> Dict[str, str]:
+        """{do'kon kaliti: oxirgi yozuv tavsifi} — «Последнее описание» ustuni uchun."""
+        out: Dict[str, str] = {}
+        rows = await self._db.fetchall("SELECT store, description, purchase, paid FROM supplier_debts ORDER BY day, id")
+        for r in rows:
+            text = " ".join(str(r["description"] or "").split())
+            if not float(r["purchase"] or 0):
+                text = f"{text or PAY_NOTE}: {format_uzs(float(r['paid'] or 0))}"
+            out[_key(r["store"])] = (text or "Xarid")[:200]
+        return out
+
+    async def last_description(self, store: str) -> str:
+        await self.ensure()
+        return (await self._descriptions()).get(_key(store), "")
+
+    async def refresh_descriptions(self) -> int:
+        """🛠 Idempotent (ishga tushganda): mavjud do'kon qatorlarining «Последнее описание» ustuni to'ldiriladi."""
+        await self.ensure()
+        try:
+            return await self._sheets.run(self._refresh_desc_sync, await self._descriptions())
+        except Exception:
+            logger.warning("«Последнее описание» ustunini to'ldirib bo'lmadi", exc_info=True)
+            return 0
+
+    def _refresh_desc_sync(self, want: Dict[str, str]) -> int:
+        summary = self._ws(self.summary_tab, SUMMARY_HEADERS)
+        data = []
+        for i, row in enumerate(summary.get_all_values()[1:], start=2):
+            text = want.get(_key(row[0])) if row and str(row[0]).strip() else None
+            if text and (row[DESC_COL] if len(row) > DESC_COL else "") != text:
+                data.append({"range": rowcol_to_a1(i, DESC_COL + 1), "values": [[text]]})
+        if data:
+            summary.batch_update(data, value_input_option=ValueInputOption.raw)
+        return len(data)
+
+    def _sync_summary_sync(self, store: str, debt: float, closed_iso: str, description: str = "") -> Dict[str, int]:
         from app.services.sheet_dates import to_iso
         out = {"deduped": 0, "formulas": 0, "closed": 0}
         summary = self._ws(self.summary_tab, SUMMARY_HEADERS)
@@ -591,6 +645,8 @@ class SupplierDebtService:
         if data:
             summary.batch_update(data, value_input_option=ValueInputOption.user_entered)
             self._format_summary_dates_sync(summary, [sr])
+        if (row[DESC_COL] if len(row) > DESC_COL else "") != description:      # H: matn — RAW (formula emas)
+            summary.update([[description]], rowcol_to_a1(sr, DESC_COL + 1), value_input_option=ValueInputOption.raw)
         return out
 
     async def month_debts(self, store: str):
@@ -748,15 +804,17 @@ class SupplierDebtService:
         return f'=IFERROR(IF({mx}=0,"",{mx}),"")'
 
     def _format_summary_dates_sync(self, ws, rows: List[int]) -> None:
-        """Shu qator(lar)ning E va G kataklari — DATE «dd.MM.yyyy» (qo'shni B:D pul formatini meros qilmaydi)."""
+        """Shu qator(lar): B:D — pul «#,##0 uzs» (qiymat son bo'lib qoladi), E va G — DATE «dd.MM.yyyy»."""
         from app.services.sheet_dates import date_format_request
-        reqs = [date_format_request(ws.id, c, r - 1, r) for r in sorted(set(rows)) for c in (4, 6)]
+        rows = sorted(set(rows))
+        reqs = [date_format_request(ws.id, c, r - 1, r) for r in rows for c in (4, 6)]
+        reqs += [money_format_request(ws.id, r - 1, r) for r in rows]
         if not reqs:
             return
         try:
             self._sheets.spreadsheet.batch_update({"requests": reqs})
         except Exception:
-            logger.warning("«Баланс магазинов» sana formatini qo'yib bo'lmadi", exc_info=True)
+            logger.warning("«Баланс магазинов» formatini qo'yib bo'lmadi", exc_info=True)
 
     def _repair_dates_sync(self) -> Dict[str, int]:
         """🛠 Idempotent: «Баланс магазинов» (E, G) va «Долги магазинам» (A) dagi «46,372 uzs» / 46372 kataklari ->
@@ -903,7 +961,7 @@ class SupplierDebtService:
             for e in sorted(missing, key=lambda x: (x.day, x.id)):
                 st: Dict[str, Any] = {}
                 r = self._append_sync(date.fromisoformat(e.day), e.store, e.description, e.purchase, e.paid,
-                                      e.who, st, title)
+                                      e.who, st, title, e.party)
                 if st.get("shift"):                                # o'rtaga qo'yildi — pastdagilar suriladi
                     out["rows"] = [(i, x + 1 if i in ids and x >= r else x) for i, x in out["rows"]]
                 out["rows"].append((e.id, r))
@@ -1210,7 +1268,8 @@ class SupplierDebtService:
         keys = r.keys() if hasattr(r, "keys") else []
         return DebtEntry(int(r["id"]), r["day"], r["store"], r["description"] or "", float(r["purchase"] or 0),
                          float(r["paid"] or 0), r["who"] or "", r["sheet_row"],
-                         (r["closed_on"] if "closed_on" in keys else None) or "")
+                         (r["closed_on"] if "closed_on" in keys else None) or "",
+                         (r["party"] if "party" in keys else None) or "")
 
     async def entry(self, entry_id: int) -> Optional[DebtEntry]:
         await self.ensure()
@@ -1273,7 +1332,7 @@ class SupplierDebtService:
             logger.warning("«%s» da #%s yozuv topilmadi — varaqqa qayta yozildi", self.ledger_for(e), e.id)
             st: Dict[str, Any] = {}
             row = await self._run("edit", self._append_sync, date.fromisoformat(iso), e.store, desc, purchase, paid,
-                                  e.who, st, self.ledger_for(e))
+                                  e.who, st, self.ledger_for(e), e.party)
             await self._after_sheet_insert(st)
         # 2) SQLite — xato bo'lsa varaq eski qiymatlarga qaytariladi (ikkala manba bir xil qoladi)
         try:
@@ -1347,7 +1406,7 @@ class SupplierDebtService:
             if r is not None:
                 try:
                     await self._run("delete-rollback", self._append_sync, date.fromisoformat(e.day), e.store,
-                                    e.description, e.purchase, e.paid, e.who, {}, tab)
+                                    e.description, e.purchase, e.paid, e.who, {}, tab, e.party)
                 except Exception:
                     logger.exception("🗑 #%s: varaq qatorini tiklab bo'lmadi (solishtirish tuzatadi)", e.id)
             raise
@@ -1451,12 +1510,13 @@ class SupplierDebtService:
         return out
 
     async def record(self, day: date, store: str, description: str, purchase: float, paid: float,
-                     who: str, tx_id: Optional[str] = None, new_store: bool = False) -> StoreBalance:
+                     who: str, tx_id: Optional[str] = None, new_store: bool = False,
+                     party: str = "") -> StoreBalance:
         await self.ensure()
         store = await self.canonical_store(store, new_store=new_store)
         known = any(_key(s) == _key(store) for s in await self.stores())
         async with self._mx:
-            await self._record_locked(day, store, description, purchase, paid, who, tx_id)
+            await self._record_locked(day, store, description, purchase, paid, who, tx_id, party)
         await self._touch_store(store)                       # ⚡ tezkor tanlovda yuqoriga + reyestrda saqlanadi
         if not known:
             await self._dir_sync("add", store)               # 🏪 yangi do'kon — Справочник «Поставщики» ham
@@ -1472,20 +1532,21 @@ class SupplierDebtService:
         return bal
 
     async def _record_locked(self, day: date, store: str, description: str, purchase: float, paid: float, who: str,
-                             tx_id: Optional[str]) -> None:
+                             tx_id: Optional[str], party: str = "") -> None:
         # 1) Google Sheets (429/503 — qayta, qator ikki marta tushmaydi). Xato -> DebtSyncError, hech narsa saqlanmaydi.
         st: Dict[str, Any] = {}
-        row = await self._run("append", self._append_sync, day, store, description, purchase, paid, who, st)
+        row = await self._run("append", self._append_sync, day, store, description, purchase, paid, who, st,
+                              None, party)
         from app.services import actor as _actor
         a = _actor.current()
         # 2) SQLite — xato bo'lsa yangi varaq qatori o'chiriladi (yarim yozuv / «arvoh» qator qolmaydi)
         try:
             await self._db.execute(
                 "INSERT INTO supplier_debts (created_at, day, store, description, purchase, paid, who, sheet_row, "
-                "created_by_user_id, created_by_name, created_by_username, created_by_phone, tx_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "created_by_user_id, created_by_name, created_by_username, created_by_phone, tx_id, party) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (int(time.time()), day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who,
-                 row, a.user_id, a.name or who, a.username, a.phone, tx_id))
+                 row, a.user_id, a.name or who, a.username, a.phone, tx_id, party))
         except Exception:
             ghost = DebtEntry(0, day.isoformat(), store, description, float(purchase or 0), float(paid or 0), who, row)
             try:
@@ -1539,8 +1600,24 @@ class SupplierDebtService:
         return ""
 
     async def purchase(self, day: date, store: str, description: str, amount: float, who: str,
-                       tx_id: Optional[str] = None, new_store: bool = False) -> StoreBalance:
-        return await self.record(day, store, description, amount, 0, who, tx_id=tx_id, new_store=new_store)
+                       tx_id: Optional[str] = None, new_store: bool = False, party: str = "") -> StoreBalance:
+        return await self.record(day, store, description, amount, 0, who, tx_id=tx_id, new_store=new_store,
+                                 party=party)
+
+    async def set_party(self, entry_id: int, party: str) -> None:
+        """👤 «Кому долг» bo'sh yozuvga nom qo'yish (oldin yozilgan qarzga kirim bog'langanda)."""
+        e = await self.entry(entry_id)
+        if e is None or e.party or not party:
+            return
+
+        def write(peers: List["DebtEntry"]) -> None:
+            ledger = self._ws(self.ledger_for(e), LEDGER_HEADERS)
+            r = self._find(self._values(ledger), e, peers)
+            if r is not None:
+                ledger.update([[party]], rowcol_to_a1(r, PARTY_COL + 1), value_input_option=ValueInputOption.raw)
+        async with self._mx:
+            await self._run("party", write, await self._peers(e))
+            await self._db.execute("UPDATE supplier_debts SET party = ? WHERE id = ?", (party, e.id))
 
     async def pay(self, day: date, store: str, amount: float, who: str, note: str = "To'lov") -> StoreBalance:
         return await self.record(day, store, note, 0, amount, who)

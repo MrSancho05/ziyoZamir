@@ -66,6 +66,42 @@ def fix_status_columns_sync(spreadsheet: Any) -> int:
     return fixed
 
 
+def fix_balance_format_sync(spreadsheet: Any) -> int:
+    """💵 «Баланс магазинов»: Table ustun turi (DOUBLE / DATE) katak formatini bosib ketib, summalar «10716000»,
+    sanalar «12/28/2026» bo'lib ko'rinardi. Tur olib tashlanadi, so'ng B:D — `#,##0" uzs"`, E va G — dd.MM.yyyy
+    (qiymat va formulalar o'zgarmaydi, F «Статус» ga tegilmaydi). Idempotent; o'zgargan jadvallar soni."""
+    from app.services.sheet_dates import date_format_request
+    from app.services.supplier_debts import SUMMARY_TAB, money_format_request
+    meta = spreadsheet.fetch_sheet_metadata(
+        params={"fields": "sheets(properties(sheetId,title,gridProperties(rowCount)),"
+                          "tables(tableId,range,columnProperties))"})
+    requests: List[Dict[str, Any]] = []
+    fixed = 0
+    for sh in meta.get("sheets", []):
+        props = sh.get("properties", {})
+        if not str(props.get("title", "")).startswith(SUMMARY_TAB):
+            continue
+        for tb in sh.get("tables", []) or []:
+            cols = [dict(c) for c in tb.get("columnProperties", [])]
+            start = (tb.get("range") or {}).get("startColumnIndex", 0)
+            bad = [c for c in cols if start + c.get("columnIndex", 0) in (1, 2, 3, 4, 6)
+                   and c.get("columnType") not in (None, "", "COLUMN_TYPE_UNSPECIFIED")]
+            if not bad:
+                continue
+            for c in bad:
+                c.pop("columnType", None)
+            requests.append({"updateTable": {"table": {"tableId": tb["tableId"], "columnProperties": cols},
+                                             "fields": "columnProperties"}})
+            fixed += 1
+        sid = props.get("sheetId", 0)
+        requests.append(money_format_request(sid))
+        requests += [date_format_request(sid, col) for col in (4, 6)]
+    if requests:
+        spreadsheet.batch_update({"requests": requests})
+        logger.info("💵 «Баланс магазинов» formati yangilandi (ustun turi olib tashlangan jadvallar: %d)", fixed)
+    return fixed
+
+
 def _reassign_sync(spreadsheet: Any, canon: List[str], rng: random.Random) -> Dict[str, Dict[str, int]]:
     """Приход / Расход (barcha yillar, arxiv ham) odam ustunlaridagi o'chirilgan ustalar -> asosiy ustalar."""
     from gspread.utils import ValueInputOption, rowcol_to_a1

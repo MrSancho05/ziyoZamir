@@ -311,6 +311,11 @@ async def main() -> None:
             await sheets.run(data_fix.fix_status_columns_sync, sheets.spreadsheet)
         except Exception:
             logging.exception("«Статус» ustuni turini tuzatib bo'lmadi")
+        try:                                         # 💵 «Баланс магазинов»: ustun turi formatni bosib ketmasin
+            from app.services import data_fix
+            await sheets.run(data_fix.fix_balance_format_sync, sheets.spreadsheet)
+        except Exception:
+            logging.exception("💵 «Баланс магазинов» formatini tuzatib bo'lmadi")
         try:
             from app.services import data_fix
             await data_fix.run_cleanup(warehouse, KV(db), db)

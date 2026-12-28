@@ -231,6 +231,13 @@ KIND_GROUP = {
 GROUP_ORDER = ("in", "out", "food", "other", "debt")
 
 
+def group_of(e: Dict[str, Any]) -> str:
+    """To'langan (naqd / karta) xarid — qarz emas, kirim bo'limida."""
+    if e.get("kind") == "debt_purchase" and (e.get("payload") or {}).get("cash"):
+        return "in"
+    return KIND_GROUP.get(e.get("kind", ""), "other")
+
+
 def entry_line(t: Dict[str, str], lang: str, e: Dict[str, Any]) -> str:
     """Bitta yozuv — bitta qator (Bossning tilida, «500,000 uzs»)."""
     from app.services import notices
@@ -243,6 +250,9 @@ def entry_line(t: Dict[str, str], lang: str, e: Dict[str, Any]) -> str:
         elif kind == "debt_purchase":
             text = (f"🏪 {esc(p.get('store') or '')}: {esc(p.get('description') or '')} — "
                     f"{notices.money(p.get('amount'))}\n👤 {esc(who)}")
+            if p.get("cash"):
+                paid = " · ".join(x for x in ("Karta" if p.get("method") == "karta" else "Naqd", p.get("payer")) if x)
+                text += f"\n✅ {esc(paid)}"
         elif kind == "debt_pay":
             text = f"✅ {esc(p.get('store') or '')}: −{notices.money(p.get('amount'))}\n👤 {esc(who)}"
         else:

@@ -150,13 +150,16 @@ def purpose_kb(t: Dict[str, str], recent: Sequence[str]) -> InlineKeyboardMarkup
     return grid(buttons, [[_b(t["wh_btn_skip"], "skip")], cancel_row(t)])
 
 
-def cart_kb(t: Dict[str, str], has_items: bool, credit: Optional[bool] = None, ago: int = 0) -> InlineKeyboardMarkup:
-    """Tasdiqlash kartasi. credit — faqat ➕ Kirim: [💳 Qarzga olindi?]; ago — karta sanasi necha kun oldin."""
+def cart_kb(t: Dict[str, str], has_items: bool, pay: Optional[list] = None, step: str = "",
+            ago: int = 0) -> InlineKeyboardMarkup:
+    """Tasdiqlash kartasi. pay — faqat ➕ Kirim: «✅ Saqlash» o'rniga [💳 Qarzga][✅ To'langan] va keyingi bosqich
+    tugmalari (step bo'sh bo'lmasa faqat o'sha savol); ago — karta sanasi necha kun oldin."""
     if not has_items:
         return grid([_b(t["wh_btn_more"], "more")], [cancel_row(t, back=False)])
-    rows = [[_b(t["wh_btn_save"], "save")], [_b(t["wh_btn_change"], "ch"), _b(t["wh_btn_more"], "more")]]
-    if credit is not None:
-        rows.append([_b(t["wh_btn_credit_on" if credit else "wh_btn_credit_off"], "crd")])
+    if pay is not None and step:
+        return grid([], pay + [[_b(t["pc_btn_back"], "pay", k="back")] + cancel_row(t, back=False)])
+    rows = list(pay) if pay is not None else [[_b(t["wh_btn_save"], "save")]]
+    rows.append([_b(t["wh_btn_change"], "ch"), _b(t["wh_btn_more"], "more")])
     rows.append([_b(t["wh_btn_yest"], "dy", 1) if ago == 0 else _b(t["wh_btn_today"], "dy", 0),
                  _b(t["wh_btn_day"], "day")])
     return grid([], rows + [cancel_row(t)])

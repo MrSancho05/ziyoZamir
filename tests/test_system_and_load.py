@@ -34,10 +34,11 @@ from google.genai import types  # noqa: E402
 
 from app.core.permissions import Role  # noqa: E402
 from app.handlers import ai_confirm, fallback, master  # noqa: E402
-from app.keyboards.callbacks import AiCb  # noqa: E402
+from app.keyboards.callbacks import AiCb, AiPayCb  # noqa: E402
 from app.locales.texts import get_texts  # noqa: E402
 from app.services import ai_agent as AA  # noqa: E402
 from app.services import boss_ledger, boss_reports, cache_bus  # noqa: E402
+from app.services import purchase_card as PC  # noqa: E402
 from app.services import web_server as WS  # noqa: E402
 from app.services.debt_months import localize_pay_desc, pay_note  # noqa: E402
 from app.services.digest import ExecDay, render_exec_summary  # noqa: E402
@@ -348,8 +349,13 @@ SETTINGS = SimpleNamespace(timezone=TZ)
 
 
 async def confirm(agent, wh, user, draft, bot=None):
-    """✅ Tasdiqlash tugmasi (haqiqiy ai_confirm.on_draft)."""
+    """✅ Tasdiqlash tugmasi (haqiqiy ai_confirm.on_draft). Kirim / xaridda: 💳 Qarzga -> birinchi nom (Асил)."""
     cb = FakeCallback()
+    if PC.needs_pay(draft):
+        for a in ("credit", "debtor"):
+            await ai_confirm.on_pay(cb, AiPayCb(a=a, d=draft.id), get_texts(user.lang), user, warehouse=wh,
+                                    settings=SETTINGS, bot=bot or FakeBot(), repo=object(), ai_agent=agent)
+        return cb
     await ai_confirm.on_draft(cb, AiCb(a="ok", d=draft.id), get_texts(user.lang), user, warehouse=wh,
                               settings=SETTINGS, bot=bot or FakeBot(), repo=object(), ai_agent=agent)
     return cb

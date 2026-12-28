@@ -10,6 +10,7 @@ import re
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.keyboards import pay
 from app.services.i18n_names import pn, pu
 from app.services.textfix import esc
 from app.utils.formatting import format_qty, format_uzs
@@ -45,6 +46,110 @@ def can_be_cash(draft: Any) -> bool:
     return bool(p.get("credit") and p.get("price")) if draft.kind == "inflow" else bool(p.get("credit_items"))
 
 
+def needs_pay(draft: Any) -> bool:
+    """💳 Qarzga / ✅ To'langan so'raladigan karta (🥗 oziq-ovqat hisobidan tashqari har bir kirim / xarid)."""
+    from app.services.resolve import is_food
+    return is_purchase(draft) and not is_food(store_of(draft.payload))
+
+
+def has_goods(draft: Any) -> bool:
+    """«Приход» ga yoziladigan tovar bormi — yo'q bo'lsa (sof qarz) «To'langan» ma'nosiz."""
+    p = draft.payload
+    if draft.kind == "inflow":
+        return True
+    if p.get("no_inflow"):
+        return False
+    return bool(p.get("new_item") or p.get("credit_items") or any(not r.get("skip") for r in p.get("lines") or []))
+
+
+def pending(draft: Any) -> Optional[Tuple[int, Dict[str, Any]]]:
+    """Hali tanlanmagan tovar qatori («Shuni nazarda tutdingizmi?»)."""
+    for i, r in enumerate(draft.payload.get("lines") or []):
+        if not r.get("name") and not r.get("skip"):
+            return i, r
+    return None
+
+
+def pick_text(t: Dict[str, str], row: Dict[str, Any]) -> str:
+    qty = f"{format_qty(row['qty'], ' ')} {row.get('unit') or ''}".strip()
+    return t["pick_close" if row.get("cands") else "pick_none"].format(query=esc(row["q"]), qty=esc(qty))
+
+
+def refresh_items(t: Dict[str, str], draft: Any) -> None:
+    """Qarzga xarid: tasdiqlangan qatorlardan karta matni, «Приход» ro'yxati va (bitta bo'lsa) naqd nusxasi."""
+    p = draft.payload
+    if draft.kind != "debt_purchase" or "lines" not in p:
+        return
+    rows = [r for r in p["lines"] if not r.get("skip")]
+    done = [r for r in rows if r.get("name")]
+    parts = [f"{pn(t, r['name'])} — {format_qty(r['base'], ' ')} {pu(t, r['punit'])}" if r.get("name")
+             else f"❓ {esc(r['q'])} — {format_qty(r['qty'], ' ')} {esc(r.get('unit') or '')}".strip() for r in rows]
+    for key in ("credit_items", "single", "items_text"):
+        p.pop(key, None)
+    if parts:
+        p["items_text"] = ", ".join(parts)
+    if done:
+        p["credit_items"] = [r["name"] for r in done]
+    if len(p["lines"]) == 1 and done and not done[0].get("new"):
+        r = done[0]
+        price = float(p["amount"]) / float(r["base"])
+        p["single"] = {"name": r["name"], "unit": r["punit"], "qty": r["base"],
+                       "price": int(price) if price.is_integer() else round(price, 2)}
+
+
+def clean_description(p: Dict[str, Any]) -> str:
+    """Qarz daftari va «Последнее описание»: «kromka 1*19 — 2 ta» (katalog nomi bilan). Noaniq qator bo'lsa —
+    aytilgan matn o'zgarmaydi."""
+    rows = p.get("lines") or []
+    if not rows or any(r.get("skip") or not r.get("name") for r in rows):
+        return p["description"]
+    return ", ".join(f"{r['name']} — {format_qty(r['base'])} "
+                     f"{(r.get('unit') if r['base'] == r['qty'] else '') or r['punit']}" for r in rows)
+
+
+def choose(t: Dict[str, str], draft: Any, i: int, product: Any = None, new: Optional[Dict[str, str]] = None,
+           skip: bool = False) -> None:
+    """Tanlov qatorga qo'yiladi: katalog mahsuloti, ➕ yangi mahsulot yoki faqat qarz (omborsiz)."""
+    from app.services.credit_inflow import base_qty
+    p = draft.payload
+    row = p["lines"][i]
+    if skip:
+        row["skip"] = True
+    elif new is not None:
+        row.update(name=new["name"], punit=new["unit"], base=row["qty"], new=True)
+    else:
+        row.update(name=product.name, punit=product.unit, base=base_qty(row["qty"], row.get("unit") or "", product))
+    if draft.kind == "inflow":                          # bitta tovarli kirim kartasi
+        if row.get("name"):
+            p.update(name=row["name"], unit=row["punit"], qty=row["base"],
+                     pack=getattr(product, "pack", 1.0) or 1.0)
+        p.pop("new_product", None)
+        if new is not None:
+            p["new_product"] = True
+        return
+    refresh_items(t, draft)
+
+
+def apply_credit(draft: Any, party: str) -> None:
+    """💳 Qarzga: kimning nomiga."""
+    if draft.payload.get("cash"):
+        toggle_cash(draft, False)
+    p = draft.payload
+    p.pop("cash", None)
+    for key in ("method", "payer"):
+        p.pop(key, None)
+    p.update(pay_done="credit", party=party)
+    if draft.kind == "inflow":
+        p["credit"] = True
+
+
+def apply_paid(draft: Any, method: str, payer: str) -> None:
+    """✅ To'langan: faqat «Приход» (qarz daftari va balans o'zgarmaydi)."""
+    toggle_cash(draft, True)
+    draft.payload.pop("party", None)
+    draft.payload.update(cash=True, pay_done="paid", method=method, payer=payer)
+
+
 def amount_of(p: Dict[str, Any]) -> float:
     if p.get("amount") is not None:
         return float(p["amount"])
@@ -55,6 +160,8 @@ def title(t: Dict[str, str], draft: Any) -> str:
     p = draft.payload
     if p.get("cash"):
         return t["pc_t_cash"]
+    if needs_pay(draft) and not p.get("pay_done"):      # tanlanmaguncha «+ Долг» deyilmaydi
+        return t["pc_t_in"] if has_goods(draft) else t["pc_t_debt"]
     if draft.kind == "debt_purchase":
         return t["pc_t_both"] if (p.get("credit_items") or p.get("new_item")) and not p.get("no_inflow") else t["pc_t_debt"]
     return t["pc_t_both"] if goes_to_debt(draft) else t["pc_t_in"]
@@ -102,6 +209,10 @@ def render(t: Dict[str, str], draft: Any) -> str:
     name = p["name"] if p.get("new_product") else (p.get("new_item") or {}).get("name")
     if name:
         lines.insert(0, t["np_ask"].format(name=esc(name)))
+    if p.get("pay_done") == "credit" and p.get("party"):
+        lines.append(pay.credit_line(t, p["party"]))
+    elif p.get("pay_done") == "paid":
+        lines.append(pay.paid_line(t, p.get("method") or "naqd", p.get("payer") or ""))
     text = "\n".join(lines)
     if p.get("future_iso"):
         from app.utils.dates import future_date_text, today_tashkent

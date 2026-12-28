@@ -71,11 +71,23 @@ DEBT_TAG = " · Долг #"           # Приход «Поставщик / Пр
 
 
 CASH_TAG = " · Naqd"             # «Mobaks · Naqd» — naqd / to'langan: qarzga yozilmaydi
+KARTA_TAG = " · Karta"           # «Mobaks · Karta · Асил» — karta bilan to'langan: qarzga yozilmaydi
+_PAID_ALONE = ("naqd", "нақд", "наличные", "karta", "карта")     # do'konsiz to'langan kirim: «Naqd · Асил»
 
 
 def party_store(party: Any) -> str:
-    """«Mobaks · Долг #75» / «Mobaks · Naqd» -> «Mobaks»."""
-    return str(party or "").split(DEBT_TAG)[0].split(CASH_TAG)[0].strip()
+    """«Mobaks · Долг #75» / «Mobaks · Naqd · Асил» -> «Mobaks»; do'konsiz «Karta · Асил» -> «Karta»."""
+    s = str(party or "").split(DEBT_TAG)[0].split(CASH_TAG)[0].split(KARTA_TAG)[0].strip()
+    head = s.split(" · ")[0].strip()
+    return head if head != s and head.casefold() in _PAID_ALONE else s
+
+
+def paid_party(store: str, method: str = "", payer: str = "") -> str:
+    """To'langan kirim uchun «Поставщик / Примечание»: do'kon, to'lov usuli, kim to'lagani."""
+    karta = method == "karta"
+    head = f"{store}{KARTA_TAG if karta else CASH_TAG}" if store and not is_no_store(store) \
+        else ("Karta" if karta else NO_STORE)
+    return f"{head} · {payer}" if payer else head
 
 
 NO_STORE = "Naqd"                # 💵 do'konsiz, naqd kirim: Приход «Поставщик» ustunida shu so'z turadi
@@ -83,11 +95,11 @@ NO_STORE = "Naqd"                # 💵 do'konsiz, naqd kirim: Приход «П
 
 def is_no_store(party: Any) -> bool:
     """«Naqd» — do'kon nomi emas (qarz daftari va tavsiyalarga kirmaydi)."""
-    return _key(party) in {"naqd", "нақд", "наличные"}
+    return _key(party_store(party)) in {_key(x) for x in _PAID_ALONE}
 
 
 def party_is_cash(party: Any) -> bool:
-    return CASH_TAG in str(party or "") or is_no_store(party)
+    return CASH_TAG in str(party or "") or KARTA_TAG in str(party or "") or is_no_store(party)
 
 
 def party_debt_id(party: Any) -> Optional[int]:

@@ -24,7 +24,8 @@ import test_zero_corruption_all_sheets as Z  # noqa: E402
 
 from app.core.permissions import Role  # noqa: E402
 from app.handlers import ai_confirm, fallback, warehouse as hw  # noqa: E402
-from app.keyboards.callbacks import AiCb, AiStCb, WhCb  # noqa: E402
+from app.keyboards.callbacks import AiCb, AiPayCb, AiStCb, WhCb  # noqa: E402
+from pay_steps import pay_taps  # noqa: E402
 from app.locales.texts import get_texts  # noqa: E402
 from app.services import ai_agent as AA, arrival_debt as AD, purchase_card as PC  # noqa: E402
 from app.services.drafts import DraftStore  # noqa: E402
@@ -93,6 +94,15 @@ class Base(unittest.TestCase):
         run(fn(cb, data, T, user(role), ai_agent=self.agent, debts=self.debts, **extra, **kw))
         return cb
 
+    def pay(self, draft_id, paid="", role=Role.ADMIN, cb=None):
+        """Karta bosqichlari: 💳 Qarzga -> Асил, yoki ✅ To'langan -> naqd/karta -> З-З-М (haqiqiy on_pay)."""
+        cb = cb or Cb()
+        cb.bot = None
+        for data in pay_taps(draft_id, paid):
+            run(ai_confirm.on_pay(cb, AiPayCb.unpack(data), T, user(role), ai_agent=self.agent, debts=self.debts,
+                                  warehouse=self.wh, flows=self.flows(), settings=settings()))
+        return cb
+
     def say(self, text, role=Role.ADMIN):
         m = Msg(text)
         return m, run(ai_confirm.purchase_reply(m, T, user(role), self.agent, self.debts, self.wh))
@@ -119,7 +129,7 @@ class Sync(Base):
     def test_zero_stock_credit_purchase_goes_to_both(self):
         self.assertEqual(run(self.wh.product(PETLYA, force=True)).stock, 0)
         c = self.tool("draft_store_purchase", store="Mobaks", amount="50 000", description="Petlya pryamoy 10 dona")
-        self.assertIn(T["pc_t_both"], c.drafts[0].card)
+        self.assertIn(T["pc_t_in"], c.drafts[0].card)
         self.do(c.drafts[0])
         e, = self.purchases()
         r, = self.arrivals()
@@ -136,7 +146,7 @@ class Sync(Base):
     def test_plain_arrival_from_tracked_store_creates_linked_debt(self):
         c = self.tool("draft_inflow", product=PETLYA, quantity=10, price_per_unit=5000, supplier="Mobaks")
         d = c.drafts[0]
-        self.assertIn(T["pc_t_both"], d.card)
+        self.assertIn(T["pc_t_in"], d.card)
         out = self.do(d)
         e, = self.purchases()
         r, = self.arrivals()
@@ -185,12 +195,12 @@ class Sync(Base):
         c = self.tool("draft_inflow", product=PETLYA, quantity=10, price_per_unit=5000, supplier="Mobaks")
         d = c.drafts[0]
         labels = [b.text for b in buttons(ai_confirm.draft_kb(T, d))]
-        self.assertEqual(labels[:4], [T["ai_btn_ok"], T["ai_btn_no"], T["pc_btn_store"], T["pc_btn_cash"]])
-        cb = self.click("cs", d.id)
-        self.assertIn(T["pc_t_cash"], cb.message.answers[-1].text)
-        self.click("ok", d.id)
+        self.assertEqual(labels[:4], [T["pay_btn_credit"], T["pay_btn_paid"], T["pc_btn_store"], T["ai_btn_no"]])
+        self.click("ok", d.id)                                     # eski «✅» tugmasi: tanlovsiz hech narsa yozilmaydi
+        self.assertEqual((self.arrivals(), self.purchases()), ([], []))
+        self.pay(d.id, paid="naqd")
         r, = self.arrivals()
-        self.assertEqual((r.qty, r.party), (10, "Мобах · Naqd"))
+        self.assertEqual((r.qty, r.party), (10, "Мобах · Naqd · З-З-М"))
         self.assertEqual((self.purchases(), self.debt()), ([], 0))
         self.assertEqual(run(self.wh.last_supplier(PETLYA)), "Мобах")
         # naqd kirimni o'chirish — boshqa qarz yozuvlariga tegmaydi
@@ -223,7 +233,7 @@ class Sync(Base):
     def test_cash_afterwards_keeps_arrival_removes_only_its_debt(self):
         run(self.debts.purchase(TODAY, "Мобах", "Televizor 1 dona", 70000, "Boss"))
         c = self.tool("draft_inflow", product=PETLYA, quantity=10, price_per_unit=5000, supplier="Mobaks")
-        cb = self.click("ok", c.drafts[0].id)
+        cb = self.pay(c.drafts[0].id)
         btn = buttons(cb.message.answers[-1].kb)[0]
         self.assertEqual(btn.text, T["pc_btn_was_cash"])
         entry = AiCb.unpack(btn.callback_data).d
@@ -256,20 +266,24 @@ class Sync(Base):
             self.do(d)
         self.assertEqual(self.arrivals()[0].party.split(" · ")[1][:4], "Долг")
 
-    def test_cart_defaults_to_credit_for_tracked_store_and_cash_toggle(self):
+    def test_cart_asks_credit_or_paid_before_saving(self):
         item = {"name": PETLYA, "unit": "шт", "qty": 10, "price": 5000, "who": "Мобах", "pack": 1}
-        for cash in (False, True):
+        for paid in (False, True):
             st = fsm()
             run(st.set_state(hw.WhSt.search))
             run(st.update_data(flow=hw.FLOW_IN, cart=[item]))
             cb = Cb()
-            if cash:
-                run(hw.toggle_credit(cb, T, st, warehouse=self.wh))
-                self.assertIn(T["wh_cart_pay_cash"], cb.message.answers[-1].text)
             run(hw.save_cart(cb, T, user(Role.ADMIN), st, self.wh, self.flows(), None, settings(), None))
-        self.assertEqual(len(self.purchases()), 1)
+            self.assertEqual(cb.alerts, [T["pay_ask_status"]])                    # tanlovsiz saqlanmaydi
+            self.assertEqual([b.text for b in cb.message.answers[-1].kb.inline_keyboard[0]],
+                             [T["pay_btn_credit"], T["pay_btn_paid"]])
+            steps = [("paid", 0), ("method", 0), ("payer", 0)] if paid else [("credit", 0), ("debtor", 0)]
+            for a, i in steps:
+                run(hw.pay_step(cb, WhCb(a="pay", k=a, i=i), T, user(Role.ADMIN), st, self.wh, self.flows(), None,
+                                settings(), None))
+        self.assertEqual(len(self.purchases()), 1)                                # faqat «Qarzga» qarz yozdi
         self.assertEqual(sorted(r.party for r in self.arrivals()),
-                         sorted([f"Мобах · Долг #{self.purchases()[0].id}", "Мобах · Naqd"]))
+                         sorted([f"Мобах · Долг #{self.purchases()[0].id}", "Мобах · Karta · З-З-М"]))
 
 
 # ============================== 4. karta, do'kon, 🎤 yordam ==============================
@@ -285,8 +299,9 @@ class Cards(Base):
                       price_per_unit=5000, supplier="Mobaks")
         text = ai_confirm.card_text(T, c.drafts[0])
         self.assertLessEqual(len(text.splitlines()), 5)
-        for part in ("🏪 Мобах", "— 10 ", "50,000 uzs", "📅 Sana: 17.12.2026", "Qarzga"):
+        for part in ("🏪 Мобах", "— 10 ", "50,000 uzs", "📅 Sana: 17.12.2026"):
             self.assertIn(part, text)
+        self.assertIn(T["pay_btn_credit"], [b.text for b in buttons(ai_confirm.draft_kb(T, c.drafts[0]))])
         c = self.tool("draft_outflow", product=PETLYA, quantity=2, recipient="Самад уста", new_recipient="yes")
         self.assertIn("📅 Sana: 18.12.2026", ai_confirm.card_text(T, c.drafts[0]))
 
@@ -307,7 +322,7 @@ class Cards(Base):
         run(ai_confirm.on_store(cb, AiStCb(d=d.id, i=i), T, user(Role.ADMIN), ai_agent=self.agent, debts=self.debts))
         self.assertEqual((self.fields(d), d.payload["supplier"]), (before, "Мобах"))
         self.assertEqual(before, (PETLYA, 10, 5000, "2026-11-20"))
-        self.assertIn(T["pc_t_both"], cb.message.answers[-1].text)
+        self.assertIn(T["pc_t_in"], cb.message.answers[-1].text)
 
     def test_missing_store_then_typed_name(self):
         for typed, want in (("Mobaksdan", "Мобах"), ("Yangi Stroy", "Yangi Stroy")):

@@ -94,6 +94,14 @@ class AiStCb(CallbackData, prefix="as"):
     i: int
 
 
+class AiPayCb(CallbackData, prefix="kp"):
+    """💳 Qarzga / ✅ To'langan bosqichlari. d — draft_id (b=1 — paket id), i — tugma tartib raqami."""
+    a: str
+    d: str
+    i: int = 0
+    b: int = 0
+
+
 class AiBatchCb(CallbackData, prefix="ab"):
     """📦 Bir ovozli xabardagi bir nechta karta: a = ok (✅ Hammasini tasdiqlash) | no (❌ Hammasini bekor), b = id."""
     a: str

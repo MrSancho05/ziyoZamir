@@ -26,6 +26,7 @@ class Draft:
     links: List[Dict[str, Any]] = field(default_factory=list)   # 🔗 yozilgan qarzlar: {"id", "store"} (💵 keyin naqd)
     undo: Any = None                    # ↩️ undo.Op: tasdiqlangandan keyin bekor qilish tugmasi uchun
     ask_store: bool = False             # 🏪 do'kon nomi kutilmoqda (yozilgan / aytilgan nom shu kartaga)
+    pay: Dict[str, Any] = field(default_factory=dict)   # 💳 bosqich: {"step", "method", "actors"}
 
     @property
     def expired(self) -> bool:

@@ -176,7 +176,9 @@ class Wizard(World):
         p = self.phone(Role.ADMIN).say("📦 Ombor").tap("➕ Kirim").say("Mobaksdan 10 ta ruchka 5000")
         self.assertIn("10 dona × 5 000 = <b>50 000</b>", p.text)
         self.assertIn("Мобах", p.text)
-        p.tap("📅 Kecha").tap("✅ Saqlash")
+        p.tap("📅 Kecha").tap("💳 Qarzga")
+        self.assertEqual(p.labels(), ["Асил", "➕ Yangi nom", "⬅️ Orqaga", "❌ Bekor qilish"])
+        p.tap("Асил")
         r, = [x for x in self.arrivals("Ручка") if x.price == 5000]              # «5000» — aynan 5000
         self.assertEqual(r.qty, 10)
         self.assertEqual((r.day - self.wh.today()).days, -1)
@@ -186,7 +188,16 @@ class Wizard(World):
 
     def test_cash_store_makes_no_debt(self):
         p = self.phone(Role.ADMIN).say("📦 Ombor").tap("➕ Kirim").say("ruchka").tap("10").tap("💵 Naqd (do'konsiz)")
-        p.say("15 000").tap("✅ Saqlash")
+        p.say("15 000").tap("✅ To'langan")
+        self.assertEqual(p.labels(), ["💳 Karta", "💵 Naqd", "⬅️ Orqaga", "❌ Bekor qilish"])
+        p.tap("💵 Naqd")
+        self.assertEqual(p.labels(), ["З-З-М", "Асил", "➕ Yangi", "⬅️ Orqaga", "❌ Bekor qilish"])
+        p.tap("➕ Yangi").say("Bobur aka")                                  # yozilgan nom saqlanadi
+        r, = [x for x in self.arrivals("Ручка") if x.price == 15000]
+        self.assertEqual(r.party, "Naqd · Bobur aka")
+        again = self.phone(Role.ADMIN).say("📦 Ombor").tap("➕ Kirim").say("ruchka").tap("5").tap("💵 Naqd (do'konsiz)")
+        again.say("15 000").tap("✅ To'langan").tap("💳 Karta")
+        self.assertIn("Bobur aka", again.labels())                         # keyingi safar — 1 bosishli tugma
         self.assertEqual(self.purchases(), [])
         self.assertEqual(p.labels(), ["➕ Yana kirim", "📊 Qoldiq"])
 
@@ -194,7 +205,7 @@ class Wizard(World):
         p = self.phone(Role.STOREKEEPER).say("➕ Kirim").say("Mobaksdan 5 ta zanjir").tap("⏭ Narx*")
         self.assertIn("<b>Zanjir</b> — 5 dona", p.text)
         self.assertIn("🆕", p.text)
-        self.assertIn("✅ Saqlash", p.labels())
+        self.assertEqual(p.labels()[:2], ["💳 Qarzga", "✅ To'langan"])
 
     def test_change_one_field(self):
         p = self.phone(Role.STOREKEEPER).say("➖ Chiqim").say("Samadga 2 ta ruchka").tap("✏️ O'zgartirish")
@@ -245,7 +256,7 @@ class CrossLinks(World):
         self.assertIn("Mahsulot nomini yozing", p.text)
 
     def test_store_card(self):
-        self.phone(Role.ADMIN).say("📦 Ombor").tap("➕ Kirim").say("Mobaksdan 10 ta ruchka 5000").tap("✅ Saqlash")
+        self.phone(Role.ADMIN).say("📦 Ombor").tap("➕ Kirim").say("Mobaksdan 10 ta ruchka 5000").tap("💳 Qarzga").tap("Асил")
         card = self.phone(Role.ADMIN).say("💸 Moliya").tap("💳 Do'konlar qarzi").tap("📄 Мобах")
         self.assertIn("➕ Shu do'kondan kirim", card.labels())
         card.tap("💵 To'lov kiritish").say("20 000")
