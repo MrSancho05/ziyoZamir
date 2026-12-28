@@ -74,6 +74,10 @@ class Balance(Base):
         self.assertEqual((req["range"]["startColumnIndex"], req["range"]["endColumnIndex"]), (1, 4))
         Z.assert_sheet_integrity(self, self.book, self.debts)
 
+    def test_description_has_no_technical_tags(self):
+        run(self.debts.purchase(V43.TODAY, "Озиқ-овқат", "Oziq-ovqat #277A26 · Магазин", 50_000, "Ali"))
+        self.assertEqual(run(self.debts.last_description("Озиқ-овқат")), "Oziq-ovqat")
+
     def test_table_column_types_are_removed_so_formats_show(self):
         ss = Z.tab(self.book, SD.SUMMARY_TAB)
         span = {"sheetId": ss.id, "startRowIndex": 0, "endRowIndex": 6, "startColumnIndex": 0, "endColumnIndex": 8}

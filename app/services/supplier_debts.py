@@ -576,10 +576,11 @@ class SupplierDebtService:
 
     async def _descriptions(self) -> Dict[str, str]:
         """{do'kon kaliti: oxirgi yozuv tavsifi} — «Последнее описание» ustuni uchun."""
+        from app.services.food_report import plain_description
         out: Dict[str, str] = {}
         rows = await self._db.fetchall("SELECT store, description, purchase, paid FROM supplier_debts ORDER BY day, id")
         for r in rows:
-            text = " ".join(str(r["description"] or "").split())
+            text = " ".join(str(plain_description(r["description"])).split())      # «#277A26 · Магазин» siz
             if not float(r["purchase"] or 0):
                 text = f"{text or PAY_NOTE}: {format_uzs(float(r['paid'] or 0))}"
             out[_key(r["store"])] = (text or "Xarid")[:200]
