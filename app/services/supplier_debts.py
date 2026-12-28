@@ -9,10 +9,11 @@ SQLite `supplier_debts` — botning tezkor va izchil manbasi (balanslar shu yerd
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -83,6 +84,11 @@ CREATE TABLE IF NOT EXISTS stores (
     last_used   INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_stores_skey ON stores (skey);
+CREATE TABLE IF NOT EXISTS supplier_debts_removed (
+    entry_id    INTEGER NOT NULL,
+    removed_at  INTEGER NOT NULL,
+    row_json    TEXT NOT NULL
+);
 """
 SIMILAR = 0.84                       # do'kon nomlari o'xshashligi (dublikat ogohlantirish)
 RETRY_DELAYS = (0.5, 1.0, 2.0)       # ⏳ 429 / 503: qisqa eksponensial kutish (amal darajasida, idempotent)
@@ -974,6 +980,7 @@ class SupplierDebtService:
         (3) sheet_row yangilanadi, holat / ranglar qayta hisoblanadi, keshlar tozalanadi.
         Ishga tushishda (main.py) va Admin «🔄 Qarzlarni sinxronlash» tugmasidan chaqiriladi."""
         await self.ensure()
+        await self.pull_sheet_changes()      # avval Sheets -> SQLite: qo'lda o'chirilgan qator qayta yozilmaydi
         async with self._mx:
             entries = [self._entry(r) for r in await self._db.fetchall("SELECT * FROM supplier_debts ORDER BY id")]
             by_tab: Dict[str, List[DebtEntry]] = {}
@@ -990,6 +997,111 @@ class SupplierDebtService:
         res.pop("rows", None)
         logger.info("🔄 Qarz solishtirish: %s", res)
         return res
+
+    # ---------------- 🔄 Google Sheets -> SQLite (qo'lda o'chirish / tahrir) ----------------
+    async def pull_sheet_changes(self) -> Dict[str, int]:
+        """Varaqda qo'lda o'chirilgan qarz qatori SQLite dan ham olinadi (nusxasi `supplier_debts_removed` da qoladi),
+        qo'lda o'zgartirilgan sana / do'kon / izoh / summa SQLite ga ko'chiriladi; balanslar qayta hisoblanadi.
+        Faqat avval varaqqa yozilgan (`sheet_row`) yozuvlarga tegiladi; yuborilmagan amallar nusxada turibdi."""
+        await self.ensure()
+        mirror = getattr(self._sheets, "mirror", None) if getattr(self._sheets, "is_local", False) else None
+        if mirror is not None and mirror.unapplied:
+            return {"removed": 0, "updated": 0}               # nusxa to'liq emas — hech narsa o'chirilmaydi
+        async with self._mx:
+            by_tab: Dict[str, List[DebtEntry]] = {}
+            for r in await self._db.fetchall("SELECT * FROM supplier_debts ORDER BY id"):
+                e = self._entry(r)
+                by_tab.setdefault(self.ledger_for(e), []).append(e)
+            gone, changed, rows = await self._sheets.run(self._diff_ledger_sync, by_tab)
+            for e in gone:
+                await self._db.execute(
+                    "INSERT INTO supplier_debts_removed (entry_id, removed_at, row_json) VALUES (?, ?, ?)",
+                    (e.id, int(time.time()), json.dumps(asdict(e), ensure_ascii=False)))
+                await self._db.execute("DELETE FROM supplier_debts WHERE id = ?", (e.id,))
+            for e, fields in changed:
+                await self._db.execute(f"UPDATE supplier_debts SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?",
+                                       (*fields.values(), e.id))
+            for i, r in rows:
+                await self._db.execute("UPDATE supplier_debts SET sheet_row = ? WHERE id = ?", (r, i))
+        stores = {e.store for e in gone} | {e.store for e, _f in changed} | \
+            {f["store"] for _e, f in changed if "store" in f}
+        if not stores:
+            return {"removed": 0, "updated": 0}
+        for e in gone + [x for x, _f in changed]:
+            await self._reopen_if_broken(e.store, e.closed_on)
+        for store in sorted(stores):
+            await self.recolor(store)
+        cache_bus.invalidate_all()
+        logger.info("🔄 Qarz daftari Google Sheets bo'yicha yangilandi: %d yozuv o'chirildi, %d yozuv tahrirlandi "
+                    "(%s)", len(gone), len(changed), ", ".join(sorted(stores)))
+        return {"removed": len(gone), "updated": len(changed)}
+
+    def _diff_ledger_sync(self, by_tab: Dict[str, List["DebtEntry"]]):
+        gone: List[DebtEntry] = []
+        changed: List[Tuple[DebtEntry, Dict[str, Any]]] = []
+        rows: List[Tuple[int, int]] = []
+        titles = self._ledger_titles_sync()
+        for title, entries in by_tab.items():
+            if title not in titles:                           # varaq yo'q / nomi o'zgargan — tegilmaydi
+                continue
+            values = self._values(self._ws(title, LEDGER_HEADERS))
+            head = [_key(x) for x in (values[0] if values else [])]
+            if len(head) < 5 or head[1] != _key(LEDGER_HEADERS[1]) or head[4] != _key(LEDGER_HEADERS[4]):
+                logger.warning("🔄 «%s»: sarlavha o'zgargan — solishtirilmadi", title)
+                continue
+            hit = self._assign(values, entries)
+            self._pair_edited(values, entries, hit)
+            lost = [e for e in entries if e.id not in hit and e.sheet_row]
+            if len(lost) > 5 and len(lost) > len(hit):
+                logger.warning("🔄 «%s»: %d ta yozuv varaqda topilmadi — xavfsizlik uchun o'chirilmadi", title,
+                               len(lost))
+                lost = []
+            gone += lost
+            for e in entries:
+                r = hit.get(e.id)
+                if r is None:
+                    continue
+                if r != e.sheet_row:
+                    rows.append((e.id, r))
+                fields = self._row_changes(values[r - 1], e)
+                if fields:
+                    changed.append((e, fields))
+        return gone, changed, rows
+
+    def _pair_edited(self, values: List[List[Any]], entries: List["DebtEntry"], hit: Dict[int, int]) -> None:
+        """Summasi yoki do'koni qo'lda o'zgartirilgan qator «o'chirilgan» hisoblanmasin: sana, do'kon, izoh, summa —
+        to'rttadan kamida uchtasi (o'sha qator raqamida ikkitasi) mos kelsa, bu o'sha yozuv."""
+        free = {i + 1: row for i, row in enumerate(values)
+                if i > 0 and i + 1 not in hit.values() and len(row) > 4 and _key(row[1])
+                and not str(row[2]).startswith(CARRY_DESC)}
+        for e in entries:
+            if e.id in hit or not e.sheet_row:
+                continue
+            best = None
+            for r, row in free.items():
+                score = ((self._cell_day(row[0]) == e.day) + (_key(row[1]) == _key(e.store))
+                         + (_key(row[2]) == _key(e.description))
+                         + (abs(self._num(row[3]) - e.purchase) < 0.01 and abs(self._num(row[4]) - e.paid) < 0.01))
+                rank = (score, r == e.sheet_row, -abs(r - e.sheet_row))
+                if (score >= 3 or (score == 2 and r == e.sheet_row)) and (best is None or rank > best[0]):
+                    best = (rank, r)
+            if best is not None:
+                hit[e.id] = best[1]
+                free.pop(best[1])
+
+    def _row_changes(self, row: List[Any], e: "DebtEntry") -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        day, store, desc = self._cell_day(row[0]), str(row[1]).strip(), str(row[2]).strip()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and day != e.day:
+            out["day"] = day
+        if store and _key(store) != _key(e.store):
+            out["store"] = store
+        if desc and _key(desc) != _key(e.description):
+            out["description"] = desc
+        purchase, paid = self._num(row[3]), self._num(row[4])
+        if (purchase > 0.009 or paid > 0.009) and (abs(purchase - e.purchase) >= 0.01 or abs(paid - e.paid) >= 0.01):
+            out.update(purchase=purchase, paid=paid)
+        return out
 
     # ---------------- amallar ----------------
     async def canonical_store(self, name: str, new_store: bool = False) -> str:
@@ -1250,6 +1362,32 @@ class SupplierDebtService:
         await self._dir_sync("add", name)
         cache_bus.invalidate_all()
         return name
+
+    async def create_store(self, raw: str) -> Tuple[str, bool]:
+        """«➕ Yangi do'kon»: (saqlangan nom, avval bor edimi). Katta-kichik harf yoki lotin / kirill farqi bilan
+        yozilgan mavjud do'kon o'sha nomida qoladi (nusxa ochilmaydi). Yangi nom — SQLite reyestri + Справочник
+        «Поставщики» (navbat orqali Google Sheets ga); tugmalarda yuqorida turadi. ("", False) — nom yaroqsiz."""
+        from app.services.resolve import FOOD_STORE, is_food
+        from app.services.store_resolver import EXACT, clean_name, store_key
+        from app.services.warehouse import SUPPLIER, is_no_store
+        name = clean_name(raw)
+        if not store_key(name) or not re.search(r"[^\W\d_]", name) or is_no_store(name):
+            return "", False
+        if is_food(name):
+            return FOOD_STORE, True
+        await self.ensure()
+        m = await self.match_store(name)                     # taxalluslar: «Mobaks» -> «Мобах»
+        found = m.canonical if m.level == EXACT else None
+        if found is None:
+            known = await self.stores()
+            wh = getattr(self, "warehouse", None)
+            if wh is not None and hasattr(wh, "known_names"):
+                known += await wh.known_names(SUPPLIER)
+            k = store_key(name)
+            found = next((s for s in known if store_key(s) == k), None)
+        name = await self.register_store(found or name)
+        await self._touch_store(name)
+        return name, found is not None
 
     async def _dir_sync(self, action: str, name: str, new: str = "") -> None:
         wh = getattr(self, "warehouse", None)

@@ -16,7 +16,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.config import Settings
 from app.core.permissions import Permission, Role, has_permission
-from app.handlers.ai_confirm import (WR, PaySt, _ensure_product, _low_alert, _msg_of, _no_tags, _sync_days,
+from app.handlers.ai_confirm import (WR, PaySt, StoreSt, _ensure_product, _low_alert, _msg_of, _no_tags, _sync_days,
                                      after_inflow, allowed, arrival_report, record_ledger, tx_key, was_cash_kb)
 from app.keyboards import pay as PAY
 from app.keyboards.callbacks import MvCb
@@ -77,6 +77,7 @@ def keyboard(t: Dict[str, str], batch: MB.Batch, products: Dict[str, Any]) -> In
     elif step == "store":
         rows = grid([btn(("➕ " if o.get("new") else "") + str(o["name"]), "store", i)
                      for i, o in enumerate(batch.store_opts)])
+        rows.append([btn(t["wh_btn_new_supplier"], "storenew")])
     elif step == "pay":
         def cb(action: str, i: int = 0) -> str:
             return MvCb(b=batch.id, a=f"p{action}", i=i).pack()
@@ -209,6 +210,15 @@ async def on_move(callback: CallbackQuery, callback_data: MvCb, t: Dict[str, str
             batch.who = batch.who_opts[i]
         elif a == "newwho" and step == "who" and batch.who_new:
             batch.who = batch.who_new
+        elif a == "storenew" and step == "store" and state is not None:
+            await state.set_state(StoreSt.name)
+            await state.set_data({"store": {"b": batch.id, "msg": _msg_of(callback.message)}})
+            await callback.answer()
+            kb = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text=t["pc_btn_back"], callback_data=MvCb(b=batch.id, a="storeback").pack()),
+                InlineKeyboardButton(text=t["ai_btn_no"], callback_data=MvCb(b=batch.id, a="no").pack())]])
+            await callback.message.edit_text(t["st_new_prompt"], reply_markup=kb)
+            return
         elif a == "store" and step == "store" and 0 <= i < len(batch.store_opts):
             option = batch.store_opts[i]
             for draft in batch.store_needed():
@@ -256,6 +266,19 @@ def _apply(batch: MB.Batch, chosen: Tuple[str, str, str]) -> None:
             PC.apply_credit(draft, name)
         else:
             PC.apply_paid(draft, method, name)
+
+
+async def typed_store(message: Message, t: Dict[str, str], user: User, batch_id: str, name: str, warehouse=None,
+                      debts=None) -> None:
+    """➕ Yangi do'kon yozildi: paketdagi do'konsiz qatorlarga qo'yiladi, karta davom etadi."""
+    batch = MB.get(batch_id)
+    if batch is None or batch.user_id != user.id:
+        await message.answer(t["ai_draft_expired"])
+        return
+    for draft in batch.store_needed():
+        await PC.set_store(draft, name, debts)
+    batch.store_opts = []
+    await send_batch(message, t, batch, warehouse)
 
 
 async def typed_name(message: Message, t: Dict[str, str], user: User, info: Dict[str, Any], name: str,

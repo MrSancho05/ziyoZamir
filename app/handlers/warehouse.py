@@ -23,7 +23,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import BaseFilter, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.config import Settings
 from app.core.permissions import Permission, Role, has_permission
@@ -1025,6 +1025,8 @@ async def _ask_who(target: Message, t: Dict[str, str], state: FSMContext, wareho
     kind = _who_kind(flow)
     limit = 6 if kind == SUPPLIER else 12
     cur = data.get("cur") or {}
+    if data.get("new_store"):
+        await state.update_data(new_store=False)
     try:
         top = await warehouse.top_names(kind, limit=limit)
         last = await warehouse.last_supplier(cur.get("name", "")) if kind == SUPPLIER else None
@@ -1033,11 +1035,12 @@ async def _ask_who(target: Message, t: Dict[str, str], state: FSMContext, wareho
         top, last = [], None
     if kind == SUPPLIER:                                     # qarz daftaridagi do'konlar ham 1 bosishda
         try:
-            known = await getattr(warehouse, "debts", None).stores()
+            debts = getattr(warehouse, "debts", None)
+            known = await (debts.ordered_stores() if hasattr(debts, "ordered_stores") else debts.stores())
             top = top[:4] + [s for s in known if not is_food(s)]
         except Exception:
             logger.debug("Do'konlar ro'yxatini o'qib bo'lmadi", exc_info=True)
-        limit = 8
+        limit = 24                                           # hamma do'kon — yangi qo'shilgani ham 1 bosishda
     # shu kartada oxirgi tanlangani, so'ng shu tovar oxirgi marta kelgan do'kon birinchi turadi
     recent = [it["who"] for it in reversed(data.get("cart", [])) if it.get("who") and not is_no_store(it["who"])]
     names = list({n.casefold(): n for n in reversed(recent + ([last] if last else []) + top)}.values())[::-1][:limit]
@@ -1064,9 +1067,22 @@ async def no_store(callback: CallbackQuery, callback_data: WhCb, t: Dict[str, st
 @router.callback_query(WhSt.who, WhCb.filter(F.a == "whonew"))
 async def who_new(callback: CallbackQuery, t: Dict[str, str], state: FSMContext) -> None:
     flow = (await state.get_data()).get("flow", FLOW_IN)
-    key = "wh_who_text_supplier" if _who_kind(flow) == SUPPLIER else "wh_who_text_recipient"
-    await _show(callback.message, t[key], kb.cancel_kb(t), True)
+    if _who_kind(flow) == SUPPLIER:
+        await state.update_data(new_store=True)
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=t["pc_btn_back"], callback_data=WhCb(a="whoback").pack()),
+            InlineKeyboardButton(text=t["wh_btn_cancel"], callback_data=WhCb(a="cancel").pack())]])
+        await _show(callback.message, t["st_new_prompt"], markup, True)
+    else:
+        await _show(callback.message, t["wh_who_text_recipient"], kb.cancel_kb(t), True)
     await callback.answer()
+
+
+@router.callback_query(WhSt.who, WhCb.filter(F.a == "whoback"))
+async def who_back(callback: CallbackQuery, t: Dict[str, str], state: FSMContext,
+                   warehouse: WarehouseService) -> None:
+    await callback.answer()
+    await _ask_who(callback.message, t, state, warehouse, edit=True)
 
 
 @router.callback_query(WhSt.who, WhCb.filter(F.a == "who"))
@@ -1086,9 +1102,21 @@ async def who_text(message: Message, t: Dict[str, str], state: FSMContext,
     name = clean_text(message.text, 60)
     if not name:
         return
-    flow = (await state.get_data()).get("flow", FLOW_IN)
+    data = await state.get_data()
+    flow = data.get("flow", FLOW_IN)
     if flow == FLOW_IN and is_no_store(name):
         await _set_who(message, t, state, warehouse, NO_STORE, edit=False)
+        return
+    debts = getattr(warehouse, "debts", None)
+    if data.get("new_store") and hasattr(debts, "create_store"):      # «➕ Yangi do'kon» dan keyin
+        name, existed = await debts.create_store(message.text)
+        if not name:
+            await message.answer(t["st_new_bad"])
+            return
+        await state.update_data(new_store=False)
+        if existed:
+            await message.answer(t["st_new_exists"].format(store=escape(name)))
+        await _set_who(message, t, state, warehouse, name, edit=False)
         return
     try:
         from app.services.arrival_debt import tracked_store

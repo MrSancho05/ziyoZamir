@@ -31,9 +31,10 @@ from app.config import Settings
 from app.core.permissions import Permission, has_permission
 from app.handlers.warehouse import _reconcile_unpriced, _resolve_unpriced, _send_low_alert, _track_inflow
 from app.keyboards import pay as PAY
-from app.keyboards.callbacks import AiBatchCb, AiCb, AiPayCb, AiPickCb, AiStCb
+from app.keyboards.callbacks import AiBatchCb, AiCb, AiPayCb, AiPickCb, AiStCb, RowCb
 from app.locales.texts import get_texts
 from app.models import User
+from app.utils.formatting import format_qty
 from app.services import cache_bus, payment_actors as PA, purchase_card as PC
 from app.services.drafts import DRAFTS, Draft
 from app.services.warehouse import (ADJ_IN_NOTE, ADJ_OUT_NOTE, RECIPIENT, DuplicateError, InflowItem,
@@ -52,6 +53,7 @@ D = Permission.MANAGE_DEBTS        # 👔 Boss + 🛠 Admin: 🏪 Do'kon / 💳 
 U = Permission.MANAGE_USERS        # 🛠 Admin: 👥 xodimlar
 KIND_PERMISSION = {
     "inflow": WR, "outflow": Permission.MAKE_OUTFLOW, "product": W, "adjust": W, "price": W, "other": W,
+    "del_choose": W,
     "del_in": W, "del_out": W, "edit_in": W, "edit_out": W, "del_other": W, "edit_other": W,
     "rename": W, "del_product": W, "dir_add": W, "dir_del": W, "shop": E, "clear_shop": E,
     "attendance": Permission.MARK_ATTENDANCE, "debt_purchase": WR, "debt_pay": Permission.MANAGE_DEBTS,
@@ -96,6 +98,13 @@ def confirm_kb(t: Dict[str, str], draft_id: str, notify_boss: bool = True) -> In
 
 class PaySt(StatesGroup):
     name = State()                      # ➕ yangi «qarz kimga» / «pulni kim berdi» nomi yozilmoqda
+
+
+class StoreSt(StatesGroup):
+    name = State()                      # ➕ yangi do'kon nomi yozilmoqda (qoralama yoki paket kartasi)
+
+
+NEW_STORE, STORE_BACK = -2, -3          # AiStCb.i: ➕ yangi do'kon / yozishdan tugmalarga qaytish
 
 
 def _cb(target: str, batch: int = 0):
@@ -161,6 +170,8 @@ def store_ask_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
         if len(rows[-1]) == 2:
             rows.append([])
         rows[-1].append(InlineKeyboardButton(text=label[:40], callback_data=AiStCb(d=draft.id, i=i).pack()))
+    rows.append([InlineKeyboardButton(text=t["wh_btn_new_supplier"],
+                                      callback_data=AiStCb(d=draft.id, i=NEW_STORE).pack())])
     last = [InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiCb(a="no", d=draft.id).pack())]
     if not PC.needs_store(draft):
         last.insert(0, InlineKeyboardButton(text=t["pc_btn_back"], callback_data=AiStCb(d=draft.id, i=-1).pack()))
@@ -168,6 +179,11 @@ def store_ask_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
 
 
 def draft_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
+    if draft.kind == "del_choose":                  # 🗑 qaysi yozuv: sana · miqdor · summa · do'kon
+        rows = [[InlineKeyboardButton(text=c["label"][:60], callback_data=RowCb(d=draft.id, i=i).pack())]
+                for i, c in enumerate(draft.payload["choices"])]
+        rows.append([InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiCb(a="no", d=draft.id).pack())])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
     if draft.ask_store or PC.needs_store(draft):
         return store_ask_kb(t, draft)
     if draft.payload.get("future_iso"):             # 📅 kelajak sana: faqat «bugun bilan» yoki «bekor»
@@ -197,7 +213,7 @@ def card_text(t: Dict[str, str], draft: Draft) -> str:
             return f"{t['pc_ask_store']}\n📦 {PC.product_line(t, draft)}"
         draft.card = PC.render(t, draft)
         return draft.card + _question(t, draft)
-    if draft.kind == "outflow":
+    if draft.kind in ("outflow", "del_choose"):
         return draft.card
     from app.services import test_mode
     on = draft.payload.get("notify_boss", True) is not False
@@ -1230,9 +1246,34 @@ def _msg_of(message: Any) -> Optional[Tuple[int, int]]:
     return (chat, mid) if isinstance(chat, int) and isinstance(mid, int) else None
 
 
+@router.callback_query(RowCb.filter())
+async def on_row(callback: CallbackQuery, callback_data: RowCb, t: Dict[str, str], user: User, warehouse=None,
+                 ai_agent=None) -> None:
+    """🗑 Tanlangan yozuv — endi oddiy «o'chirishni tasdiqlang» kartasi."""
+    draft = (getattr(ai_agent, "drafts", None) or DRAFTS).get(callback_data.d)
+    if draft is None or draft.kind != "del_choose" or not 0 <= callback_data.i < len(draft.payload["choices"]):
+        await callback.answer(t["ai_draft_expired"], show_alert=True)
+        return
+    if draft.user_id != user.id:
+        await callback.answer(t["ai_draft_foreign"], show_alert=True)
+        return
+    choice = draft.payload["choices"][callback_data.i]
+    if choice["kind"] == "del_in" and warehouse is not None:     # o'chirish qoldiqni manfiy qilmasin
+        product = await warehouse.product(choice["name"], force=True)
+        if product is not None and product.stock - choice["qty"] < -1e-9:
+            await callback.answer(t["ai_del_negative"].format(stock=format_qty(product.stock, " ", 2)),
+                                  show_alert=True)
+            return
+    await callback.answer()
+    keep = {k: draft.payload[k] for k in ("notify_boss", "deferred") if k in draft.payload}
+    draft.kind, draft.card = choice["kind"], choice["card"]
+    draft.payload = dict(keep, expect=choice["expect"], name=choice["name"])
+    await _redraw(callback, t, draft)
+
+
 @router.callback_query(AiStCb.filter())
 async def on_store(callback: CallbackQuery, callback_data: AiStCb, t: Dict[str, str], user: User, ai_agent=None,
-                   debts=None) -> None:
+                   debts=None, state: Optional[FSMContext] = None) -> None:
     """🏪 Do'kon tanlandi: FAQAT do'kon almashadi — mahsulot, miqdor, narx, sana saqlanadi."""
     draft = (getattr(ai_agent, "drafts", None) or DRAFTS).get(callback_data.d)
     if draft is None or not PC.is_purchase(draft) or callback_data.i >= len(draft.store_opts):
@@ -1242,7 +1283,19 @@ async def on_store(callback: CallbackQuery, callback_data: AiStCb, t: Dict[str, 
         await callback.answer(t["ai_draft_foreign"], show_alert=True)
         return
     await callback.answer()
-    if callback_data.i < 0:
+    if state is not None and await state.get_state() == StoreSt.name.state:
+        await state.clear()                              # boshqa tugma bosildi — nom endi kutilmaydi
+    if callback_data.i == NEW_STORE and state is not None:
+        await state.set_state(StoreSt.name)
+        await state.set_data({"store": {"d": draft.id, "msg": _msg_of(callback.message)}})
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text=t["pc_btn_back"], callback_data=AiStCb(d=draft.id, i=STORE_BACK).pack()),
+            InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiCb(a="no", d=draft.id).pack())]])
+        await callback.message.edit_text(t["st_new_prompt"], reply_markup=kb)
+        return
+    if callback_data.i == STORE_BACK:
+        pass                                             # karta avvalgi holatida qayta chiziladi
+    elif callback_data.i < 0:
         draft.ask_store = PC.needs_store(draft)
     else:
         o = draft.store_opts[callback_data.i]
@@ -1477,6 +1530,36 @@ async def _pick_product(callback: CallbackQuery, t: Dict[str, str], draft: Draft
     await _redraw(callback, t, draft)
 
 
+@router.message(StoreSt.name, F.text)
+async def store_name_text(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse=None,
+                          ai_agent=None, debts=None, bot: Optional[Bot] = None) -> None:
+    """➕ Yangi do'kon nomi yozildi: doimiy saqlanadi va boshlangan kirim shu do'kon bilan davom etadi."""
+    from app.locales.texts import menu_texts
+    info = (await state.get_data()).get("store") or {}
+    batch_id = info.get("b")
+    draft = None if batch_id else (getattr(ai_agent, "drafts", None) or DRAFTS).get(str(info.get("d")))
+    stale = not batch_id and (draft is None or draft.user_id != user.id)
+    if message.text.startswith("/") or message.text in menu_texts() or debts is None or stale:
+        await state.clear()
+        raise SkipHandler
+    name, existed = await debts.create_store(message.text)
+    if not name:
+        await message.answer(t["st_new_bad"])
+        return
+    await state.clear()
+    if info.get("msg"):                                  # eski karta tugmalari olinadi — bitta faol karta
+        await _drop_kb(bot or message.bot, tuple(info["msg"]))
+    if existed:
+        await message.answer(t["st_new_exists"].format(store=escape(name)))
+    if batch_id:
+        from app.handlers import move_batch
+        await move_batch.typed_store(message, t, user, batch_id, name, warehouse=warehouse, debts=debts)
+        return
+    await PC.set_store(draft, name, debts)
+    sent = await message.answer(card_text(t, draft), reply_markup=draft_kb(t, draft))
+    draft.msg = _msg_of(sent)
+
+
 @router.message(PaySt.name, F.text)
 async def pay_name_text(message: Message, t: Dict[str, str], user: User, state: FSMContext, warehouse=None,
                         flows=None, shop=None, pending=None, settings: Optional[Settings] = None,
@@ -1704,6 +1787,9 @@ async def _run_batch(target: Message, batch_id: str, approve: bool, t: Dict[str,
                 store.take(draft_id)
                 await _edit_card(bot, chat_id, message_id, f"{draft.card}\n\n{t['ai_cancelled']}")
                 done += 1
+                continue
+            if draft.kind == "del_choose":                 # 🗑 avval qaysi yozuv ekani o'z kartasida tanlanadi
+                problems.append(_problem(draft, t["ai_del_pick_first"]))
                 continue
             if draft.payload.get("future_iso") or PC.needs_store(draft):     # 🏪 do'koni tanlanmagan / 📅 kelajak sana — faqat o'z kartasidagi tugma bilan
                 why = t["ai_batch_need_store" if PC.needs_store(draft) else "ai_batch_future"]

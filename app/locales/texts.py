@@ -3971,6 +3971,34 @@ for _lang, _new in {
 }.items():
     TEXTS[_lang].update(_new)
 
+TEXTS["uz"].update({
+    "st_new_prompt": "✍️ <b>Yangi do'kon nomini yozing:</b>",
+    "st_new_bad": "⚠️ Do'kon nomini harflar bilan yozing.",
+    "st_new_exists": "🏪 Bunday do'kon bor — «{store}» tanlandi.",
+})
+TEXTS["ru"].update({
+    "st_new_prompt": "✍️ <b>Напишите название нового магазина:</b>",
+    "st_new_bad": "⚠️ Напишите название магазина буквами.",
+    "st_new_exists": "🏪 Такой магазин есть — выбран «{store}».",
+})
+
+TEXTS["uz"].update({
+    "ai_no_today_in": "📭 Bugun uchun mos kirim topilmadi (ehtimol Google Sheets'dan allaqachon o'chirilgan).",
+    "ai_no_today_out": "📭 Bugun uchun mos chiqim topilmadi (ehtimol Google Sheets'dan allaqachon o'chirilgan).",
+    "ai_no_today": "📭 Bugun uchun mos yozuv topilmadi (ehtimol Google Sheets'dan allaqachon o'chirilgan).",
+    "ai_pick_row": "🔎 <b>Qaysi yozuvni o'chiramiz?</b> «{name}»",
+    "ai_del_pick_first": "avval qaysi yozuv ekanini tanlang",
+    "ai_del_negative": "⛔ O'chirib bo'lmaydi: omborda atigi {stock} qolgan.",
+})
+TEXTS["ru"].update({
+    "ai_no_today_in": "📭 Подходящий приход за сегодня не найден (возможно, уже удалён в Google Sheets).",
+    "ai_no_today_out": "📭 Подходящий расход за сегодня не найден (возможно, уже удалён в Google Sheets).",
+    "ai_no_today": "📭 Подходящая запись за сегодня не найдена (возможно, уже удалена в Google Sheets).",
+    "ai_pick_row": "🔎 <b>Какую запись удалить?</b> «{name}»",
+    "ai_del_pick_first": "сначала выберите запись",
+    "ai_del_negative": "⛔ Удалить нельзя: на складе всего {stock}.",
+})
+
 TEXTS["cyrl"] = {k: (_to_cyrl(v) if isinstance(v, str) else v) for k, v in TEXTS["uz"].items()}
 TEXTS["cyrl"].update({
     "lang_code": "cyrl",

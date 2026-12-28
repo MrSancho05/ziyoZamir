@@ -142,7 +142,7 @@ def who_kb(t: Dict[str, str], names: Sequence[str], new_label: str, stores: bool
     """stores=True (➕ Kirim): + 💵 Naqd (do'konsiz) va ⏭ Keyinroq."""
     buttons = [_b(_short(n, 24), "who", i) for i, n in enumerate(names)]
     extra = [[_b(t["wh_btn_no_store"], "nostore")], [_b(t["wh_btn_store_later"], "wholater")]] if stores else []
-    return grid(buttons, extra + [[_b(new_label, "whonew")], cancel_row(t)])
+    return grid(buttons, [[_b(new_label, "whonew")]] + extra + [cancel_row(t)])      # ➕ — do'konlar ostida
 
 
 def purpose_kb(t: Dict[str, str], recent: Sequence[str]) -> InlineKeyboardMarkup:

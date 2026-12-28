@@ -347,7 +347,7 @@ def as_store_name(text: Any) -> str:
     return raw if 0 < len(raw.split()) <= 4 and not _NOT_STORE.search(raw.lower()) else ""
 
 
-async def store_options(debts, warehouse, product: str = "", limit: int = 8) -> List[Dict[str, Any]]:
+async def store_options(debts, warehouse, product: str = "", limit: int = 24) -> List[Dict[str, Any]]:
     """Tugmalar: shu tovarning oxirgi do'koni -> oxirgi ishlatilgan / standart do'konlar -> yetkazib beruvchilar."""
     from app.services.store_resolver import store_key
     from app.services.warehouse import SUPPLIER

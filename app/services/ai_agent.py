@@ -285,6 +285,10 @@ class Ctx:
     picks: List[Dict[str, Any]] = field(default_factory=lambda: [])  # 👆 1 bosishli tanlov (masalan, oluvchi usta)
     said_day: str = ""                                              # 📅 matnda aniq aytilgan YAGONA sana (ISO)
     said_cash: bool = False                                         # 💵 matnda «naqdga», «to'langan», «qarzga emas»
+    text: str = ""                                                  # yozilgan buyruq matni (ovozda — bo'sh)
+    only_today: bool = False                                        # «bugungi ...» — eski yozuvga o'tilmaydi
+    find_day: str = ""                                              # find_entries ga berilgan aniq sana (ISO)
+    notice: str = ""                                                # javob o'rniga aynan shu matn chiqadi
 
 
 @dataclass
@@ -296,6 +300,15 @@ class Tool:
     allow: Callable[[Optional[Role]], bool]
     run: Callable[..., Awaitable[Any]]
     write: bool = False
+
+
+_TODAY_WORD = re.compile(r"\b(?:bugun|бугун|сегодня)\w*", re.IGNORECASE)
+_PAST_WORD = re.compile(r"\b(?:kecha|кеча|вчера)\w*", re.IGNORECASE)
+_CHANGE_WORD = re.compile(r"o['‘’`ʻ]?chir|ўчир|удал|убер|tuzat|o['‘’`ʻ]?zgartir|тузат|ўзгартир|измени|исправ", re.IGNORECASE)
+
+
+def says_today(text: str) -> bool:
+    return bool(_TODAY_WORD.search(text or "")) and not _PAST_WORD.search(text or "")
 
 
 def _falsy(v: Any) -> bool:
@@ -1512,11 +1525,24 @@ class AIAgent:
             rows = [r for r in rows if q and (q in normalize(r.description) or q in normalize(r.category))] or rows
         return sorted(rows, key=lambda r: (r.day, r.row), reverse=True)
 
+    def _no_today(self, ctx: Ctx, kind: str) -> str:
+        key = {"inflow": "ai_no_today_in", "outflow": "ai_no_today_out"}.get(kind, "ai_no_today")
+        return get_texts(ctx.lang)[key]
+
     async def _t_find(self, ctx: Ctx, kind: str = "", product: str = "", date: str = "") -> Any:
         day = self._parse_day(date, None)
         kind = (kind or "").strip().lower()
+        if ctx.only_today or day == self.today():
+            day, ctx.only_today = self.today(), True      # keyingi qidiruv ham eski sanaga o'tmaydi
+        elif day is not None:
+            ctx.find_day = day.isoformat()
         if kind in ("inflow", "outflow"):
             entries = await self._entries(kind, product, day)
+            if not entries and ctx.only_today:
+                message = self._no_today(ctx, kind)
+                if _CHANGE_WORD.search(ctx.text):
+                    ctx.notice = message
+                return {"kind": kind, "count": 0, "entries": [], "message": message}
             return {"kind": kind, "count": len(entries), "entries": [self._entry_json(e, ctx.lang) for e in entries]}
         if kind == "other":
             rows = (await self._other_rows(product, day))[:10]
@@ -1862,6 +1888,9 @@ class AIAgent:
             e = await self._find_entry(kind, row)
             if e is None:
                 return {"error": "row not found — call find_entries again"}
+            if ctx.only_today and nd is None and e.day != self.today():
+                ctx.notice = self._no_today(ctx, kind)
+                return {"error": "not_today", "message": ctx.notice}
             q = _num(quantity)
             if q is not None:
                 if q <= 0:
@@ -1940,18 +1969,26 @@ class AIAgent:
             e = await self._find_entry(kind, row)
             if e is None:
                 return {"error": "row not found — call find_entries again"}
-            if kind == "inflow":                              # kirimni o'chirish qoldiqni manfiy qilmasin
+            rows = await self._delete_candidates(ctx, kind, e)
+            if not rows:                                      # «bugungi» so'ralgan, bugun bunday yozuv yo'q
+                ctx.notice = self._no_today(ctx, kind)
+                return {"error": "not_today", "message": ctx.notice}
+            e = rows[0]
+            if len(rows) == 1 and kind == "inflow":           # kirimni o'chirish qoldiqni manfiy qilmasin
                 p = await self._wh.product(e.name, force=True)
                 if p is not None and p.stock - e.qty < -1e-9:
                     return {"error": "insufficient_stock", "stock": _r(p.stock), "unit": p.unit, "message": _neg(ctx.lang, e.name, p.stock, p.unit, e.qty)}
-            cur = t["es_cur"]
-            card = t["ai_d_del_in" if kind == "inflow" else "ai_d_del_out"].format(
-                date=e.day.strftime("%d.%m.%Y") if e.day else "—", row=e.row, name=pn(ctx.lang, e.name),
-                qty=_n(e.qty), unit=pu(ctx.lang, e.unit), party=_esc(e.party or "—"),
-                purpose=_esc(e.purpose or "—"),
-                price=f"{format_uzs(e.price)}" if e.price else t["wh_price_later_mark"])
-            return self._draft(ctx, "del_in" if kind == "inflow" else "del_out",
-                               {"expect": e.expect(), "name": e.name}, card)
+            real = "del_in" if kind == "inflow" else "del_out"
+            choices = [self._delete_choice(ctx, real, x) for x in rows]
+            if len(choices) == 1:
+                return self._draft(ctx, real, {"expect": e.expect(), "name": e.name}, choices[0]["card"])
+            # bir nechta mos yozuv — sana, miqdor, summa, do'kon tugmalari: aynan kerakligi tanlanadi
+            out = self._draft(ctx, real, {"name": e.name},
+                              t["ai_pick_row"].format(name=_esc(pn(ctx.lang, e.name))))
+            if "error" not in out:
+                ctx.drafts[-1].kind = "del_choose"
+                ctx.drafts[-1].payload["choices"] = choices
+            return out
         if kind == "other":
             rows = await self._other_rows()
             r = next((x for x in rows if x.row == int(_num(row) or 0)), None)
@@ -1977,6 +2014,39 @@ class AIAgent:
             return self._draft(ctx, "clear_shop", {"iso": d.isoformat(), "old": old, "audit": sent,
                                                    "reason": reason}, card)
         return {"error": "kind must be inflow | outflow | other | shop"}
+
+    async def _delete_candidates(self, ctx: Ctx, kind: str, chosen) -> list:
+        """O'chirishga mos yozuvlar: bugungilar birinchi, keyin eng yangi sana, katta qator. Aytilgan sana / miqdor
+        bilan toraytiriladi; «bugun» deyilgan bo'lsa eski yozuv hech qachon qaytmaydi."""
+        from app.utils.date_text import strip_day
+        rows = await self._wh.flow_entries("in" if kind == "inflow" else "out", "", None, limit=100000)
+        same = [x for x in rows if _key_eq(x.name, chosen.name)]          # sana, qator bo'yicha yangisi birinchi
+        day = ctx.find_day or ctx.said_day
+        if ctx.only_today:
+            same = [x for x in same if x.day == self.today()]
+        elif day:
+            same = [x for x in same if x.day and x.day.isoformat() == day] or same
+        else:
+            today = [x for x in same if x.day == self.today()]
+            if today:                                  # model eski qatorni ko'rsatsa ham bugungisi birinchi
+                same = today + ([chosen] if chosen.day != self.today() else [])
+        said = {float(n.replace(",", ".")) for n in re.findall(r"(?<![\w.,])\d+(?:[.,]\d+)?(?![\w.,])",
+                                                             strip_day(ctx.text, self.today()))} if ctx.text else set()
+        same = [x for x in same if x.qty in said] or same
+        return same[:6]
+
+    def _delete_choice(self, ctx: Ctx, real: str, e) -> Dict[str, Any]:
+        t = get_texts(ctx.lang)
+        day = e.day.strftime("%d.%m.%Y") if e.day else "—"
+        card = t["ai_d_del_in" if real == "del_in" else "ai_d_del_out"].format(
+            date=day, row=e.row, name=pn(ctx.lang, e.name), qty=_n(e.qty), unit=pu(ctx.lang, e.unit),
+            party=_esc(e.party or "—"), purpose=_esc(e.purpose or "—"),
+            price=f"{format_uzs(e.price)}" if e.price else t["wh_price_later_mark"])
+        total = e.total or (e.qty * e.price if e.price else 0)
+        label = [f"📅 {day[:5]}", f"{_n(e.qty)} {pu(ctx.lang, e.unit) if e.unit else ''}".strip(),
+                 format_uzs(total) if total else "", e.party or ""]
+        return {"kind": real, "expect": e.expect(), "name": e.name, "qty": e.qty, "card": card,
+                "label": " · ".join(x for x in label if x)}
 
     async def _w_product(self, ctx: Ctx, name: str = "", category: str = "", unit: str = "", min_stock: Any = None,
                          pack: Any = None) -> Any:
@@ -3650,7 +3720,11 @@ class AIAgent:
                       "-> draft_manage_user; "
                       "remove a store completely -> delete_supplier_store («Akfa do'konini tizimdan butunlay o'chir»). "
                       "«kecha» = yesterday's date. If several entries match, show them with # and ask which one. To edit or delete: call find_entries "
-                      "first, then use the exact `row`; if several rows match, ask which one. For compound commands "
+                      "first, then use the exact `row`; today's and the newest rows first. If the user says today / "
+                      "«bugungi», pass date=today to find_entries and never offer an older row. To delete, call "
+                      "draft_delete_entry with the newest matching row — the bot itself shows buttons when several "
+                      "rows match. Questions about what came in / went out / is in stock: ALWAYS call a tool in this "
+                      "turn, never answer from chat history (rows can be removed in Google Sheets). For compound commands "
                       "call all the draft tools at once in one response (one draft per item). " + common)
         return (
             "You are the voice & text assistant of the «Ziyo Zamir MCHJ» furniture factory Telegram bot. "
@@ -3831,7 +3905,8 @@ class AIAgent:
     async def _ask(self, user_id, role, lang, text, audio, image, image_mime, name, on_wait, master_name,
                    audio_mime, voice) -> AgentReply:
         from google.genai import types
-        from app.services import sheet_sync
+        from app.services import sheet_sync, sheets_reconcile
+        await sheets_reconcile.reconcile_from_sheets(ttl=sheets_reconcile.TTL)   # 🔄 o'chirilgan qator ko'rinmasin
         await sheet_sync.ensure_fresh()                  # 🔄 AI kontekstidan oldin: jadvaldagi qo'lda tahrirlar
         ctx = Ctx(user_id, role, lang, name, master_name=master_name or "")
         parts = []
@@ -3848,6 +3923,7 @@ class AIAgent:
             day = mentioned_day(text, self.today())
             ctx.said_day = day.isoformat() if day else ""
             ctx.said_cash = PC.said_cash(text)
+            ctx.text, ctx.only_today = text, says_today(text)
         hint = self._hint(text, role, await self._store_names()) if text and not audio else ""
         if hint:
             prompt += "\n" + hint                    # ⚡ qisqa (1–4 so'zli) buyruq: aniq vosita taklifi
@@ -3923,6 +3999,8 @@ class AIAgent:
                 answer = to_telegram_html(answer)
         else:
             answer = to_telegram_html(answer)
+        if ctx.notice and not ctx.drafts:          # «bugun ... topilmadi» — model o'zicha boshqa qator taklif qilmaydi
+            answer, unclear = _esc(ctx.notice), False
         if batch is not None:
             answer = ""
         elif not answer:                            # karta tayyor — ortiqcha matnsiz (tugmalari o'zi tushunarli)

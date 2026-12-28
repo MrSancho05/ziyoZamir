@@ -225,6 +225,7 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
 
 # ---------------- 🏪 Do'kon qarzi / ✅ Qarz yopish (tugmalar: Boss, Admin, Sklad) ----------------
 class DebtSt(StatesGroup):
+    new_store = State()      # ➕ «Do'kon qarzi» ro'yxatidan yangi do'kon nomi
     amount = State()
     pay = State()            # 💵 do'kon kartasidan to'lov summasi
 
@@ -275,8 +276,43 @@ async def debt_ops_pick(callback: CallbackQuery, callback_data: MnCb, t: Dict[st
     rows = [[InlineKeyboardButton(text=(f"🏪 {b.store} — {_n(b.debt)}" if b.debt > 0.009 else f"🏪 {b.store}")[:60],
                                   callback_data=MnCb(a=callback_data.a + "s", i=i).pack())]
             for i, b in enumerate(bals[:40])]
+    if callback_data.a == "dp":                       # yangi do'kondan xarid ham shu yerdan
+        rows.append([InlineKeyboardButton(text=t["wh_btn_new_supplier"], callback_data=MnCb(a="dpn").pack())])
     rows.append([do(t["back"], "debts")])
     await _swap(callback.message, t["dm_pick_store"], InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.callback_query(MnCb.filter(F.a == "dpn"))
+async def debt_new_store(callback: CallbackQuery, t: Dict[str, str], user: User, state: FSMContext,
+                         debts=None) -> None:
+    if not has_permission(user.role, Permission.RECORD_OPS) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    await callback.answer()
+    await state.clear()
+    await state.set_state(DebtSt.new_store)
+    await _swap(callback.message, t["st_new_prompt"], InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=t["back"], callback_data=MnCb(a="dp").pack()), do(t["wh_btn_cancel"], "debts")]]))
+
+
+@router.message(DebtSt.new_store, F.text)
+async def debt_new_store_name(message: Message, t: Dict[str, str], user: User, state: FSMContext, debts=None) -> None:
+    from aiogram.dispatcher.event.bases import SkipHandler
+    from app.locales.texts import menu_texts
+    if message.text in menu_texts() or message.text.startswith("/") or debts is None:
+        await state.clear()
+        raise SkipHandler()
+    name, existed = await debts.create_store(message.text)
+    if not name:
+        await message.answer(t["st_new_bad"])
+        return
+    await state.clear()
+    if existed:
+        await message.answer(t["st_new_exists"].format(store=escape(name)))
+    await state.set_state(DebtSt.amount)
+    await state.update_data(dm_store=name)
+    await message.answer(t["dm_amount_prompt"].format(store=escape(name)),
+                         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[do(t["wh_btn_cancel"], "debts")]]))
 
 
 async def _pick_list(debts, action: str):

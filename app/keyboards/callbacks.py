@@ -102,6 +102,12 @@ class AiPayCb(CallbackData, prefix="kp"):
     b: int = 0
 
 
+class RowCb(CallbackData, prefix="rw"):
+    """🗑 Bir nechta mos yozuvdan bittasini tanlash (qoralama id, tanlov raqami)."""
+    d: str
+    i: int
+
+
 class MvCb(CallbackData, prefix="mv"):     # 📦 bitta xabardagi bir nechta mahsulot — bitta karta
     b: str
     a: str

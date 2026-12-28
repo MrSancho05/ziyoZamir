@@ -9,6 +9,7 @@ from aiogram.enums import ParseMode
 from app.config import load_settings
 from app.handlers import router
 from app.middlewares.access import AccessMiddleware
+from app.services import sheets_reconcile
 from app.services.access import check_admins_reachable
 from app.services import cache_bus
 from app.services.ai_agent import AIAgent
@@ -189,6 +190,9 @@ async def main() -> None:
     # ⚡ shu yerdan boshlab barcha o'qish / yozish — SQLite nusxasida; Google Sheets fonda yangilanadi
     await mirror.start()
     mirror_task = asyncio.create_task(mirror.run_forever())
+    # 🔄 Sheets da qo'lda o'chirilgan / o'zgartirilgan qatorlar (qarzlar ham): so'rov oldidan + har 5 daqiqada
+    sheets_reconcile.install(sheets, debts)
+    reconcile_task = asyncio.create_task(sheets_reconcile.run())
     try:
         await warehouse.catalog(force=True)            # boshlang'ich tanqislar (xabarsiz eslab qolinadi)
         await warehouse.directory("product")           # 🌐 Справочник uz / кирилл nomlari
@@ -289,6 +293,7 @@ async def main() -> None:
     def _sheet_changed() -> None:
         warehouse.reset_caches()
         cache_bus.invalidate_all()
+        sheets_reconcile.changed()                     # qarz daftari ham darhol solishtiriladi
     mirror.on_change = _sheet_changed                  # ✏️ qo'lda tahrir / yangi varaq: keshlar darhol yangilanadi
 
     async def _sync_failed(text: str) -> None:
@@ -357,6 +362,7 @@ async def main() -> None:
         ops_task.cancel()
         sync_task.cancel()
         food_task.cancel()
+        reconcile_task.cancel()
         if menu_task is not None:
             menu_task.cancel()
         await web_server.stop()

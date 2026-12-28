@@ -26,6 +26,7 @@ import logging
 import threading
 import time
 import uuid
+from collections import Counter
 from datetime import date, datetime
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -222,6 +223,8 @@ class Mirror:
         self._alert_at = 0.0
         self.online = True
         self._paused = False
+        self.unapplied = 0                                  # Google holati ustiga qo'yilmagan navbatdagi amallar
+        self.pulled_at = 0.0                                # oxirgi muvaffaqiyatli Google -> SQLite o'qishi
         db.transaction(lambda c: [c.execute(s) for s in SCHEMA.split(";\n") if s.strip()])
         db.transaction(lambda c: c.execute("UPDATE sync_queue SET status = 'pending' WHERE status = 'processing' "
                                            "AND plan_json IS NULL"))
@@ -502,6 +505,9 @@ class Mirror:
                 return None
             try:
                 self._send(item)
+                # Google endi o'zgardi: eski «barmoq izi» bilan solishtirilmaydi — aks holda yozuvimiz brauzerda
+                # darhol o'chirilsa, varaq oldingi holatiga qaytib, o'chirish sezilmay qolardi («arvoh» qator)
+                self._hash = ""
                 self._set(item["id"], status="done", last_error=None, inflight=-1)
                 self.online = True
                 self._cleanup()
@@ -632,6 +638,10 @@ class Mirror:
                 if i not in book.tabs:                         # endi yaratilgan varaq: metadata yangilanadi
                     self._remote = None
                     return self._fresh(full)
+        if not full and self._remote is not None and any(
+                i in self._remote.tabs and t.last_row() < self._remote.tabs[i].last_row() for i, t in book.tabs.items()):
+            self._remote, self._meta = None, {}                # qator kamaygan: Table chegaralari qayta o'qiladi
+            return self._fresh(full)
         self._remote = book
         return book
 
@@ -667,8 +677,8 @@ class Mirror:
                 if digest == self._hash and not full:
                     return False
                 fresh = remote.clone()
-                for it in items:
-                    self._rebase(fresh, it)
+                self.unapplied = sum(not self._rebase(fresh, it) for it in items)
+                _log_manual(self.book, fresh)
                 changed = {i for i, t in fresh.tabs.items() if i not in self.book.tabs or _differs(self.book.tabs[i], t)}
                 changed |= set(self.book.tabs) - set(fresh.tabs)
                 self.book.adopt(fresh)
@@ -679,7 +689,7 @@ class Mirror:
                     self.version += 1
             return bool(changed)
 
-    def _rebase(self, book: LB.LocalBook, item: Any) -> None:
+    def _rebase(self, book: LB.LocalBook, item: Any) -> bool:
         """Hali yuborilmagan amal Google holati ustiga qayta qo'yiladi. Qo'yilmasa — amal navbatda qoladi."""
         book.begin()
         try:
@@ -689,14 +699,17 @@ class Mirror:
             else:
                 self._apply(book, json.loads(item["payload_json"]))
             book.commit()
+            return True
         except Exception:
             book.rollback()
             logger.warning("🔄 #%s (%s) yangi holat ustiga qo'yilmadi — navbatda saqlanadi", item["id"], item["action"],
                            exc_info=True)
+            return False
 
     async def pull(self, full: bool = False) -> bool:
         try:
             changed = await asyncio.to_thread(self.pull_sync, full)
+            self.pulled_at = time.monotonic()
         except Exception as exc:
             self.online = not transient(exc)
             logger.warning("🔄 Google Sheets dan yangilab bo'lmadi: %s", exc)
@@ -713,6 +726,26 @@ class Mirror:
 
 def decode_kw(kw: Dict[str, Any], services: Dict[str, Any]) -> Dict[str, Any]:
     return {k: decode(v, services) for k, v in kw.items()}
+
+
+LEDGER_PREFIXES = ("Приход", "Расход", "Долги магазинам", "Прочие расходы")
+
+
+def _log_manual(old: LB.LocalBook, new: LB.LocalBook) -> None:
+    """Jurnal varaqlarida Google Sheets ning o'zida qilingan o'chirish / tahrir — logda bitta qisqa qator.
+    (Botning o'z yozuvlari `old` nusxada allaqachon bor, shuning uchun farqqa kirmaydi.)"""
+    def rows(t: LB.Tab) -> Counter:
+        return Counter(k for k in (tuple(str(v) for v in r if v not in ("", None)
+                                         and not str(v).startswith("=")) for r in t.grid) if k)
+    for i, t in new.tabs.items():
+        before = old.tabs.get(i)
+        if before is None or not t.title.startswith(LEDGER_PREFIXES):
+            continue
+        a, b = rows(before), rows(t)
+        gone, came = sum((a - b).values()), sum((b - a).values())
+        if gone or came:
+            logger.info("🔄 Google Sheets da qo'lda o'zgarish: «%s» — %d qator o'chirildi/eskirdi, %d yangi/tahrirlandi",
+                        t.title, gone, came)
 
 
 def _differs(a: LB.Tab, b: LB.Tab) -> bool:

@@ -2294,7 +2294,8 @@ class WarehouseService:
     async def flow_entries(self, kind: str, name: str = "", day: Optional[date] = None,
                            limit: int = 15) -> List[FlowEntry]:
         """Mahsulot (kirill/lotin, xato yozilgan ham) va sana bo'yicha; eng yangisi birinchi."""
-        from app.services import sheet_sync
+        from app.services import sheet_sync, sheets_reconcile
+        await sheets_reconcile.reconcile_from_sheets(ttl=sheets_reconcile.TTL)   # 🔄 Sheets da qo'lda o'chirilgan
         await sheet_sync.ensure_fresh()
         from app.services.search import normalize, search_products
         entries = await self._sheets.run(self._entries_sync, kind)
