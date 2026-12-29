@@ -129,9 +129,8 @@ class T1DashboardAndVoice(unittest.TestCase):
                 run(roles.voice_help(m, t, user(role), fsm(), SimpleNamespace(enabled=True)))
                 a = m.answers[-1]
                 seen[role] = a.text
-                self.assertIn(a.text.count("<i>"), (2,) if role == Role.MASTER else (3, 4))      # asosiy misollar
-                self.assertLess(len(plain(a.text)), 300)
-                self.assertLessEqual(len(a.text.splitlines()), 7)
+                self.assertIn(t["vg_role_" + role.value], a.text)                # v57: ixcham bosh oyna
+                self.assertLess(len(plain(a.text)), 900)
                 self.assertEqual([b.text for b in buttons(a.kb)] if a.kb else [],
                                  [t["vg_cat_" + c] for c in VG.categories(role)] + ([t["back"]] if a.kb else []))
             self.assertEqual(len(set(seen.values())), 4)                   # hamma rolga bitta matn emas
@@ -146,7 +145,7 @@ class T1DashboardAndVoice(unittest.TestCase):
     def test_role_content(self):
         core = {r: VG.guide_for(r).core for r in VOICE_ROLES}
         self.assertEqual(core[Role.BOSS][:2], ("report", "debts"))
-        self.assertEqual(VG.categories(Role.BOSS)[-1], "ops")              # operatsiyalar — eng pastda
+        self.assertEqual(VG.categories(Role.BOSS)[-1], "ops")              # til va boshqaruv — eng pastda
         self.assertTrue({"in", "out", "credit", "att", "sal_set", "hol", "report"} <= set(VG.role_items(Role.ADMIN)))
         self.assertTrue({"find", "in", "out", "credit", "att", "att_all", "hol"} <= set(VG.role_items(Role.STOREKEEPER)))
         self.assertFalse({"debts", "pay", "sal_get", "sal_set", "report"} & set(VG.role_items(Role.STOREKEEPER)))
@@ -187,12 +186,12 @@ class T1DashboardAndVoice(unittest.TestCase):
                     run(roles.voice_help_category(cb, VgCb(c=cat), t, user(role)))
                     a = cb.message.answers[-1]
                     self.assertIn(t["vg_cat_" + cat], a.text)
-                    self.assertLess(len(plain(a.text)), 700)
-                    for tag in ("b", "i", "code"):
+                    self.assertLessEqual(len(plain(a.text)), 4000)          # bitta Telegram xabari
+                    for tag in ("b", "i"):
                         self.assertEqual(a.text.count(f"<{tag}>"), a.text.count(f"</{tag}>"))
-                    self.assertEqual([b.text for b in buttons(a.kb)], [t["back"]])
-        cb = Cb()                                                          # begona bo'lim -> o'z bosh kartasi
-        run(roles.voice_help_category(cb, VgCb(c="ops"), T, user(Role.STOREKEEPER)))
+                    self.assertEqual([b.text for b in buttons(a.kb)], [t["vg_back_cats"]])
+        cb = Cb()                                                          # begona bo'lim -> o'z bosh oynasi
+        run(roles.voice_help_category(cb, VgCb(c="debt"), T, user(Role.STOREKEEPER)))
         self.assertTrue(cb.message.answers[-1].text.startswith(T["vg_title"]))
 
 

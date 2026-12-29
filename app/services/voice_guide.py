@@ -1,12 +1,13 @@
 """🎤 Rolga xos ovozli buyruqlar qo'llanmasi va 🤔 «tushunmadim» yo'riqnomasi (sof mantiq, Telegram siz).
 
-* `core_text` — ixcham bosh karta: 1 qator kirish + shu rolning 3–4 ta asosiy misoli;
-* `category_text` — tugma bilan ochiladigan bo'lim (📦 Ombor, 💰 Qarzlar ...): qolip + misollar;
+* `overview_text` — bosh oyna: rol, qanday gapirish, «bo'limni tanlang»;
+* `category_text` — bo'lim: har amal uchun «Qachon aytiladi / Namuna / Nima bo'ladi» (CARDS, locales/voice_cards.py);
 * `hint_text` — FAQAT buyruq tushunilmaganda: foydalanuvchi nima demoqchi bo'lganini kalit so'zlardan topib,
-  o'sha buyruqni qanday aytishni 2–3 qatorda, tanlangan tilida ko'rsatadi;
+  o'sha buyruqni qanday aytishni 2–3 qatorda, tanlangan tilida ko'rsatadi (GUIDES);
 * `phrasings` — AI tizim ko'rsatmasi uchun shu rolning qoliplari (yo'riqnoma bir xil bo'lsin).
 
-Har bir band shu rolga ochiq AI vositasiga mos (test tekshiradi). Ishchida ovozli buyruqlar yo'q."""
+Har bir karta shu rolga ochiq AI vositasiga mos va rolning har bir vositasi kamida bitta kartada bor (test
+tekshiradi — CLAUDE.md qoidasi). Ishchida ovozli buyruqlar yo'q."""
 from __future__ import annotations
 
 import re
@@ -17,27 +18,93 @@ from app.services.textfix import esc
 
 
 class Guide(NamedTuple):
-    core: Tuple[str, ...]                                  # bosh kartadagi 3–4 misol
-    cats: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()     # (bo'lim, bandlar)
+    """«Tushunmadim» yo'riqnomasi va AI qoliplari uchun (karta bo'limlari — CARDS)."""
+    core: Tuple[str, ...]                                  # mavzu topilmaganda ko'rsatiladigan misollar
+    more: Tuple[str, ...] = ()
 
 
 GUIDES: Dict[Role, Guide] = {
-    Role.BOSS: Guide(("report", "debts", "find", "sal_get"), (
-        ("rep", ("report", "advice")),
-        ("debt", ("debts", "debt_store", "pay")),
-        ("wk", ("sal_get", "att_rep", "sal_set")),
-        ("wh", ("find", "low", "value")),
-        ("ops", ("in", "out", "credit", "food")))),
-    Role.ADMIN: Guide(("in", "out", "credit", "att"), (
-        ("wh", ("in", "out", "find", "low")),
-        ("debt", ("credit", "debts", "debt_store", "pay")),
-        ("wk", ("att", "att_all", "sal_get", "sal_set", "hol")),
-        ("rep", ("report",)))),
-    Role.STOREKEEPER: Guide(("find", "in", "out", "att_all"), (
-        ("wh", ("find", "low", "in", "out")),
-        ("debt", ("credit",)),
-        ("wk", ("att", "att_all", "hol")))),
+    Role.BOSS: Guide(("report", "debts", "find", "sal_get"),
+                     ("advice", "debt_store", "pay", "att_rep", "sal_set", "low", "value", "in", "out", "credit",
+                      "food")),
+    Role.ADMIN: Guide(("in", "out", "credit", "att"),
+                      ("find", "low", "debts", "debt_store", "pay", "att_all", "sal_get", "sal_set", "hol", "report",
+                       "food")),
+    Role.STOREKEEPER: Guide(("find", "in", "out", "att_all"), ("low", "credit", "att", "hol", "food")),
     Role.MASTER: Guide(("m_take", "find")),
+}
+
+# ---------------- kartalar: rol -> (bo'lim, amallar) ----------------
+_IN = ("in", "in_credit", "in_paid", "in_new_store", "in_many", "credit", "mark_cash", "change_store")
+_OUT = ("out", "out_many")
+_STOCK = ("find", "low", "low_pdf", "all_pdf", "cat_list", "value", "unpriced", "moves", "my_out", "new_log")
+_PRODUCTS = ("new_product", "rename", "details", "price", "adjust", "del_product", "category", "category_edit",
+             "directory")
+_DEBT = ("debts", "debt_store", "statement", "pay", "pay_this", "close_all", "close_month", "close_except",
+         "settle_all", "month_report", "store_add", "store_rename", "store_del")
+_PAY = ("pay_naqd", "pay_karta", "pay_qarz", "pay_actor")
+_REP = ("report",) + _PAY + ("compare", "advice", "audit", "audit_user", "dash")
+
+CARDS: Dict[Role, Tuple[Tuple[str, Tuple[str, ...]], ...]] = {
+    Role.ADMIN: (
+        ("in", _IN), ("out", _OUT), ("stock", _STOCK), ("products", _PRODUCTS),
+        ("food", ("food", "food_list", "food_change", "food_send", "other")), ("debt", _DEBT), ("rep", _REP),
+        ("att", ("att_all", "att", "hol", "worker_add", "worker_del", "sal_set", "payroll")),
+        ("edit", ("edit_entry", "del_entry", "debt_edit", "debt_del")),
+        ("ops", ("lang", "guide", "users", "year", "sync"))),
+    Role.BOSS: (
+        ("rep", _REP), ("debt", _DEBT), ("stock", _STOCK),
+        ("food", ("food", "food_list", "food_change", "food_send", "food_period", "other_period")),
+        ("att", ("att_view", "payroll", "worker_add", "worker_del", "sal_set")),
+        ("in", _IN), ("out", _OUT), ("edit", ("debt_edit", "debt_del")), ("ops", ("lang", "guide"))),
+    Role.STOREKEEPER: (
+        ("in", _IN), ("out", _OUT), ("stock", _STOCK), ("products", _PRODUCTS),
+        ("food", ("food", "food_list", "food_change", "food_send", "other", "food_period", "other_period")),
+        ("rep", _PAY), ("att", ("att_all", "att", "hol", "worker_add", "worker_del", "sal_set")),
+        ("edit", ("edit_entry", "del_entry")), ("ops", ("lang", "guide"))),
+    Role.MASTER: (
+        ("out", ("m_take", "m_many")), ("stock", ("find", "low", "cat_list")), ("ops", ("lang", "guide"))),
+}
+
+# karta -> uni bajaradigan AI vositalari
+CARD_TOOLS: Dict[str, Tuple[str, ...]] = {
+    **{k: ("draft_inflow",) for k in ("in", "in_credit", "in_paid", "in_new_store", "in_many")},
+    **{k: ("draft_outflow",) for k in ("out", "out_many", "m_take", "m_many")},
+    **{k: ("payment_report",) for k in _PAY},
+    **{k: ("draft_close_debt",) for k in ("close_all", "close_month", "close_except")},
+    **{k: ("export_file",) for k in ("low_pdf", "all_pdf")},
+    "credit": ("draft_store_purchase",), "mark_cash": ("draft_mark_cash",), "change_store": ("change_draft_store",),
+    "find": ("search_products",), "low": ("low_stock_products",), "cat_list": ("products_in_category",),
+    "value": ("stock_value",), "unpriced": ("unpriced_inflows",), "moves": ("warehouse_movements",),
+    "my_out": ("my_outflows",), "new_log": ("new_products_log",), "new_product": ("draft_new_product",),
+    "rename": ("draft_rename_product",), "details": ("draft_edit_product_details",), "price": ("draft_set_price",),
+    "adjust": ("draft_stock_adjustment",), "del_product": ("draft_delete_product",),
+    "category": ("create_product_category",), "category_edit": ("draft_manage_category",),
+    "directory": ("draft_directory",), "food": ("draft_shop_expense",), "food_list": ("food_entries",),
+    "food_change": ("draft_food_entry_change",), "food_send": ("draft_send_shop_report",),
+    "other": ("draft_other_expense",), "food_period": ("shop_expenses",), "other_period": ("other_expenses",),
+    "report": ("period_report",), "compare": ("compare_years",), "advice": ("get_business_advice",),
+    "audit": ("audit_who_entered",), "audit_user": ("audit_user_entries",), "dash": ("open_live_dashboard",),
+    "debts": ("get_supplier_debts",), "debt_store": ("get_supplier_debts",), "statement": ("get_store_statement",),
+    "pay": ("draft_store_payment",), "pay_this": ("draft_store_payment",), "settle_all": ("draft_settle_all_debts",),
+    "month_report": ("send_month_debt_report",), "store_add": ("create_supplier_store",),
+    "store_rename": ("rename_supplier_store",), "store_del": ("delete_supplier_store",),
+    "edit_entry": ("find_entries", "draft_edit_entry"), "del_entry": ("find_entries", "draft_delete_entry"),
+    "debt_edit": ("search_supplier_debt_entries", "edit_supplier_debt_entry"),
+    "debt_del": ("search_supplier_debt_entries", "delete_supplier_debt_entry"),
+    "att_all": ("draft_attendance",), "att": ("draft_worker_mark",), "att_view": ("attendance_summary",),
+    "hol": ("draft_holidays",), "worker_add": ("draft_worker",), "worker_del": ("draft_worker",),
+    "sal_set": ("draft_worker_salary",), "payroll": ("payroll_summary",), "lang": ("change_language",),
+    "guide": ("show_voice_guide",), "users": ("draft_manage_user",), "year": ("draft_year_rollover",),
+    "sync": ("draft_debt_sync",),
+}
+
+# karta matnidagi {o'rinbosar} -> botdagi haqiqiy tugma matni kaliti
+BUTTONS: Dict[str, str] = {
+    "ok": "ai_btn_ok", "undo": "un_btn", "credit": "pay_btn_credit", "paid": "pay_btn_paid",
+    "karta": "pay_btn_karta", "naqd": "pay_btn_naqd", "new_debtor": "pay_btn_new_debtor",
+    "new_payer": "pay_btn_new_payer", "new_store": "wh_btn_new_supplier", "new_product": "pick_new",
+    "save_all": "mv_save", "pdf": "pr_pdf", "send_now": "ai_btn_unmute", "att_btn": "btn_attendance", "change_store": "pc_btn_store",
 }
 
 # «Nima demoqchi edi?» — tartib muhim (birinchi mos kelgani). Bandlardan rolga ochiq birinchisi tanlanadi.
@@ -73,11 +140,9 @@ def guide_for(role: Optional[Role]) -> Optional[Guide]:
 
 
 def role_items(role: Optional[Role]) -> List[str]:
-    """Shu rolning barcha bandlari (takrorsiz)."""
+    """Shu rolning yo'riqnoma bandlari (takrorsiz)."""
     g = guide_for(role)
-    if g is None:
-        return []
-    return list(dict.fromkeys(g.core + tuple(i for _c, items in g.cats for i in items)))
+    return list(dict.fromkeys(g.core + g.more)) if g is not None else []
 
 
 def _item(t: Dict[str, str], key: str) -> Tuple[str, str, List[str]]:
@@ -86,39 +151,70 @@ def _item(t: Dict[str, str], key: str) -> Tuple[str, str, List[str]]:
     return label, pattern, examples
 
 
-def core_text(t: Dict[str, str], role: Optional[Role], ai_on: bool = True) -> str:
-    g = guide_for(role)
-    if g is None:
+def _fill(t: Dict[str, str], text: str) -> str:
+    return text.format(**{name: t[key] for name, key in BUTTONS.items()})
+
+
+def categories(role: Optional[Role]) -> List[str]:
+    return [c for c, _items in CARDS.get(role, ())]
+
+
+def card_items(role: Optional[Role]) -> List[str]:
+    """Shu rol ko'radigan barcha kartalar."""
+    return [i for _c, items in CARDS.get(role, ()) for i in items]
+
+
+def overview_text(t: Dict[str, str], role: Optional[Role], ai_on: bool = True) -> str:
+    """Bosh oyna: faqat shu rol haqida, ixcham. Bo'limlar — tugmalarda."""
+    if role not in CARDS:
         return ""
-    lines = [t["vg_title"], ""]
-    for key in g.core:
-        label, _pattern, examples = _item(t, key)
-        lines.append(f"{label}: <i>{esc(examples[0])}</i>")
+    lines = [t["vg_title"], t["vg_role_" + role.value], "", t["vg_how"]]
+    if role in (Role.ADMIN, Role.STOREKEEPER):
+        lines.append(_fill(t, t["vg_quiet"]))
+    lines += ["", t["vg_pick"]]
     if not ai_on:
         lines += ["", t["vh_off"]]
     return "\n".join(lines)
 
 
-def categories(role: Optional[Role]) -> List[str]:
-    g = guide_for(role)
-    return [c for c, _items in g.cats] if g is not None else []
+def card_text(t: Dict[str, str], item: str) -> str:
+    name, when, sample, then = _fill(t, t["vc_" + item]).split("§")
+    return (f"<b>{name}</b>\n{t['vg_when']}: {when}\n{t['vg_sample']}: <i>{sample}</i>\n"
+            f"{t['vg_then']}: {then}")
+
+
+def _tip(role: Role, cat: str, items: Sequence[str]) -> str:
+    if cat == "stock":
+        return "vg_tip_stock_master" if role == Role.MASTER else "vg_tip_stock"
+    if cat == "att":
+        return "vg_tip_att_btn" if "att_all" in items else ""
+    return "vg_tip_" + cat if cat in ("in", "out", "food", "debt", "edit") else ""
 
 
 def category_text(t: Dict[str, str], role: Optional[Role], cat: str) -> str:
-    """Bitta bo'lim: har band — nomi, qolipi va misoli. Rolda bunday bo'lim yo'q bo'lsa — bo'sh matn."""
-    g = guide_for(role)
-    items = dict(g.cats).get(cat) if g is not None else None
+    """Bitta bo'lim: har amal — 3 qatorli karta. Rolda bunday bo'lim yo'q bo'lsa — bo'sh matn."""
+    items = dict(CARDS.get(role, ())).get(cat)
     if not items:
         return ""
-    blocks = [f"<b>{t['vg_cat_' + cat]}</b>"]
-    for key in items:
-        label, pattern, examples = _item(t, key)
-        head = f"{label} — <code>{esc(pattern)}</code>" if pattern else label
-        blocks.append(head + "".join(f"\n   <i>{esc(x)}</i>" for x in examples))
-    tip = {"wh": "in", "debt": "credit"}.get(cat)
-    if tip in items:
-        blocks.append(t["vg_tip_" + cat])
+    blocks = [f"<b>{t['vg_cat_' + cat]}</b>"] + [card_text(t, i) for i in items]
+    tip = _tip(role, cat, items)
+    if tip:
+        blocks.append(_fill(t, t[tip]))
     return "\n\n".join(blocks)
+
+
+# «Nima deya olaman?» / «Ovozli buyruqlar» — qo'llanma ochiladi (butun gap shu bo'lsa)
+_GUIDE_ASK = re.compile(
+    r"(?:(?:men|мен)\s+)?(?:nima(?:lar)?|нима(?:лар)?)\s+"
+    r"(?:deya|deyishim|deb|ayta|aytishim|qila|qilishim|дея|дейишим|деб|айта|айтишим|қила|қилишим)\s*"
+    r"(?:olaman|mumkin|kerak|оламан|мумкин|керак)"
+    r"|ovozli\s+(?:buyruq|komanda)(?:lar)?(?:i)?|овозли\s+(?:буйруқ|команда)(?:лар)?(?:и)?"
+    r"|голосовые\s+команды|что\s+(?:я\s+)?(?:могу|можно)\s+(?:сказать|говорить|сделать)", re.IGNORECASE)
+
+
+def is_guide_request(text: str) -> bool:
+    s = " ".join(re.sub(r"[^\w\s]+", " ", str(text or "")).split())
+    return bool(s) and _GUIDE_ASK.fullmatch(s) is not None
 
 
 def detect_topic(text: str) -> Tuple[str, ...]:

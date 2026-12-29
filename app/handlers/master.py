@@ -21,6 +21,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.config import Settings
 from app.core.permissions import Role
+from app.handlers.roles import send_guide
 from app.keyboards.hubs import go
 from app.keyboards.reply import main_menu_kb
 from app.locales.texts import all_texts
@@ -397,7 +398,9 @@ async def _ask_ai(message: Message, t: Dict[str, str], user: User, state: FSMCon
         logger.exception("Usta: AI javob bermadi — oddiy tahlilchi ishlatiladi")
         return False
     await state.clear()
-    if reply.text and reply.text != "…":
+    if getattr(reply, "guide", False):              # 🎤 ovozda «Nima deya olaman?»
+        await send_guide(message, t, user.role, ai_agent)
+    elif reply.text and reply.text != "…":
         await message.answer(reply.text)
     if getattr(reply, "batch", None) is not None:  # 📦 2+ mahsulot — BITTA karta
         from app.handlers.move_batch import send_batch
@@ -429,6 +432,10 @@ async def free_text(message: Message, t: Dict[str, str], state: FSMContext, ware
                     user: Optional[User] = None, repo=None) -> None:
     from app.services.ai_agent import is_trivial
     text = message.text or ""
+    if voice_guide.is_guide_request(text) and user is not None:      # 🎤 «Nima deya olaman?» — API siz
+        await state.clear()
+        await send_guide(message, t, user.role, ai_agent)
+        return
     if (_ai_on(ai_agent, user) and not is_trivial(text) and parse_take(text) is None
             and await _ask_ai(message, t, user, state, ai_agent, repo)):
         return                                   # 🤖 savol / buyruq — AI; «2 ta petlya oldim» — darhol karta (0 token)

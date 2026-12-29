@@ -3392,14 +3392,6 @@ _V45_TEXTS = {
         "btn_ops_food": "🍽 Oziq-ovqat xarajatlari",
         "btn_ops_back": "⬅️ Orqaga",
         "menu_ops_title": "⚙️ <b>Operatsiyalar</b>\nKerakli bo'limni tanlang.",
-        "vg_title": "🎤 <b>Ovozli buyruqlar</b>\nShunchaki ayting yoki yozing. Masalan:",
-        "vg_cat_wh": "📦 Ombor",
-        "vg_cat_debt": "💰 Qarzlar",
-        "vg_cat_wk": "👷 Ishchilar",
-        "vg_cat_rep": "📊 Hisobotlar",
-        "vg_cat_ops": "⚙️ Operatsiyalar",
-        "vg_tip_wh": "💡 Boshqa kun bo'lsa, sanasini ham ayting: <i>Petlya 10 ta 20-dekabrda keldi</i>",
-        "vg_tip_debt": "💡 Karta ochiq turganda <i>naqdga olingan</i> desangiz, qarzga yozilmaydi.",
         "vg_find": "🔎 Qoldiq|[mahsulot] qoldiq|Petlya qoldiq|Samorez qoldiq",
         "vg_low": "⚠️ Tanqis tovarlar||Tanqislar",
         "vg_value": "🏷 Ombor qiymati||Ombordagi tovar qiymati qancha",
@@ -3454,14 +3446,6 @@ _V45_TEXTS = {
         "btn_ops_food": "🍽 Расходы на питание",
         "btn_ops_back": "⬅️ Назад",
         "menu_ops_title": "⚙️ <b>Операции</b>\nВыберите раздел.",
-        "vg_title": "🎤 <b>Голосовые команды</b>\nПросто скажите или напишите. Например:",
-        "vg_cat_wh": "📦 Склад",
-        "vg_cat_debt": "💰 Долги",
-        "vg_cat_wk": "👷 Рабочие",
-        "vg_cat_rep": "📊 Отчёты",
-        "vg_cat_ops": "⚙️ Операции",
-        "vg_tip_wh": "💡 Если не сегодня, назовите дату: <i>Петля 10 шт 20 декабря пришло</i>",
-        "vg_tip_debt": "💡 Пока карточка открыта, скажите <i>оплачено наличными</i> — в долг не запишется.",
         "vg_find": "🔎 Остаток|[товар] остаток|Петля остаток|Саморез остаток",
         "vg_low": "⚠️ Дефицит||Дефицит",
         "vg_value": "🏷 Стоимость склада||Какая стоимость товара на складе",
@@ -4043,6 +4027,11 @@ TEXTS["ru"].update({
     "pr_kpi_total": "Сумма", "pr_kpi_count": "Записей", "pr_col_actor": "Кто", "pr_col_store": "Магазин",
     "pr_col_sum": "Сумма", "pr_col_date": "Дата", "pr_col_item": "Товар / описание", "pr_col_type": "Тип",
 })
+
+from app.locales.voice_cards import VOICE_RU, VOICE_UZ  # noqa: E402  🎤 qo'llanma kartalari
+
+TEXTS["uz"].update(VOICE_UZ)
+TEXTS["ru"].update(VOICE_RU)
 
 TEXTS["cyrl"] = {k: (_to_cyrl(v) if isinstance(v, str) else v) for k, v in TEXTS["uz"].items()}
 TEXTS["cyrl"].update({

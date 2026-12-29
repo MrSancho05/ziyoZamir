@@ -41,16 +41,22 @@ async def show_help(message: Message, t: Dict[str, str], user: User) -> None:
 
 # ---------------- 🎤 Ovozli buyruqlar (/voice_help): rolga xos, ixcham ----------------
 def voice_help_kb(t: Dict[str, str], role: Optional[Role], opened: str = "") -> Optional[InlineKeyboardMarkup]:
-    """Bo'lim tugmalari (📦 Ombor, 💰 Qarzlar ...); bo'lim ochiq bo'lsa — faqat ⬅️ Orqaga."""
+    """Bo'lim tugmalari (➕ Kirim, ➖ Chiqim ...); bo'lim ochiq bo'lsa — faqat ⬅️ Kategoriyalar."""
     if opened:
         return InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text=t["back"], callback_data=VgCb().pack())]])
+            InlineKeyboardButton(text=t["vg_back_cats"], callback_data=VgCb().pack())]])
     buttons = [InlineKeyboardButton(text=t["vg_cat_" + c], callback_data=VgCb(c=c).pack())
                for c in voice_guide.categories(role)]
     if not buttons:
         return None
     return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i + 2] for i in range(0, len(buttons), 2)]
                                 + [[up(t, "voice")]])
+
+
+async def send_guide(message: Message, t: Dict[str, str], role: Optional[Role], ai_agent=None) -> None:
+    """🎤 Qo'llanmaning bosh oynasi (tugma, /voice_help, «Nima deya olaman?», AI)."""
+    await message.answer(voice_guide.overview_text(t, role, bool(getattr(ai_agent, "enabled", False))),
+                         reply_markup=voice_help_kb(t, role))
 
 
 @router.message(Command("voice_help"))
@@ -62,14 +68,13 @@ async def voice_help(message: Message, t: Dict[str, str], user: User, state: Opt
     if voice_guide.guide_for(user.role) is None:            # Ishchi: ovozli buyruqlar yo'q
         await message.answer(t["no_permission"], reply_markup=main_menu_kb(t, user.role, real_role=user.real_role))
         return
-    await message.answer(voice_guide.core_text(t, user.role, bool(getattr(ai_agent, "enabled", False))),
-                         reply_markup=voice_help_kb(t, user.role))
+    await send_guide(message, t, user.role, ai_agent)
 
 
 @router.callback_query(VgCb.filter())
 async def voice_help_category(callback: CallbackQuery, callback_data: VgCb, t: Dict[str, str], user: User,
                               ai_agent=None) -> None:
-    """Bo'lim o'sha xabar ichida ochiladi. Rol o'zgargan bo'lsa — yangi rolning bosh kartasi ko'rsatiladi."""
+    """Bo'lim o'sha xabar ichida ochiladi. Rol o'zgargan bo'lsa — yangi rolning bosh oynasi ko'rsatiladi."""
     if voice_guide.guide_for(user.role) is None:
         await callback.answer(t["no_permission"], show_alert=True)
         return
@@ -78,6 +83,7 @@ async def voice_help_category(callback: CallbackQuery, callback_data: VgCb, t: D
     kb = voice_help_kb(t, user.role, opened=callback_data.c if text else "")
     try:
         await callback.message.edit_text(
-            text or voice_guide.core_text(t, user.role, bool(getattr(ai_agent, "enabled", False))), reply_markup=kb)
+            text or voice_guide.overview_text(t, user.role, bool(getattr(ai_agent, "enabled", False))),
+            reply_markup=kb)
     except Exception:
         logger.debug("Qo'llanma kartasini almashtirib bo'lmadi", exc_info=True)

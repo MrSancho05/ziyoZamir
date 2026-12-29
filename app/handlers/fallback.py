@@ -15,6 +15,7 @@ from app.keyboards import warehouse as wkb
 from app.keyboards.reply import main_menu_kb
 from app.handlers.ai_confirm import purchase_reply, send_drafts, send_picks
 from app.handlers.ai_lists import dashboard_kb, more_kb
+from app.handlers.roles import send_guide
 from app.services import ai_lists, voice_guide
 from app.models import User
 from app.locales.texts import get_texts
@@ -273,6 +274,11 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         await pay_report.show(message, t, user, reply.report, ai_agent._debts, ai_agent._wh)
         if not reply.drafts and getattr(reply, "batch", None) is None:
             return
+    if getattr(reply, "guide", False):             # 🎤 ovozda «Nima deya olaman?»
+        await send_guide(message, t, user.role, ai_agent)
+        if not reply.drafts and getattr(reply, "batch", None) is None:
+            return
+        reply.text = ""
     markup = None
     missing = getattr(reply, "missing_product", "")
     if missing and user.role in ACTION_ROLES and state is not None:
@@ -337,6 +343,9 @@ async def unknown_message(message: Message, t: dict[str, str], user: User | None
         code = detect_language_switch(message.text)        # «Tilni rus tiliga o'zgartir» — API siz, hamma uchun
         if code:
             await _switch_language(message, user, code, repo)
+            return
+        if voice_guide.is_guide_request(message.text) and voice_guide.guide_for(user.role) is not None:
+            await send_guide(message, t, user.role, ai_agent)    # 🎤 «Nima deya olaman?» — API siz
             return
         # 🏪 / 💵 ochiq kirim / xarid kartasiga javob («Mobaksga o'zgartir», «naqdga olingan», do'kon nomi) — 0 token
         if not message.text.startswith("/") and await purchase_reply(message, t, user, ai_agent, debts, warehouse):

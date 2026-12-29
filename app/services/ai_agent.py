@@ -290,6 +290,7 @@ class Ctx:
     find_day: str = ""                                              # find_entries ga berilgan aniq sana (ISO)
     notice: str = ""                                                # javob o'rniga aynan shu matn chiqadi
     report: Optional[Dict[str, str]] = None                         # 📊 to'lov hisoboti filtri
+    guide: bool = False                                             # 🎤 ovozli buyruqlar qo'llanmasi ochilsin
 
 
 @dataclass
@@ -715,6 +716,7 @@ class AgentReply:
     missing_product: str = ""            # 📦 ombor so'rovi, lekin katalogda yo'q tovar («➕ ... ni omborga qo'shish»)
     batch: Any = None                    # 📦 2+ mahsulot — bitta karta (move_batch.Batch)
     report: Optional[Dict[str, str]] = None      # 📊 to'lov hisoboti filtri (karta tugmalari bilan chiziladi)
+    guide: bool = False                                             # 🎤 qo'llanma oynasi
 
 
 _HEAVY = re.compile(r"hisobot|tahlil|maslahat|nega|nima\s+uchun|solishtir|foyda|ҳисобот|таҳлил|маслаҳат|нега|отч[её]т|анализ|"
@@ -790,6 +792,9 @@ class AIAgent:
             Tool("change_language", "Foydalanuvchi tilini darhol almashtirish (tasdiqlashsiz).",
                  {"language": {"type": S, "description": "uz (o'zbek lotin), cyrl (ўзбек кирилл) yoki ru"}},
                  ["language"], ai_allowed, self._t_lang),
+            Tool("show_voice_guide", "🎤 Ovozli buyruqlar qo'llanmasini ochish: «Nima deya olaman?», «Ovozli "
+                 "buyruqlar», «nima qila olaman», «что я могу сказать». Qo'llanma o'zi chiqadi — javob matni yozma.",
+                 {}, [], ai_allowed, self._t_guide),
             # ---- o'qish ----
             Tool("my_outflows", "📋 Ustaning chiqimlari: oxirgi chiqim (Расход) yozuvlari — sana, "
                  "mahsulot, miqdor; recipient (usta ismi) bilan.",
@@ -1187,7 +1192,8 @@ class AIAgent:
     def tools_for(self, role: Optional[Role]) -> List[Tool]:
         return [t for t in self._tools.values() if t.allow(role)]
 
-    _NO_CACHE = {"export_file", "open_live_dashboard", "change_language", "get_store_statement", "payment_report"}
+    _NO_CACHE = {"export_file", "open_live_dashboard", "change_language", "get_store_statement", "payment_report",
+                 "show_voice_guide"}
 
     def _period(self, args: Dict[str, Any]):
         today = self.today()
@@ -1269,6 +1275,10 @@ class AIAgent:
         ctx.new_lang = code
         return {"status": "language_changed", "language": code,
                 "note": "Reply with one short confirmation sentence in the NEW language."}
+
+    async def _t_guide(self, ctx: Ctx) -> Any:
+        ctx.guide = True
+        return {"status": "report_shown", "note": "The guide window is shown to the user. Write nothing."}
 
     # ---- o'qish ----
     async def _t_search(self, ctx: Ctx, query: str = "") -> Any:
@@ -3654,7 +3664,6 @@ class AIAgent:
         refusal = t["ai_offtopic"]
         language = {"ru": "Russian", "cyrl": "Uzbek in CYRILLIC script (Ўзбек кирилл ёзуви)"}.get(
             lang, "Uzbek in LATIN script (o'zbek lotin)")
-        caps = _plain(t.get(f"caps_{role.value}" if role else "caps_admin", "") or t.get("caps_admin", ""))
         common = ("Boss synonyms: boss, rahbar, direktor, xo'jayin, boshliq, шеф, руководитель. If the user says not to "
                   "notify the boss («rahbarga yuborma», «bossga tashlama», «не отправляй руководителю»), pass "
                   "notify_boss=false to the draft tool. When listing OUTFLOWS (Расход) ALWAYS show who took each item "
@@ -3787,8 +3796,9 @@ class AIAgent:
             "any example you give must be about the SAME topic the user mentioned (report -> report examples, salary "
             "-> salary, attendance -> attendance, debt/store -> debt, warehouse/product -> warehouse, expense -> "
             "expense).\n"
-            "HELP: if the user asks what they can do or asks for help ('yordam', 'nima qila olaman', 'qanday "
-            f"ishlataman', 'помощь'), reply with ONLY these 4-6 short bullets:\n{caps}\n"
+            "HELP: if the user asks what they can say or do, asks for the voice commands or for help ('nima deya "
+            "olaman', 'ovozli buyruqlar', 'yordam', 'nima qila olaman', 'qanday ishlataman', 'помощь'), call "
+            "show_voice_guide and write nothing else.\n"
             "NO COACHING: when the request is clear, just do it or answer it. NEVER add tips, example commands, "
             "«you can also say…» or explanations of how to use the bot.\n"
             "UNCLEAR ONLY: if the message is ambiguous, garbled or misses something no tool can ask for with buttons, "
@@ -4080,7 +4090,7 @@ class AIAgent:
         return AgentReply(answer, ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
                           ctx.dashboard, ctx.analytic, ctx.picks, unclear,
                           "" if ctx.drafts or ctx.picks or batch else missing_product(text, product_calls), batch,
-                          ctx.report)
+                          ctx.report, ctx.guide)
 
     def _is_move(self, name: str, role: Optional[Role]) -> bool:
         tool = self._tools.get(name)
