@@ -17,1073 +17,852 @@ AI yordamchi `GEMINI_API_KEY` bo'lsagina ishlaydi.
 
 ## Qanday gapiriladi
 
-- Botdagi **«🎤 Ovozli buyruqlar»** tugmasi, `/voice_help`, yoki «Nima deya olaman?» deyish — shu qo'llanma ochiladi.
-  Bo'lim tugmasi bosilsa, xabar o'sha joyida o'zgaradi; «⬅️ Kategoriyalar» bilan qaytiladi.
-- Mikrofonni bosib turib gapiring yoki yozib yuboring. Uzatilgan (forward) ovoz va audio fayl ham ishlaydi.
-- **Ovoz o'zi hech narsa yozmaydi.** Yozuv faqat kartadagi tugma bosilgandan keyin saqlanadi.
-- Ochiq menyu turganda gapirsangiz, menyu bekor bo'ladi va ovozli buyruq bajariladi.
-- Tanlangan til: o'zbek (lotin), ўзбек (кирилл), русский. «Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't».
-- Summa aytilganidek yoziladi: «450» — 450 so'm. Ming so'm uchun «450 ming» deng.
+- **«🎤 Ovozli buyruqlar»** tugmasi, `/voice_help` yoki «Nima deya olaman?» — qo'llanma ochiladi.
+
+- Bosh ekranda faqat bo'lim tugmalari bor. Har sahifada ko'pi bilan 3 ta namuna.
+
+- Mikrofonni bosib gapiring yoki yozing. Uzatilgan ovoz va audio fayl ham ishlaydi.
+
+- **Ovoz o'zi hech narsa yozmaydi.** Yozuv tugma bosilgandan keyin saqlanadi.
+
+- Menyu ochiq bo'lsa, ovozli buyruq uni yopadi.
+
+- Tillar: o'zbek (lotin), ўзбек (кирилл), русский.
+
+- «450» — 450 so'm. Ming bo'lsa «450 ming» deng.
+
+- Saqlangandan keyin 30 soniya ichida «↩️ Bekor qilish» mumkin.
 
 ## Bossga xabar
 
-- Ovoz / matn bilan kiritilgan **bitta** kirim, chiqim, xarajat yoki qarz yozuvi Bossga darhol emas —
-  20:00 dagi kechki hisobotda boradi. Darhol kerak bo'lsa: kartadagi «🔔 Bossga yuborish».
-- «**Bossga yuborma**» deyilsa (yoki kartada o'chirilsa) — yozuv saqlanadi, lekin Bossga **umuman bormaydi**,
-  kechki hisobotga ham qo'shilmaydi.
-- Bir nechta chiqim bitta karta bilan saqlansa, Bossga bitta xabar darhol boradi.
+| Holat | Bossga qachon boradi |
+|---|---|
+| Ovoz / matn bilan **bitta** kirim, chiqim, xarajat yoki qarz | 20:00 kechki hisobotda |
+| Kartada «🔔 Bossga yuborish» bosilsa | darhol |
+| «Bossga yuborma» deyilsa | umuman bormaydi |
+| Bir nechta chiqim bitta karta bilan | darhol, bitta xabar |
 
 ## 👤 Admin
 
-### ➕ Kirim & Qarz
+### ➕ Kirim
 
-**➕ Kirim**  
-🕐 Qachon aytiladi: Omborga mol kelganda.  
-🎙 Namuna: _«Jomiy bozoridan 2 ta kromka 1.19 keldi, 490 ming»_  
-➡️ Nima bo'ladi: Karta chiqadi. Nom noaniq bo'lsa «Shuni nazarda tutdingizmi?», yangi mol bo'lsa «➕ Yangi mahsulot» chiqadi → do'kon aytilmagan bo'lsa do'kon tugmalari → «💳 Qarzga» yoki «✅ To'langan» → saqlanadi va qoldiq oshadi → 30 soniya «↩️ Bekor qilish». Narx aytilmasa oxirgi narx olinadi. Kartadagi summani tekshiring.
+**1. ➕ Kirim**  
+_Namuna:_ «Jomiy bozoridan 2 ta kromka 1.19 keldi, 490 ming»  
+_Natija:_ Do'kon va to'lovni tanlaysiz, qoldiq oshadi.
 
-**💳 Qarzga kirim**  
-🕐 Qachon aytiladi: Mol puli hali berilmagan bo'lsa.  
-🎙 Namuna: _«Mobaksdan 20 ta petlya keldi, 500 ming»_  
-➡️ Nima bo'ladi: Kartada «💳 Qarzga» → «Qarz kimga yoziladi?» → Асил yoki «➕ Yangi nom» → shu zahoti saqlanadi: kirim va do'kon qarzi.
+**2. 💳 Qarzga kirim**  
+_Namuna:_ «Mobaksdan 20 ta petlya keldi, 500 ming»  
+_Natija:_ «💳 Qarzga», so'ng kimga yozilishini tanlaysiz.
 
-**✅ To'langan kirim**  
-🕐 Qachon aytiladi: Mol puli berilgan bo'lsa.  
-🎙 Namuna: _«10 ta samorez keldi, 80 ming»_  
-➡️ Nima bo'ladi: Do'konni tanlaysiz → «✅ To'langan» → «💳 Karta» yoki «💵 Naqd» → «Pulni kim berdi?»: З-З-М, Асил yoki «➕ Yangi» → faqat kirim yoziladi, qarz yozilmaydi.
+**3. ✅ To'langan kirim**  
+_Namuna:_ «10 ta samorez keldi, 80 ming»  
+_Natija:_ «✅ To'langan», so'ng Karta yoki Naqd va kim to'lagani.
 
-**➕ Yangi do'kon**  
-🕐 Qachon aytiladi: Do'kon ro'yxatda yo'q bo'lsa.  
-🎙 Namuna: _«Anvar Dekordan 5 ta petlya keldi, 100 ming»_  
-➡️ Nima bo'ladi: Nomini aytsangiz, kartada o'sha nom turadi → to'lov turini tanlaysiz. Do'konni aytmasangiz, tugmalar ichidan «➕ Yangi do'kon» ni bosib nomini yozasiz.
+**4. ➕ Yangi do'kon**  
+_Namuna:_ «Anvar Dekordan 5 ta petlya keldi, 100 ming»  
+_Natija:_ Nomi kartada chiqadi yoki «➕ Yangi do'kon» ni bosasiz.
 
-**📦 Bir nechta mol kirimi**  
-🕐 Qachon aytiladi: Birdan 2 va undan ko'p xil mol kelganda.  
-🎙 Namuna: _«20 ta petlya garbati va 5 ta kromka keldi»_  
-➡️ Nima bo'ladi: BITTA karta → noaniq qatorni tugma bilan tanlaysiz → do'kon → «💳 Qarzga» yoki «✅ To'langan» → oxirgi tanlovdan keyin hammasi saqlanadi → bitta chek va «↩️ Bekor qilish».
+**5. 📦 Bir nechta mol kirimi**  
+_Namuna:_ «20 ta petlya garbati va 5 ta kromka keldi»  
+_Natija:_ Hammasi bitta kartada, bitta chek bo'ladi.
 
-**🧾 Faqat qarz yozish**  
-🕐 Qachon aytiladi: Do'konda summa bilan qarzga olganingizda.  
-🎙 Namuna: _«Mobaksdan 2 million qarzga»_  
-➡️ Nima bo'ladi: Karta → «💳 Qarzga» → qarz kimga yozilishini tanlaysiz → do'kon qarziga yoziladi.
+**6. 🧾 Faqat qarz yozish**  
+_Namuna:_ «Mobaksdan 2 million qarzga»  
+_Natija:_ «💳 Qarzga» dan so'ng do'kon qarziga yoziladi.
 
-**💵 Naqd edi**  
-🕐 Qachon aytiladi: Kirim qarzga yozilib qolgan, aslida puli berilgan bo'lsa.  
-🎙 Namuna: _«Mobaks petlyasi naqdga olingan»_  
-➡️ Nima bo'ladi: Ochiq kartada qarz olib tashlanadi. Yozib bo'lingan bo'lsa kirim qoladi, qarz yozuvi o'chadi (tasdiqlash bilan).
+**7. 💵 Naqd edi**  
+_Namuna:_ «Mobaks petlyasi naqdga olingan»  
+_Natija:_ Qarz olib tashlanadi, kirim qoladi.
 
-**🏪 Do'konni tuzatish**  
-🕐 Qachon aytiladi: Kartada do'kon noto'g'ri chiqsa.  
-🎙 Namuna: _«Yo'q, Mobaksga o'zgartir»_  
-➡️ Nima bo'ladi: Ochiq kartada faqat do'kon almashadi (yoki «🏪 Do'konni o'zgartirish» tugmasi); mol, soni va narxi qoladi.
-
-💡 Boshqa kun bo'lsa sanasini ham ayting: «20-dekabrda 10 ta petlya keldi». Kelajak sana yozilmaydi.
+**8. 🏪 Do'konni tuzatish**  
+_Namuna:_ «Yo'q, Mobaksga o'zgartir»  
+_Natija:_ Ochiq kartada faqat do'kon almashadi.
 
 ### ➖ Chiqim
 
-**➖ Chiqim**  
-🕐 Qachon aytiladi: Ustaga material berganda.  
-🎙 Namuna: _«Dilmurod akaga 5 ta petlya berdim»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → chiqim yoziladi, qoldiq kamayadi → 30 soniya «↩️ Bekor qilish».
+**1. ➖ Chiqim**  
+_Namuna:_ «Dilmurod akaga 5 ta petlya berdim»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qoldiq kamayadi.
 
-**📦 Bir nechta mol chiqimi**  
-🕐 Qachon aytiladi: Bir ustaga birdan bir necha xil mol berganda.  
-🎙 Namuna: _«Dilmurod akaga 8 ta petlya garbati, 8 ta petlya pryamoy, 2 ta petlya polugarbatiy berdim»_  
-➡️ Nima bo'ladi: BITTA karta → faqat noaniq molning hamma turlari tugma bo'ladi (usta aytilmasa ustani ham tanlaysiz) → «✅ Hammasini saqlash» → bitta chek va «↩️ Bekor qilish».
+**2. 📦 Bir nechta mol chiqimi**  
+_Namuna:_ «Dilmurod akaga 8 ta petlya garbati, 2 ta petlya pryamoy berdim»  
+_Natija:_ Bitta karta: «✅ Hammasini saqlash» ni bosasiz.
 
-💡 Omborda borligidan ko'p chiqim qilib bo'lmaydi.
+### 📦 Ombor
 
-### 📦 Ombor & Qoldiq
+**1. 🔎 Qoldiq**  
+_Namuna:_ «Petlya qoldig'i qancha?»  
+_Natija:_ Nechta qolgani darhol aytiladi.
 
-**🔎 Qoldiq**  
-🕐 Qachon aytiladi: Omborda nechta qolganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Petlya qoldig'i qancha?»_  
-➡️ Nima bo'ladi: Qoldiq darhol javob bo'lib keladi. Hech narsa yozilmaydi.
+**2. ⚠️ Tanqis mahsulotlar**  
+_Namuna:_ «Tanqis mahsulotlar»  
+_Natija:_ Tugayotgan mollar ro'yxati keladi.
 
-**⚠️ Tanqis mahsulotlar**  
-🕐 Qachon aytiladi: Nima tugayotganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Tanqis mahsulotlar»_  
-➡️ Nima bo'ladi: Minimal qoldiqqa yetib qolgan mollar ro'yxati keladi.
+**3. 📄 Tanqislar PDF**  
+_Namuna:_ «Tanqislarni PDF qilib ber»  
+_Natija:_ PDF fayl darhol keladi.
 
-**📄 Tanqislar PDF**  
-🕐 Qachon aytiladi: Ro'yxatni birovga yuborish kerak bo'lsa.  
-🎙 Namuna: _«Tanqislarni PDF qilib ber»_  
-➡️ Nima bo'ladi: PDF fayl darhol keladi, uni Bossga yoki do'konga uzatasiz.
+**4. 📄 Hamma qoldiqlar PDF**  
+_Namuna:_ «Hamma qoldiqlarni PDF qilib ber»  
+_Natija:_ Butun ombor PDF bo'lib keladi.
 
-**📄 Hamma qoldiqlar PDF**  
-🕐 Qachon aytiladi: Butun ombor ro'yxati kerak bo'lsa.  
-🎙 Namuna: _«Hamma qoldiqlarni PDF qilib ber»_  
-➡️ Nima bo'ladi: PDF fayl darhol keladi.
+**5. 🗂 Bo'lim bo'yicha**  
+_Namuna:_ «Furnitura bo'limida nima bor?»  
+_Natija:_ Shu bo'limdagi mollar va qoldiqlari chiqadi.
 
-**🗂 Bo'lim bo'yicha**  
-🕐 Qachon aytiladi: Bir turdagi mollarni ko'rmoqchi bo'lsangiz.  
-🎙 Namuna: _«Furnitura bo'limida nima bor?»_  
-➡️ Nima bo'ladi: Shu kategoriyadagi mollar va qoldiqlari keladi.
+**6. 💰 Ombor qiymati**  
+_Namuna:_ «Ombordagi tovar qiymati qancha?»  
+_Natija:_ Jami pul qiymati chiqadi.
 
-**💰 Ombor qiymati**  
-🕐 Qachon aytiladi: Ombordagi mol qancha pulligini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Ombordagi tovar qiymati qancha?»_  
-➡️ Nima bo'ladi: Jami summa va kategoriyalar bo'yicha javob.
+**7. 🏷 Narxsiz kirimlar**  
+_Namuna:_ «Narxi yo'q kirimlar»  
+_Natija:_ Narxi yozilmagan kirimlar ro'yxati chiqadi.
 
-**🏷 Narxsiz kirimlar**  
-🕐 Qachon aytiladi: Narxi yozilmagan kirimlarni topish.  
-🎙 Namuna: _«Narxi yo'q kirimlar»_  
-➡️ Nima bo'ladi: Sana, mol va do'kon bilan ro'yxat keladi.
+**8. 🔄 Kirim va chiqim harakati**  
+_Namuna:_ «Shu hafta nima keldi, nima ketdi?»  
+_Natija:_ Soni, summasi va ko'p yurgan mollar chiqadi.
 
-**🔄 Nima keldi, nima ketdi**  
-🕐 Qachon aytiladi: Bir davrdagi harakatni bilish.  
-🎙 Namuna: _«Shu hafta nima keldi, nima ketdi?»_  
-➡️ Nima bo'ladi: Soni, summasi va eng ko'p yurgan mollar.
+**9. 👷 Usta nima oldi**  
+_Namuna:_ «Shavkat usta nima oldi?»  
+_Natija:_ Oxirgi olganlari sanasi bilan chiqadi.
 
-**👷 Usta nima oldi**  
-🕐 Qachon aytiladi: Ustaga berilgan mollarni bilish.  
-🎙 Namuna: _«Shavkat usta nima oldi?»_  
-➡️ Nima bo'ladi: Oxirgi chiqimlar sanasi bilan keladi.
-
-**🆕 Yangi qo'shilganlar**  
-🕐 Qachon aytiladi: Yaqinda qaysi mol qo'shilganini bilish.  
-🎙 Namuna: _«Shu oy qaysi yangi mahsulotlar qo'shildi?»_  
-➡️ Nima bo'ladi: Kim, qachon qo'shgani bilan ro'yxat.
-
-💡 Ro'yxat 10 tadan uzun bo'lsa sahifalab chiqadi, ostida PDF va CSV tugmalari bor.
+**10. 🆕 Yangi qo'shilganlar**  
+_Namuna:_ «Shu oy qaysi yangi mahsulotlar qo'shildi?»  
+_Natija:_ Kim va qachon qo'shgani chiqadi.
 
 ### 🏷 Mahsulotlar
 
-**➕ Yangi mahsulot**  
-🕐 Qachon aytiladi: Omborda yo'q yangi mol paydo bo'lsa.  
-🎙 Namuna: _«Yangi mahsulot: gazlift 100, dona, minimal 20»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → katalogga qo'shiladi.
+**1. ➕ Yangi mahsulot**  
+_Namuna:_ «Yangi mahsulot: gazlift 100, dona, minimal 20»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng katalogga qo'shiladi.
 
-**✏️ Nomni o'zgartirish**  
-🕐 Qachon aytiladi: Mol nomi noto'g'ri yozilgan bo'lsa.  
-🎙 Namuna: _«Gazlift 100 nomini gazlift 120 ga o'zgartir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → tanlangan tilingizdagi nom o'zgaradi.
+**2. ✏️ Nomni o'zgartirish**  
+_Namuna:_ «Gazlift 100 nomini gazlift 120 ga o'zgartir»  
+_Natija:_ Tanlangan tildagi nom o'zgaradi.
 
-**⚙️ Birlik, kategoriya, minimum**  
-🕐 Qachon aytiladi: Mol ma'lumotini to'g'rilash.  
-🎙 Namuna: _«Petlya minimal qoldig'i 20»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → yangilanadi.
+**3. ⚙️ Mahsulot ma'lumoti**  
+_Namuna:_ «Petlya minimal qoldig'i 20»  
+_Natija:_ Birlik, bo'lim yoki minimum yangilanadi.
 
-**💵 Narx qo'yish**  
-🕐 Qachon aytiladi: Narxsiz kirimga narx berish.  
-🎙 Namuna: _«Petlya narxi 5000»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → narx yoziladi, jami summa hisoblanadi.
+**4. 💵 Narx qo'yish**  
+_Namuna:_ «Petlya narxi 5000»  
+_Natija:_ Narxsiz kirimga narx yoziladi.
 
-**⚖️ Qoldiqni to'g'rilash**  
-🕐 Qachon aytiladi: Sanaganda son boshqacha chiqsa.  
-🎙 Namuna: _«Petlya qoldig'ini 50 qil»_  
-➡️ Nima bo'ladi: Karta (eski va yangi son) → «✅ Tasdiqlash» → 30 soniya «↩️ Bekor qilish».
+**5. ⚖️ Qoldiqni to'g'rilash**  
+_Namuna:_ «Petlya qoldig'ini 50 qil»  
+_Natija:_ Eski va yangi sonni ko'rib tasdiqlaysiz.
 
-**🗑 Mahsulotni o'chirish**  
-🕐 Qachon aytiladi: Mol endi kerak bo'lmasa.  
-🎙 Namuna: _«Gazlift 100 mahsulotini o'chir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → katalogdan o'chadi.
+**6. 🗑 Mahsulotni o'chirish**  
+_Namuna:_ «Gazlift 100 mahsulotini o'chir»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng katalogdan o'chadi.
 
-**🏷 Yangi kategoriya**  
-🕐 Qachon aytiladi: Yangi bo'lim kerak bo'lsa.  
-🎙 Namuna: _«Yangi kategoriya: Bo'yoqlar»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → menyu va hisobotlarda ko'rinadi.
+**7. 🏷 Yangi kategoriya**  
+_Namuna:_ «Yangi kategoriya: Bo'yoqlar»  
+_Natija:_ Menyu va hisobotlarda ko'rinadi.
 
-**🏷 Kategoriyani o'zgartirish**  
-🕐 Qachon aytiladi: Bo'lim nomini almashtirish yoki o'chirish.  
-🎙 Namuna: _«Bo'yoqlar kategoriyasini Lok bo'yoq deb o'zgartir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash». Ichida mol bor bo'lim o'chmaydi.
+**8. 🏷 Kategoriyani o'zgartirish**  
+_Namuna:_ «Bo'yoqlar kategoriyasini Lok bo'yoq deb o'zgartir»  
+_Natija:_ Nomi o'zgaradi. Ichida mol bo'lsa o'chmaydi.
 
-**📒 Usta va birliklar**  
-🕐 Qachon aytiladi: Yangi usta yoki o'lchov birligi kerak bo'lsa.  
-🎙 Namuna: _«Yangi usta Karim qo'sh»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → ro'yxatga yoziladi.
+**9. 📒 Usta va birliklar**  
+_Namuna:_ «Yangi usta Karim qo'sh»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng ro'yxatga yoziladi.
 
 ### 🥗 Xarajatlar
 
-**🥗 Oziq-ovqat**  
-🕐 Qachon aytiladi: Tushlik, non yoki bozorlik qilinganda.  
-🎙 Namuna: _«Bugun oziq-ovqat 150 ming»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → kun xarajatiga qo'shiladi va oziq-ovqat qarziga yoziladi → 30 soniya «↩️ Bekor qilish».
+**1. 🥗 Oziq-ovqat**  
+_Namuna:_ «Bugun oziq-ovqat 150 ming»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng kun xarajatiga qo'shiladi.
 
-**📋 Oziq-ovqat yozuvlari**  
-🕐 Qachon aytiladi: Bugun nimalar yozilganini ko'rish.  
-🎙 Namuna: _«Bugungi oziq-ovqat xaridlari»_  
-➡️ Nima bo'ladi: Har bir xarid vaqti va summasi bilan keladi.
+**2. 📋 Oziq-ovqat yozuvlari**  
+_Namuna:_ «Bugungi oziq-ovqat xaridlari»  
+_Natija:_ Har bir xarid vaqti va summasi chiqadi.
 
-**✏️ Oziq-ovqatni tuzatish**  
-🕐 Qachon aytiladi: Summa xato yozilgan bo'lsa.  
-🎙 Namuna: _«150 minglik oziq-ovqatni 120 ming qil»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → xarajat, qarz va balans birga yangilanadi.
+**3. ✏️ Oziq-ovqatni tuzatish**  
+_Namuna:_ «150 minglik oziq-ovqatni 120 ming qil»  
+_Natija:_ Xarajat va qarz birga yangilanadi.
 
-**📤 Bossga yuborish**  
-🕐 Qachon aytiladi: Kunlik ovqat xarajatini yuborish.  
-🎙 Namuna: _«Oziq-ovqatni bossga yubor»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → Bossga ketadi (kuniga bir marta).
+**4. 📤 Bossga yuborish**  
+_Namuna:_ «Oziq-ovqatni bossga yubor»  
+_Natija:_ Bossga kuniga bir marta ketadi.
 
-**🧾 Boshqa xarajat**  
-🕐 Qachon aytiladi: Benzin, svet, ta'mir kabi pul ketganda.  
-🎙 Namuna: _«Benzinga 150 ming»_  
-➡️ Nima bo'ladi: Karta (turi o'zi aniqlanadi) → «✅ Tasdiqlash» → boshqa xarajatlarga yoziladi → 30 soniya «↩️ Bekor qilish».
+**5. 🧾 Boshqa xarajat**  
+_Namuna:_ «Benzinga 150 ming»  
+_Natija:_ Turi o'zi aniqlanib, xarajatga yoziladi.
 
-💡 Summa aytganingizdek yoziladi: «450» — 450 so'm, bot qayta so'ramaydi. Ming so'm bo'lsa «450 ming» deng.
+### 🏪 Do'konlar
 
-### 🏪 Do'konlar & Qarz
+**1. 💰 Barcha qarzlar**  
+_Namuna:_ «Do'konlarga qancha qarzimiz bor?»  
+_Natija:_ Har bir do'kon bo'yicha qarz chiqadi.
 
-**💰 Barcha qarzlar**  
-🕐 Qachon aytiladi: Hamma do'konga qancha qarzligimizni bilish.  
-🎙 Namuna: _«Do'konlarga qancha qarzimiz bor?»_  
-➡️ Nima bo'ladi: Har bir do'kon bo'yicha olingan, to'langan va qolgan summa. Hech narsa yozilmaydi.
+**2. 🏪 Bitta do'kon qarzi**  
+_Namuna:_ «Furnimaks qarzi qancha?»  
+_Natija:_ Qolgan qarz va tarixi chiqadi.
 
-**🏪 Bitta do'kon qarzi**  
-🕐 Qachon aytiladi: Bir do'konning qarzini bilish.  
-🎙 Namuna: _«Furnimaks qarzi qancha?»_  
-➡️ Nima bo'ladi: Qolgan qarz va operatsiyalar tarixi keladi.
+**3. 📄 Hisob varaqasi PDF**  
+_Namuna:_ «Akfa hisobini PDF qilib ber»  
+_Natija:_ Oxirgi yopilgandan keyingi hisob PDF keladi.
 
-**📄 Hisob varaqasi PDF**  
-🕐 Qachon aytiladi: Do'kon bilan hisob-kitob qilishdan oldin.  
-🎙 Namuna: _«Akfa hisobini PDF qilib ber»_  
-➡️ Nima bo'ladi: Oxirgi yopilgandan keyingi xarid va to'lovlar PDF bo'lib keladi.
+**4. ✅ Qarz to'lash**  
+_Namuna:_ «Mobaksga 500 ming to'landi»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qarz kamayadi.
 
-**✅ Qarz to'lash**  
-🕐 Qachon aytiladi: Do'konga pulning bir qismini berganda.  
-🎙 Namuna: _«Mobaksga 500 ming to'landi»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → qarz kamayadi → 30 soniya «↩️ Bekor qilish».
+**5. ☝️ Shuning qarzini yopish**  
+_Namuna:_ «Shuning 500 mingini yop»  
+_Natija:_ Hozirgina so'ralgan do'konga to'lanadi.
 
-**☝️ Shuning qarzini yopish**  
-🕐 Qachon aytiladi: Hozirgina qarzini so'ragan do'konga to'laganda.  
-🎙 Namuna: _«Shuning 500 mingini yop»_  
-➡️ Nima bo'ladi: Bot oxirgi aytilgan do'konni tushunadi → karta → «✅ Tasdiqlash».
+**6. 🔒 To'liq yopish**  
+_Namuna:_ «Mobaks yopildi»  
+_Natija:_ Do'kon qarzi nol bo'ladi.
 
-**🔒 To'liq yopish**  
-🕐 Qachon aytiladi: Butun qarz berilganda.  
-🎙 Namuna: _«Mobaks yopildi»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → qarz 0 bo'ladi.
+**7. 📅 Bir oyni yopish**  
+_Namuna:_ «Akfaning noyabr oyi qarzini yop»  
+_Natija:_ Faqat shu oy yopiladi.
 
-**📅 Bir oyni yopish**  
-🕐 Qachon aytiladi: Faqat bitta oy uchun to'langanda.  
-🎙 Namuna: _«Akfaning noyabr oyi qarzini yop»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → faqat shu oy yopiladi.
+**8. ➖ Bir oydan tashqari yopish**  
+_Namuna:_ «Akfaning dekabrdan tashqari hamma qarzini yop»  
+_Natija:_ Aytilgan oy qoladi, qolgani yopiladi.
 
-**➖ Bir oydan boshqasini yopish**  
-🕐 Qachon aytiladi: Bitta oy qolib, boshqalari to'langanda.  
-🎙 Namuna: _«Akfaning dekabrdan tashqari hamma qarzini yop»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → aytilgan oy qoladi, qolganlari yopiladi.
+**9. 🔐 Hamma do'konni yopish**  
+_Namuna:_ «Hamma do'konlar qarzini yop»  
+_Natija:_ Summalarni ko'rib tasdiqlaysiz.
 
-**🔐 Hamma do'konni yopish**  
-🕐 Qachon aytiladi: Barcha qarzlar to'langanda.  
-🎙 Namuna: _«Hamma do'konlar qarzini yop»_  
-➡️ Nima bo'ladi: Karta (har do'kon summasi bilan) → «✅ Tasdiqlash».
+**10. 📑 Oylik qarz PDF**  
+_Namuna:_ «Noyabr oyi qarz hisobotini Bossga yubor»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng PDF Bossga ketadi.
 
-**📑 Oylik qarz PDF**  
-🕐 Qachon aytiladi: Oy yakunida.  
-🎙 Namuna: _«Noyabr oyi qarz hisobotini Bossga yubor»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → PDF Bossga ketadi.
+**11. ➕ Do'kon qo'shish**  
+_Namuna:_ «Yangi do'kon Anvar Dekor qo'sh»  
+_Natija:_ Ro'yxatga qarzi nol bilan qo'shiladi.
 
-**➕ Do'kon qo'shish**  
-🕐 Qachon aytiladi: Yangi do'kon bilan ishlay boshlaganda.  
-🎙 Namuna: _«Yangi do'kon Anvar Dekor qo'sh»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → ro'yxatga qo'shiladi (qarzi 0).
+**12. ✏️ Do'kon nomini o'zgartirish**  
+_Namuna:_ «Mobaks nomini Mobax deb o'zgartir»  
+_Natija:_ Hamma varaqlarda o'zgaradi.
 
-**✏️ Do'kon nomini o'zgartirish**  
-🕐 Qachon aytiladi: Do'kon nomi xato yozilgan bo'lsa.  
-🎙 Namuna: _«Mobaks nomini Mobax deb o'zgartir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → hamma varaqlarda o'zgaradi.
-
-**🗑 Do'konni o'chirish**  
-🕐 Qachon aytiladi: Do'kon endi kerak bo'lmasa.  
-🎙 Namuna: _«Anvar Dekor do'konini o'chir»_  
-➡️ Nima bo'ladi: Karta (qarzi bo'lsa ogohlantiradi) → «✅ Tasdiqlash».
-
-💡 «Shuning ...» deyishdan oldin do'kon qarzini so'rang: bot suhbatni 10 daqiqa eslaydi.
+**13. 🗑 Do'konni o'chirish**  
+_Namuna:_ «Anvar Dekor do'konini o'chir»  
+_Natija:_ Qarzi bo'lsa ogohlantiradi.
 
 ### 📊 Hisobotlar
 
-**📊 Umumiy hisobot**  
-🕐 Qachon aytiladi: Istalgan davr yakuni kerak bo'lsa.  
-🎙 Namuna: _«Dekabr oyi hisoboti»_  
-➡️ Nima bo'ladi: Kirim, chiqim, xarajat, qarz va qoldiq chiqadi. Ostida Jonli Dashboard tugmasi bo'ladi.
+**1. 📊 Umumiy hisobot**  
+_Namuna:_ «Dekabr oyi hisoboti»  
+_Natija:_ Kirim, chiqim, xarajat va qarz chiqadi.
 
-**💵 Naqdga olinganlar**  
-🕐 Qachon aytiladi: Davr bo'yicha naqd xaridlarni ko'rish.  
-🎙 Namuna: _«1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»_  
-➡️ Nima bo'ladi: Jamlanma karta (filtr tugmalari bilan) → «📄 PDF yuklab olish» → Bossga uzatasiz.
+**2. 💵 Naqdga olinganlar**  
+_Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
+_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**💳 Karta to'lovlari**  
-🕐 Qachon aytiladi: Karta bilan to'langanlarni ko'rish.  
-🎙 Namuna: _«Bu oydagi karta to'lovlari»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**3. 💳 Karta to'lovlari**  
+_Namuna:_ «Bu oydagi karta to'lovlari»  
+_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**📌 Qarzga yozilganlar**  
-🕐 Qachon aytiladi: Kimning nomiga qancha qarz yozilganini ko'rish.  
-🎙 Namuna: _«Asilga yozilgan qarzlar»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**4. 📌 Qarzga yozilganlar**  
+_Namuna:_ «Asilga yozilgan qarzlar»  
+_Natija:_ Shu odamga yozilgan qarzlar chiqadi.
 
-**👤 Odam bo'yicha**  
-🕐 Qachon aytiladi: Bir kishi pul bergan xaridlarni ko'rish.  
-🎙 Namuna: _«ZZM naqdga olgan narsalar»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**5. 👤 Odam bo'yicha**  
+_Namuna:_ «ZZM naqdga olgan narsalar»  
+_Natija:_ Shu odam pul bergan xaridlar chiqadi.
 
-**📅 Yillarni solishtirish**  
-🕐 Qachon aytiladi: Bu yil o'tgan yildan yaxshimi, bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«O'tgan yilga nisbatan qanday?»_  
-➡️ Nima bo'ladi: Ikki yil raqamlari yonma-yon keladi.
+**6. 📅 Yillarni solishtirish**  
+_Namuna:_ «O'tgan yilga nisbatan qanday?»  
+_Natija:_ Ikki yil raqamlari yonma-yon chiqadi.
 
-**💡 Maslahat**  
-🕐 Qachon aytiladi: Nimaga e'tibor berish kerakligini so'rash.  
-🎙 Namuna: _«Biznes bo'yicha maslahat ber»_  
-➡️ Nima bo'ladi: Tanqislar, qarz va katta xarajatlar bo'yicha qisqa tavsiyalar.
+**7. 💡 Maslahat**  
+_Namuna:_ «Biznes bo'yicha maslahat ber»  
+_Natija:_ Qisqa tavsiyalar keladi.
 
-**🕵️ Kim kiritdi**  
-🕐 Qachon aytiladi: Yozuvni kim kiritganini bilish.  
-🎙 Namuna: _«Petlya chiqimini kim yozgan?»_  
-➡️ Nima bo'ladi: Ism, vaqt va amal ko'rsatiladi.
+**8. 🕵️ Kim kiritdi**  
+_Namuna:_ «Petlya chiqimini kim yozgan?»  
+_Natija:_ Ism va vaqt ko'rsatiladi.
 
-**🧾 Xodim nima kiritdi**  
-🕐 Qachon aytiladi: Bir xodimning yozuvlarini ko'rish.  
-🎙 Namuna: _«Ulug'bek nimalar kiritgan?»_  
-➡️ Nima bo'ladi: Oxirgi yozuvlari ro'yxati keladi.
+**9. 🧾 Xodim nima kiritdi**  
+_Namuna:_ «Ulug'bek nimalar kiritgan?»  
+_Natija:_ Oxirgi yozuvlari chiqadi.
 
-**📊 Jonli Dashboard**  
-🕐 Qachon aytiladi: Grafiklarni ko'rmoqchi bo'lsangiz.  
-🎙 Namuna: _«Dashboardni och»_  
-➡️ Nima bo'ladi: Tugma keladi — bosasiz va grafiklar ochiladi.
+**10. 📊 Jonli Dashboard**  
+_Namuna:_ «Dashboardni och»  
+_Natija:_ Tugma keladi, bossangiz grafiklar ochiladi.
 
-### 📝 Yo'qlama & Ishchilar
+### 📝 Yo'qlama
 
-**📋 Hammaning yo'qlamasi**  
-🕐 Qachon aytiladi: Ertalab davomat qilganda.  
-🎙 Namuna: _«Bugun hamma keldi, faqat Sardor kelmadi»_  
-➡️ Nima bo'ladi: Ro'yxat 🟢 va 🔴 bilan chiqadi → «✅ Tasdiqlash» → yo'qlama jadvaliga yoziladi.
+**1. 📋 Hammaning yo'qlamasi**  
+_Namuna:_ «Bugun hamma keldi, faqat Sardor kelmadi»  
+_Natija:_ Ro'yxatni ko'rib tasdiqlaysiz.
 
-**📝 Bitta ishchi**  
-🕐 Qachon aytiladi: Bir kishining belgisini qo'yish yoki tuzatish.  
-🎙 Namuna: _«Behruz 21-dekabrda keldi»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → 30 soniya «↩️ Bekor qilish».
+**2. 📝 Bitta ishchi**  
+_Namuna:_ «Behruz 21-dekabrda keldi»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng belgisi yoziladi.
 
-**🌴 Dam kunlari**  
-🕐 Qachon aytiladi: Bayram yoki ishlamaydigan kun.  
-🎙 Namuna: _«28-dekabrdan 31-dekabrgacha dam»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → kunlar qizil bo'ladi, ushlanma yozilmaydi.
+**3. 🌴 Dam kunlari**  
+_Namuna:_ «28-dekabrdan 31-dekabrgacha dam»  
+_Natija:_ Shu kunlar uchun ushlanma bo'lmaydi.
 
-**➕ Yangi ishchi**  
-🕐 Qachon aytiladi: Yangi odam ishga kelganda.  
-🎙 Namuna: _«Yangi ishchi Behruz, oyligi 2 mln»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy jadvaliga qo'shiladi.
+**4. ➕ Yangi ishchi**  
+_Namuna:_ «Yangi ishchi Behruz, oyligi 2 mln»  
+_Natija:_ Joriy oy jadvaliga qo'shiladi.
 
-**➖ Ishchini chiqarish**  
-🕐 Qachon aytiladi: Ishchi ketganda.  
-🎙 Namuna: _«Sardorni ro'yxatdan o'chir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy ro'yxatidan chiqadi, eski oylar o'zgarmaydi.
+**5. ➖ Ishchini chiqarish**  
+_Namuna:_ «Sardorni ro'yxatdan o'chir»  
+_Natija:_ Joriy oydan chiqadi, eski oylar qoladi.
 
-**✏️ Oylik maoshni o'zgartirish**  
-🕐 Qachon aytiladi: Oylik o'zgarganda.  
-🎙 Namuna: _«Behruz oyligini 2 500 000 qil»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy maoshi o'zgaradi.
+**6. ✏️ Oylik maosh**  
+_Namuna:_ «Behruz oyligini 2 500 000 qil»  
+_Natija:_ Joriy oy maoshi o'zgaradi.
 
-**💵 Maosh hisobi**  
-🕐 Qachon aytiladi: Kimga qancha berilishini bilish.  
-🎙 Namuna: _«Shu oy maosh hisobi»_  
-➡️ Nima bo'ladi: Oylik, ushlanma va to'lanadigan summa keladi.
+**7. 💵 Maosh hisobi**  
+_Namuna:_ «Shu oy maosh hisobi»  
+_Natija:_ Kimga qancha berilishi chiqadi.
 
-💡 Bugungi yo'qlamani ko'rish uchun «📝 Yo'qlama» tugmasini bosing.
+### ✏️ Tahrirlash
 
-### ✏️ Tahrirlash / O'chirish
+**1. ✏️ Yozuvni o'zgartirish**  
+_Namuna:_ «Kecha qilingan chiqimni o'zgartir: petlya 5 emas, 8 ta»  
+_Natija:_ Eski va yangisini ko'rib tasdiqlaysiz.
 
-**✏️ Yozuvni o'zgartirish**  
-🕐 Qachon aytiladi: Miqdor, narx yoki sana xato bo'lsa.  
-🎙 Namuna: _«Kecha qilingan chiqimni o'zgartir: petlya 5 emas, 8 ta»_  
-➡️ Nima bo'ladi: Bot yozuvni topadi → karta (eski va yangi) → «✅ Tasdiqlash» → botda va Google Sheets'da birga yangilanadi.
+**2. 🗑 Yozuvni o'chirish**  
+_Namuna:_ «Bugungi Kupe mexanizm kirimini o'chir»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qoldiq qayta hisoblanadi.
 
-**🗑 Yozuvni o'chirish**  
-🕐 Qachon aytiladi: Xato kiritilgan kirim yoki chiqim.  
-🎙 Namuna: _«Bugungi Kupe mexanizm kirimini o'chir»_  
-➡️ Nima bo'ladi: Avval bugungi yozuv topiladi; bir nechta bo'lsa tugmadan tanlaysiz → «✅ Tasdiqlash» → qoldiq qayta hisoblanadi, bog'langan do'kon qarzi ham qaytariladi.
+**3. ✏️ Qarz yozuvini o'zgartirish**  
+_Namuna:_ «Akfaga yozilgan 3 mln 200 mingni 2 mln 800 mingga o'zgartir»  
+_Natija:_ Yozuv topiladi, tasdiqlaysiz.
 
-**✏️ Qarz yozuvini o'zgartirish**  
-🕐 Qachon aytiladi: Do'kon qarzida summa xato bo'lsa.  
-🎙 Namuna: _«Akfaga yozilgan 3 mln 200 mingni 2 mln 800 mingga o'zgartir»_  
-➡️ Nima bo'ladi: Yozuv topiladi → karta → «✅ Tasdiqlash».
+**4. 🗑 Qarz yozuvini o'chirish**  
+_Namuna:_ «Akfaning 500 minglik yozuvini o'chir»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qarz qayta hisoblanadi.
 
-**🗑 Qarz yozuvini o'chirish**  
-🕐 Qachon aytiladi: Do'kon qarzi ikki marta yoki xato yozilgan bo'lsa.  
-🎙 Namuna: _«Akfaning 500 minglik yozuvini o'chir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → qarz qayta hisoblanadi.
+### ⚙️ Boshqaruv
 
-💡 Google Sheets ichida qo'lda o'chirilgan yoki o'zgartirilgan qatorni bot o'zi solishtirib oladi.
+**1. 🌐 Tilni o'zgartirish**  
+_Namuna:_ «Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't»  
+_Natija:_ Til darhol almashadi.
 
-### ⚙️ Til & Boshqaruv
+**2. 🎤 Shu qo'llanma**  
+_Namuna:_ «Nima deya olaman?»  
+_Natija:_ Shu oyna ochiladi.
 
-**🌐 Tilni o'zgartirish**  
-🕐 Qachon aytiladi: Bot boshqa tilda gapirishini xohlasangiz.  
-🎙 Namuna: _«Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't»_  
-➡️ Nima bo'ladi: Til darhol almashadi.
+**3. 👥 Foydalanuvchi va rol**  
+_Namuna:_ «Alisherni sklad nazoratchisi qilib tasdiqla»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng ruxsat beriladi.
 
-**🎤 Shu qo'llanma**  
-🕐 Qachon aytiladi: Nima deyishni unutsangiz.  
-🎙 Namuna: _«Nima deya olaman?»_  
-➡️ Nima bo'ladi: Shu oyna ochiladi.
+**4. 📅 Yangi yilga o'tish**  
+_Namuna:_ «Yangi yilga o'tkaz»  
+_Natija:_ Eski yil arxivlanadi, qoldiqlar o'tadi.
 
-**👥 Foydalanuvchi va rol**  
-🕐 Qachon aytiladi: Yangi xodim ruxsat so'raganda yoki roli o'zgarganda.  
-🎙 Namuna: _«Alisherni sklad nazoratchisi qilib tasdiqla»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash».
-
-**📅 Yangi yilga o'tish**  
-🕐 Qachon aytiladi: Yil almashganda (odatda 1-yanvarda o'zi bajariladi).  
-🎙 Namuna: _«Yangi yilga o'tkaz»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → eski varaqlar arxivlanadi, qoldig'i va narxi bor mollar yangi yilga o'tadi.
-
-**🔄 Qarzlarni solishtirish**  
-🕐 Qachon aytiladi: Bot va jadvaldagi qarz farq qilsa.  
-🎙 Namuna: _«Qarzlarni sinxronla»_  
-➡️ Nima bo'ladi: Nima o'zgarishi kartada ko'rsatiladi → «✅ Tasdiqlash».
+**5. 🔄 Qarzlarni solishtirish**  
+_Namuna:_ «Qarzlarni sinxronla»  
+_Natija:_ O'zgarishlarni ko'rib tasdiqlaysiz.
 
 ## 📈 Boss
 
 ### 📊 Hisobotlar
 
-**📊 Umumiy hisobot**  
-🕐 Qachon aytiladi: Istalgan davr yakuni kerak bo'lsa.  
-🎙 Namuna: _«Dekabr oyi hisoboti»_  
-➡️ Nima bo'ladi: Kirim, chiqim, xarajat, qarz va qoldiq chiqadi. Ostida Jonli Dashboard tugmasi bo'ladi.
+**1. 📊 Umumiy hisobot**  
+_Namuna:_ «Dekabr oyi hisoboti»  
+_Natija:_ Kirim, chiqim, xarajat va qarz chiqadi.
 
-**💵 Naqdga olinganlar**  
-🕐 Qachon aytiladi: Davr bo'yicha naqd xaridlarni ko'rish.  
-🎙 Namuna: _«1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»_  
-➡️ Nima bo'ladi: Jamlanma karta (filtr tugmalari bilan) → «📄 PDF yuklab olish» → Bossga uzatasiz.
+**2. 💵 Naqdga olinganlar**  
+_Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
+_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**💳 Karta to'lovlari**  
-🕐 Qachon aytiladi: Karta bilan to'langanlarni ko'rish.  
-🎙 Namuna: _«Bu oydagi karta to'lovlari»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**3. 💳 Karta to'lovlari**  
+_Namuna:_ «Bu oydagi karta to'lovlari»  
+_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**📌 Qarzga yozilganlar**  
-🕐 Qachon aytiladi: Kimning nomiga qancha qarz yozilganini ko'rish.  
-🎙 Namuna: _«Asilga yozilgan qarzlar»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**4. 📌 Qarzga yozilganlar**  
+_Namuna:_ «Asilga yozilgan qarzlar»  
+_Natija:_ Shu odamga yozilgan qarzlar chiqadi.
 
-**👤 Odam bo'yicha**  
-🕐 Qachon aytiladi: Bir kishi pul bergan xaridlarni ko'rish.  
-🎙 Namuna: _«ZZM naqdga olgan narsalar»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**5. 👤 Odam bo'yicha**  
+_Namuna:_ «ZZM naqdga olgan narsalar»  
+_Natija:_ Shu odam pul bergan xaridlar chiqadi.
 
-**📅 Yillarni solishtirish**  
-🕐 Qachon aytiladi: Bu yil o'tgan yildan yaxshimi, bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«O'tgan yilga nisbatan qanday?»_  
-➡️ Nima bo'ladi: Ikki yil raqamlari yonma-yon keladi.
+**6. 📅 Yillarni solishtirish**  
+_Namuna:_ «O'tgan yilga nisbatan qanday?»  
+_Natija:_ Ikki yil raqamlari yonma-yon chiqadi.
 
-**💡 Maslahat**  
-🕐 Qachon aytiladi: Nimaga e'tibor berish kerakligini so'rash.  
-🎙 Namuna: _«Biznes bo'yicha maslahat ber»_  
-➡️ Nima bo'ladi: Tanqislar, qarz va katta xarajatlar bo'yicha qisqa tavsiyalar.
+**7. 💡 Maslahat**  
+_Namuna:_ «Biznes bo'yicha maslahat ber»  
+_Natija:_ Qisqa tavsiyalar keladi.
 
-**🕵️ Kim kiritdi**  
-🕐 Qachon aytiladi: Yozuvni kim kiritganini bilish.  
-🎙 Namuna: _«Petlya chiqimini kim yozgan?»_  
-➡️ Nima bo'ladi: Ism, vaqt va amal ko'rsatiladi.
+**8. 🕵️ Kim kiritdi**  
+_Namuna:_ «Petlya chiqimini kim yozgan?»  
+_Natija:_ Ism va vaqt ko'rsatiladi.
 
-**🧾 Xodim nima kiritdi**  
-🕐 Qachon aytiladi: Bir xodimning yozuvlarini ko'rish.  
-🎙 Namuna: _«Ulug'bek nimalar kiritgan?»_  
-➡️ Nima bo'ladi: Oxirgi yozuvlari ro'yxati keladi.
+**9. 🧾 Xodim nima kiritdi**  
+_Namuna:_ «Ulug'bek nimalar kiritgan?»  
+_Natija:_ Oxirgi yozuvlari chiqadi.
 
-**📊 Jonli Dashboard**  
-🕐 Qachon aytiladi: Grafiklarni ko'rmoqchi bo'lsangiz.  
-🎙 Namuna: _«Dashboardni och»_  
-➡️ Nima bo'ladi: Tugma keladi — bosasiz va grafiklar ochiladi.
+**10. 📊 Jonli Dashboard**  
+_Namuna:_ «Dashboardni och»  
+_Natija:_ Tugma keladi, bossangiz grafiklar ochiladi.
 
-### 🏪 Do'konlar & Qarz
+### 🏪 Do'konlar
 
-**💰 Barcha qarzlar**  
-🕐 Qachon aytiladi: Hamma do'konga qancha qarzligimizni bilish.  
-🎙 Namuna: _«Do'konlarga qancha qarzimiz bor?»_  
-➡️ Nima bo'ladi: Har bir do'kon bo'yicha olingan, to'langan va qolgan summa. Hech narsa yozilmaydi.
+**1. 💰 Barcha qarzlar**  
+_Namuna:_ «Do'konlarga qancha qarzimiz bor?»  
+_Natija:_ Har bir do'kon bo'yicha qarz chiqadi.
 
-**🏪 Bitta do'kon qarzi**  
-🕐 Qachon aytiladi: Bir do'konning qarzini bilish.  
-🎙 Namuna: _«Furnimaks qarzi qancha?»_  
-➡️ Nima bo'ladi: Qolgan qarz va operatsiyalar tarixi keladi.
+**2. 🏪 Bitta do'kon qarzi**  
+_Namuna:_ «Furnimaks qarzi qancha?»  
+_Natija:_ Qolgan qarz va tarixi chiqadi.
 
-**📄 Hisob varaqasi PDF**  
-🕐 Qachon aytiladi: Do'kon bilan hisob-kitob qilishdan oldin.  
-🎙 Namuna: _«Akfa hisobini PDF qilib ber»_  
-➡️ Nima bo'ladi: Oxirgi yopilgandan keyingi xarid va to'lovlar PDF bo'lib keladi.
+**3. 📄 Hisob varaqasi PDF**  
+_Namuna:_ «Akfa hisobini PDF qilib ber»  
+_Natija:_ Oxirgi yopilgandan keyingi hisob PDF keladi.
 
-**✅ Qarz to'lash**  
-🕐 Qachon aytiladi: Do'konga pulning bir qismini berganda.  
-🎙 Namuna: _«Mobaksga 500 ming to'landi»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → qarz kamayadi → 30 soniya «↩️ Bekor qilish».
+**4. ✅ Qarz to'lash**  
+_Namuna:_ «Mobaksga 500 ming to'landi»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qarz kamayadi.
 
-**☝️ Shuning qarzini yopish**  
-🕐 Qachon aytiladi: Hozirgina qarzini so'ragan do'konga to'laganda.  
-🎙 Namuna: _«Shuning 500 mingini yop»_  
-➡️ Nima bo'ladi: Bot oxirgi aytilgan do'konni tushunadi → karta → «✅ Tasdiqlash».
+**5. ☝️ Shuning qarzini yopish**  
+_Namuna:_ «Shuning 500 mingini yop»  
+_Natija:_ Hozirgina so'ralgan do'konga to'lanadi.
 
-**🔒 To'liq yopish**  
-🕐 Qachon aytiladi: Butun qarz berilganda.  
-🎙 Namuna: _«Mobaks yopildi»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → qarz 0 bo'ladi.
+**6. 🔒 To'liq yopish**  
+_Namuna:_ «Mobaks yopildi»  
+_Natija:_ Do'kon qarzi nol bo'ladi.
 
-**📅 Bir oyni yopish**  
-🕐 Qachon aytiladi: Faqat bitta oy uchun to'langanda.  
-🎙 Namuna: _«Akfaning noyabr oyi qarzini yop»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → faqat shu oy yopiladi.
+**7. 📅 Bir oyni yopish**  
+_Namuna:_ «Akfaning noyabr oyi qarzini yop»  
+_Natija:_ Faqat shu oy yopiladi.
 
-**➖ Bir oydan boshqasini yopish**  
-🕐 Qachon aytiladi: Bitta oy qolib, boshqalari to'langanda.  
-🎙 Namuna: _«Akfaning dekabrdan tashqari hamma qarzini yop»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → aytilgan oy qoladi, qolganlari yopiladi.
+**8. ➖ Bir oydan tashqari yopish**  
+_Namuna:_ «Akfaning dekabrdan tashqari hamma qarzini yop»  
+_Natija:_ Aytilgan oy qoladi, qolgani yopiladi.
 
-**🔐 Hamma do'konni yopish**  
-🕐 Qachon aytiladi: Barcha qarzlar to'langanda.  
-🎙 Namuna: _«Hamma do'konlar qarzini yop»_  
-➡️ Nima bo'ladi: Karta (har do'kon summasi bilan) → «✅ Tasdiqlash».
+**9. 🔐 Hamma do'konni yopish**  
+_Namuna:_ «Hamma do'konlar qarzini yop»  
+_Natija:_ Summalarni ko'rib tasdiqlaysiz.
 
-**📑 Oylik qarz PDF**  
-🕐 Qachon aytiladi: Oy yakunida.  
-🎙 Namuna: _«Noyabr oyi qarz hisobotini Bossga yubor»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → PDF Bossga ketadi.
+**10. 📑 Oylik qarz PDF**  
+_Namuna:_ «Noyabr oyi qarz hisobotini Bossga yubor»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng PDF Bossga ketadi.
 
-**➕ Do'kon qo'shish**  
-🕐 Qachon aytiladi: Yangi do'kon bilan ishlay boshlaganda.  
-🎙 Namuna: _«Yangi do'kon Anvar Dekor qo'sh»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → ro'yxatga qo'shiladi (qarzi 0).
+**11. ➕ Do'kon qo'shish**  
+_Namuna:_ «Yangi do'kon Anvar Dekor qo'sh»  
+_Natija:_ Ro'yxatga qarzi nol bilan qo'shiladi.
 
-**✏️ Do'kon nomini o'zgartirish**  
-🕐 Qachon aytiladi: Do'kon nomi xato yozilgan bo'lsa.  
-🎙 Namuna: _«Mobaks nomini Mobax deb o'zgartir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → hamma varaqlarda o'zgaradi.
+**12. ✏️ Do'kon nomini o'zgartirish**  
+_Namuna:_ «Mobaks nomini Mobax deb o'zgartir»  
+_Natija:_ Hamma varaqlarda o'zgaradi.
 
-**🗑 Do'konni o'chirish**  
-🕐 Qachon aytiladi: Do'kon endi kerak bo'lmasa.  
-🎙 Namuna: _«Anvar Dekor do'konini o'chir»_  
-➡️ Nima bo'ladi: Karta (qarzi bo'lsa ogohlantiradi) → «✅ Tasdiqlash».
+**13. 🗑 Do'konni o'chirish**  
+_Namuna:_ «Anvar Dekor do'konini o'chir»  
+_Natija:_ Qarzi bo'lsa ogohlantiradi.
 
-💡 «Shuning ...» deyishdan oldin do'kon qarzini so'rang: bot suhbatni 10 daqiqa eslaydi.
+### 📦 Ombor
 
-### 📦 Ombor & Qoldiq
+**1. 🔎 Qoldiq**  
+_Namuna:_ «Petlya qoldig'i qancha?»  
+_Natija:_ Nechta qolgani darhol aytiladi.
 
-**🔎 Qoldiq**  
-🕐 Qachon aytiladi: Omborda nechta qolganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Petlya qoldig'i qancha?»_  
-➡️ Nima bo'ladi: Qoldiq darhol javob bo'lib keladi. Hech narsa yozilmaydi.
+**2. ⚠️ Tanqis mahsulotlar**  
+_Namuna:_ «Tanqis mahsulotlar»  
+_Natija:_ Tugayotgan mollar ro'yxati keladi.
 
-**⚠️ Tanqis mahsulotlar**  
-🕐 Qachon aytiladi: Nima tugayotganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Tanqis mahsulotlar»_  
-➡️ Nima bo'ladi: Minimal qoldiqqa yetib qolgan mollar ro'yxati keladi.
+**3. 📄 Tanqislar PDF**  
+_Namuna:_ «Tanqislarni PDF qilib ber»  
+_Natija:_ PDF fayl darhol keladi.
 
-**📄 Tanqislar PDF**  
-🕐 Qachon aytiladi: Ro'yxatni birovga yuborish kerak bo'lsa.  
-🎙 Namuna: _«Tanqislarni PDF qilib ber»_  
-➡️ Nima bo'ladi: PDF fayl darhol keladi, uni Bossga yoki do'konga uzatasiz.
+**4. 📄 Hamma qoldiqlar PDF**  
+_Namuna:_ «Hamma qoldiqlarni PDF qilib ber»  
+_Natija:_ Butun ombor PDF bo'lib keladi.
 
-**📄 Hamma qoldiqlar PDF**  
-🕐 Qachon aytiladi: Butun ombor ro'yxati kerak bo'lsa.  
-🎙 Namuna: _«Hamma qoldiqlarni PDF qilib ber»_  
-➡️ Nima bo'ladi: PDF fayl darhol keladi.
+**5. 🗂 Bo'lim bo'yicha**  
+_Namuna:_ «Furnitura bo'limida nima bor?»  
+_Natija:_ Shu bo'limdagi mollar va qoldiqlari chiqadi.
 
-**🗂 Bo'lim bo'yicha**  
-🕐 Qachon aytiladi: Bir turdagi mollarni ko'rmoqchi bo'lsangiz.  
-🎙 Namuna: _«Furnitura bo'limida nima bor?»_  
-➡️ Nima bo'ladi: Shu kategoriyadagi mollar va qoldiqlari keladi.
+**6. 💰 Ombor qiymati**  
+_Namuna:_ «Ombordagi tovar qiymati qancha?»  
+_Natija:_ Jami pul qiymati chiqadi.
 
-**💰 Ombor qiymati**  
-🕐 Qachon aytiladi: Ombordagi mol qancha pulligini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Ombordagi tovar qiymati qancha?»_  
-➡️ Nima bo'ladi: Jami summa va kategoriyalar bo'yicha javob.
+**7. 🏷 Narxsiz kirimlar**  
+_Namuna:_ «Narxi yo'q kirimlar»  
+_Natija:_ Narxi yozilmagan kirimlar ro'yxati chiqadi.
 
-**🏷 Narxsiz kirimlar**  
-🕐 Qachon aytiladi: Narxi yozilmagan kirimlarni topish.  
-🎙 Namuna: _«Narxi yo'q kirimlar»_  
-➡️ Nima bo'ladi: Sana, mol va do'kon bilan ro'yxat keladi.
+**8. 🔄 Kirim va chiqim harakati**  
+_Namuna:_ «Shu hafta nima keldi, nima ketdi?»  
+_Natija:_ Soni, summasi va ko'p yurgan mollar chiqadi.
 
-**🔄 Nima keldi, nima ketdi**  
-🕐 Qachon aytiladi: Bir davrdagi harakatni bilish.  
-🎙 Namuna: _«Shu hafta nima keldi, nima ketdi?»_  
-➡️ Nima bo'ladi: Soni, summasi va eng ko'p yurgan mollar.
+**9. 👷 Usta nima oldi**  
+_Namuna:_ «Shavkat usta nima oldi?»  
+_Natija:_ Oxirgi olganlari sanasi bilan chiqadi.
 
-**👷 Usta nima oldi**  
-🕐 Qachon aytiladi: Ustaga berilgan mollarni bilish.  
-🎙 Namuna: _«Shavkat usta nima oldi?»_  
-➡️ Nima bo'ladi: Oxirgi chiqimlar sanasi bilan keladi.
-
-**🆕 Yangi qo'shilganlar**  
-🕐 Qachon aytiladi: Yaqinda qaysi mol qo'shilganini bilish.  
-🎙 Namuna: _«Shu oy qaysi yangi mahsulotlar qo'shildi?»_  
-➡️ Nima bo'ladi: Kim, qachon qo'shgani bilan ro'yxat.
-
-💡 Ro'yxat 10 tadan uzun bo'lsa sahifalab chiqadi, ostida PDF va CSV tugmalari bor.
+**10. 🆕 Yangi qo'shilganlar**  
+_Namuna:_ «Shu oy qaysi yangi mahsulotlar qo'shildi?»  
+_Natija:_ Kim va qachon qo'shgani chiqadi.
 
 ### 🥗 Xarajatlar
 
-**🥗 Oziq-ovqat**  
-🕐 Qachon aytiladi: Tushlik, non yoki bozorlik qilinganda.  
-🎙 Namuna: _«Bugun oziq-ovqat 150 ming»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → kun xarajatiga qo'shiladi va oziq-ovqat qarziga yoziladi → 30 soniya «↩️ Bekor qilish».
+**1. 🥗 Oziq-ovqat**  
+_Namuna:_ «Bugun oziq-ovqat 150 ming»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng kun xarajatiga qo'shiladi.
 
-**📋 Oziq-ovqat yozuvlari**  
-🕐 Qachon aytiladi: Bugun nimalar yozilganini ko'rish.  
-🎙 Namuna: _«Bugungi oziq-ovqat xaridlari»_  
-➡️ Nima bo'ladi: Har bir xarid vaqti va summasi bilan keladi.
+**2. 📋 Oziq-ovqat yozuvlari**  
+_Namuna:_ «Bugungi oziq-ovqat xaridlari»  
+_Natija:_ Har bir xarid vaqti va summasi chiqadi.
 
-**✏️ Oziq-ovqatni tuzatish**  
-🕐 Qachon aytiladi: Summa xato yozilgan bo'lsa.  
-🎙 Namuna: _«150 minglik oziq-ovqatni 120 ming qil»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → xarajat, qarz va balans birga yangilanadi.
+**3. ✏️ Oziq-ovqatni tuzatish**  
+_Namuna:_ «150 minglik oziq-ovqatni 120 ming qil»  
+_Natija:_ Xarajat va qarz birga yangilanadi.
 
-**📤 Bossga yuborish**  
-🕐 Qachon aytiladi: Kunlik ovqat xarajatini yuborish.  
-🎙 Namuna: _«Oziq-ovqatni bossga yubor»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → Bossga ketadi (kuniga bir marta).
+**4. 📤 Bossga yuborish**  
+_Namuna:_ «Oziq-ovqatni bossga yubor»  
+_Natija:_ Bossga kuniga bir marta ketadi.
 
-**📅 Oziq-ovqat jami**  
-🕐 Qachon aytiladi: Hafta yoki oydagi ovqat pulini bilish.  
-🎙 Namuna: _«Shu oy oziq-ovqat qancha?»_  
-➡️ Nima bo'ladi: Jami va kunlar bo'yicha javob.
+**5. 📅 Oziq-ovqat jami**  
+_Namuna:_ «Shu oy oziq-ovqat qancha?»  
+_Natija:_ Jami va kunlar bo'yicha chiqadi.
 
-**📅 Boshqa xarajatlar jami**  
-🕐 Qachon aytiladi: Hafta yoki oydagi xarajatni bilish.  
-🎙 Namuna: _«Shu oy boshqa xarajatlar qancha?»_  
-➡️ Nima bo'ladi: Jami va turlari bo'yicha javob.
+**6. 📅 Boshqa xarajatlar jami**  
+_Namuna:_ «Shu oy boshqa xarajatlar qancha?»  
+_Natija:_ Jami va turlari bo'yicha chiqadi.
 
-💡 Summa aytganingizdek yoziladi: «450» — 450 so'm, bot qayta so'ramaydi. Ming so'm bo'lsa «450 ming» deng.
+### 📝 Yo'qlama
 
-### 📝 Yo'qlama & Ishchilar
+**1. 👀 Yo'qlamani ko'rish**  
+_Namuna:_ «Bugungi yo'qlamani ko'rsat»  
+_Natija:_ Kim keldi, kim kelmadi chiqadi.
 
-**👀 Yo'qlamani ko'rish**  
-🕐 Qachon aytiladi: Kim kelganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Bugungi yo'qlamani ko'rsat»_  
-➡️ Nima bo'ladi: Ishchilar bo'yicha kelgan va kelmaganlar keladi.
+**2. 💵 Maosh hisobi**  
+_Namuna:_ «Shu oy maosh hisobi»  
+_Natija:_ Kimga qancha berilishi chiqadi.
 
-**💵 Maosh hisobi**  
-🕐 Qachon aytiladi: Kimga qancha berilishini bilish.  
-🎙 Namuna: _«Shu oy maosh hisobi»_  
-➡️ Nima bo'ladi: Oylik, ushlanma va to'lanadigan summa keladi.
+**3. ➕ Yangi ishchi**  
+_Namuna:_ «Yangi ishchi Behruz, oyligi 2 mln»  
+_Natija:_ Joriy oy jadvaliga qo'shiladi.
 
-**➕ Yangi ishchi**  
-🕐 Qachon aytiladi: Yangi odam ishga kelganda.  
-🎙 Namuna: _«Yangi ishchi Behruz, oyligi 2 mln»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy jadvaliga qo'shiladi.
+**4. ➖ Ishchini chiqarish**  
+_Namuna:_ «Sardorni ro'yxatdan o'chir»  
+_Natija:_ Joriy oydan chiqadi, eski oylar qoladi.
 
-**➖ Ishchini chiqarish**  
-🕐 Qachon aytiladi: Ishchi ketganda.  
-🎙 Namuna: _«Sardorni ro'yxatdan o'chir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy ro'yxatidan chiqadi, eski oylar o'zgarmaydi.
+**5. ✏️ Oylik maosh**  
+_Namuna:_ «Behruz oyligini 2 500 000 qil»  
+_Natija:_ Joriy oy maoshi o'zgaradi.
 
-**✏️ Oylik maoshni o'zgartirish**  
-🕐 Qachon aytiladi: Oylik o'zgarganda.  
-🎙 Namuna: _«Behruz oyligini 2 500 000 qil»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy maoshi o'zgaradi.
+### ➕ Kirim
 
-### ➕ Kirim & Qarz
+**1. ➕ Kirim**  
+_Namuna:_ «Jomiy bozoridan 2 ta kromka 1.19 keldi, 490 ming»  
+_Natija:_ Do'kon va to'lovni tanlaysiz, qoldiq oshadi.
 
-**➕ Kirim**  
-🕐 Qachon aytiladi: Omborga mol kelganda.  
-🎙 Namuna: _«Jomiy bozoridan 2 ta kromka 1.19 keldi, 490 ming»_  
-➡️ Nima bo'ladi: Karta chiqadi. Nom noaniq bo'lsa «Shuni nazarda tutdingizmi?», yangi mol bo'lsa «➕ Yangi mahsulot» chiqadi → do'kon aytilmagan bo'lsa do'kon tugmalari → «💳 Qarzga» yoki «✅ To'langan» → saqlanadi va qoldiq oshadi → 30 soniya «↩️ Bekor qilish». Narx aytilmasa oxirgi narx olinadi. Kartadagi summani tekshiring.
+**2. 💳 Qarzga kirim**  
+_Namuna:_ «Mobaksdan 20 ta petlya keldi, 500 ming»  
+_Natija:_ «💳 Qarzga», so'ng kimga yozilishini tanlaysiz.
 
-**💳 Qarzga kirim**  
-🕐 Qachon aytiladi: Mol puli hali berilmagan bo'lsa.  
-🎙 Namuna: _«Mobaksdan 20 ta petlya keldi, 500 ming»_  
-➡️ Nima bo'ladi: Kartada «💳 Qarzga» → «Qarz kimga yoziladi?» → Асил yoki «➕ Yangi nom» → shu zahoti saqlanadi: kirim va do'kon qarzi.
+**3. ✅ To'langan kirim**  
+_Namuna:_ «10 ta samorez keldi, 80 ming»  
+_Natija:_ «✅ To'langan», so'ng Karta yoki Naqd va kim to'lagani.
 
-**✅ To'langan kirim**  
-🕐 Qachon aytiladi: Mol puli berilgan bo'lsa.  
-🎙 Namuna: _«10 ta samorez keldi, 80 ming»_  
-➡️ Nima bo'ladi: Do'konni tanlaysiz → «✅ To'langan» → «💳 Karta» yoki «💵 Naqd» → «Pulni kim berdi?»: З-З-М, Асил yoki «➕ Yangi» → faqat kirim yoziladi, qarz yozilmaydi.
+**4. ➕ Yangi do'kon**  
+_Namuna:_ «Anvar Dekordan 5 ta petlya keldi, 100 ming»  
+_Natija:_ Nomi kartada chiqadi yoki «➕ Yangi do'kon» ni bosasiz.
 
-**➕ Yangi do'kon**  
-🕐 Qachon aytiladi: Do'kon ro'yxatda yo'q bo'lsa.  
-🎙 Namuna: _«Anvar Dekordan 5 ta petlya keldi, 100 ming»_  
-➡️ Nima bo'ladi: Nomini aytsangiz, kartada o'sha nom turadi → to'lov turini tanlaysiz. Do'konni aytmasangiz, tugmalar ichidan «➕ Yangi do'kon» ni bosib nomini yozasiz.
+**5. 📦 Bir nechta mol kirimi**  
+_Namuna:_ «20 ta petlya garbati va 5 ta kromka keldi»  
+_Natija:_ Hammasi bitta kartada, bitta chek bo'ladi.
 
-**📦 Bir nechta mol kirimi**  
-🕐 Qachon aytiladi: Birdan 2 va undan ko'p xil mol kelganda.  
-🎙 Namuna: _«20 ta petlya garbati va 5 ta kromka keldi»_  
-➡️ Nima bo'ladi: BITTA karta → noaniq qatorni tugma bilan tanlaysiz → do'kon → «💳 Qarzga» yoki «✅ To'langan» → oxirgi tanlovdan keyin hammasi saqlanadi → bitta chek va «↩️ Bekor qilish».
+**6. 🧾 Faqat qarz yozish**  
+_Namuna:_ «Mobaksdan 2 million qarzga»  
+_Natija:_ «💳 Qarzga» dan so'ng do'kon qarziga yoziladi.
 
-**🧾 Faqat qarz yozish**  
-🕐 Qachon aytiladi: Do'konda summa bilan qarzga olganingizda.  
-🎙 Namuna: _«Mobaksdan 2 million qarzga»_  
-➡️ Nima bo'ladi: Karta → «💳 Qarzga» → qarz kimga yozilishini tanlaysiz → do'kon qarziga yoziladi.
+**7. 💵 Naqd edi**  
+_Namuna:_ «Mobaks petlyasi naqdga olingan»  
+_Natija:_ Qarz olib tashlanadi, kirim qoladi.
 
-**💵 Naqd edi**  
-🕐 Qachon aytiladi: Kirim qarzga yozilib qolgan, aslida puli berilgan bo'lsa.  
-🎙 Namuna: _«Mobaks petlyasi naqdga olingan»_  
-➡️ Nima bo'ladi: Ochiq kartada qarz olib tashlanadi. Yozib bo'lingan bo'lsa kirim qoladi, qarz yozuvi o'chadi (tasdiqlash bilan).
-
-**🏪 Do'konni tuzatish**  
-🕐 Qachon aytiladi: Kartada do'kon noto'g'ri chiqsa.  
-🎙 Namuna: _«Yo'q, Mobaksga o'zgartir»_  
-➡️ Nima bo'ladi: Ochiq kartada faqat do'kon almashadi (yoki «🏪 Do'konni o'zgartirish» tugmasi); mol, soni va narxi qoladi.
-
-💡 Boshqa kun bo'lsa sanasini ham ayting: «20-dekabrda 10 ta petlya keldi». Kelajak sana yozilmaydi.
+**8. 🏪 Do'konni tuzatish**  
+_Namuna:_ «Yo'q, Mobaksga o'zgartir»  
+_Natija:_ Ochiq kartada faqat do'kon almashadi.
 
 ### ➖ Chiqim
 
-**➖ Chiqim**  
-🕐 Qachon aytiladi: Ustaga material berganda.  
-🎙 Namuna: _«Dilmurod akaga 5 ta petlya berdim»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → chiqim yoziladi, qoldiq kamayadi → 30 soniya «↩️ Bekor qilish».
+**1. ➖ Chiqim**  
+_Namuna:_ «Dilmurod akaga 5 ta petlya berdim»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qoldiq kamayadi.
 
-**📦 Bir nechta mol chiqimi**  
-🕐 Qachon aytiladi: Bir ustaga birdan bir necha xil mol berganda.  
-🎙 Namuna: _«Dilmurod akaga 8 ta petlya garbati, 8 ta petlya pryamoy, 2 ta petlya polugarbatiy berdim»_  
-➡️ Nima bo'ladi: BITTA karta → faqat noaniq molning hamma turlari tugma bo'ladi (usta aytilmasa ustani ham tanlaysiz) → «✅ Hammasini saqlash» → bitta chek va «↩️ Bekor qilish».
+**2. 📦 Bir nechta mol chiqimi**  
+_Namuna:_ «Dilmurod akaga 8 ta petlya garbati, 2 ta petlya pryamoy berdim»  
+_Natija:_ Bitta karta: «✅ Hammasini saqlash» ni bosasiz.
 
-💡 Omborda borligidan ko'p chiqim qilib bo'lmaydi.
+### ✏️ Tahrirlash
 
-### ✏️ Tahrirlash / O'chirish
+**1. ✏️ Qarz yozuvini o'zgartirish**  
+_Namuna:_ «Akfaga yozilgan 3 mln 200 mingni 2 mln 800 mingga o'zgartir»  
+_Natija:_ Yozuv topiladi, tasdiqlaysiz.
 
-**✏️ Qarz yozuvini o'zgartirish**  
-🕐 Qachon aytiladi: Do'kon qarzida summa xato bo'lsa.  
-🎙 Namuna: _«Akfaga yozilgan 3 mln 200 mingni 2 mln 800 mingga o'zgartir»_  
-➡️ Nima bo'ladi: Yozuv topiladi → karta → «✅ Tasdiqlash».
+**2. 🗑 Qarz yozuvini o'chirish**  
+_Namuna:_ «Akfaning 500 minglik yozuvini o'chir»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qarz qayta hisoblanadi.
 
-**🗑 Qarz yozuvini o'chirish**  
-🕐 Qachon aytiladi: Do'kon qarzi ikki marta yoki xato yozilgan bo'lsa.  
-🎙 Namuna: _«Akfaning 500 minglik yozuvini o'chir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → qarz qayta hisoblanadi.
+### ⚙️ Boshqaruv
 
-💡 Google Sheets ichida qo'lda o'chirilgan yoki o'zgartirilgan qatorni bot o'zi solishtirib oladi.
+**1. 🌐 Tilni o'zgartirish**  
+_Namuna:_ «Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't»  
+_Natija:_ Til darhol almashadi.
 
-### ⚙️ Til & Boshqaruv
-
-**🌐 Tilni o'zgartirish**  
-🕐 Qachon aytiladi: Bot boshqa tilda gapirishini xohlasangiz.  
-🎙 Namuna: _«Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't»_  
-➡️ Nima bo'ladi: Til darhol almashadi.
-
-**🎤 Shu qo'llanma**  
-🕐 Qachon aytiladi: Nima deyishni unutsangiz.  
-🎙 Namuna: _«Nima deya olaman?»_  
-➡️ Nima bo'ladi: Shu oyna ochiladi.
+**2. 🎤 Shu qo'llanma**  
+_Namuna:_ «Nima deya olaman?»  
+_Natija:_ Shu oyna ochiladi.
 
 ## 📦 Sklad nazoratchisi (Skladchi)
 
-### ➕ Kirim & Qarz
+### ➕ Kirim
 
-**➕ Kirim**  
-🕐 Qachon aytiladi: Omborga mol kelganda.  
-🎙 Namuna: _«Jomiy bozoridan 2 ta kromka 1.19 keldi, 490 ming»_  
-➡️ Nima bo'ladi: Karta chiqadi. Nom noaniq bo'lsa «Shuni nazarda tutdingizmi?», yangi mol bo'lsa «➕ Yangi mahsulot» chiqadi → do'kon aytilmagan bo'lsa do'kon tugmalari → «💳 Qarzga» yoki «✅ To'langan» → saqlanadi va qoldiq oshadi → 30 soniya «↩️ Bekor qilish». Narx aytilmasa oxirgi narx olinadi. Kartadagi summani tekshiring.
+**1. ➕ Kirim**  
+_Namuna:_ «Jomiy bozoridan 2 ta kromka 1.19 keldi, 490 ming»  
+_Natija:_ Do'kon va to'lovni tanlaysiz, qoldiq oshadi.
 
-**💳 Qarzga kirim**  
-🕐 Qachon aytiladi: Mol puli hali berilmagan bo'lsa.  
-🎙 Namuna: _«Mobaksdan 20 ta petlya keldi, 500 ming»_  
-➡️ Nima bo'ladi: Kartada «💳 Qarzga» → «Qarz kimga yoziladi?» → Асил yoki «➕ Yangi nom» → shu zahoti saqlanadi: kirim va do'kon qarzi.
+**2. 💳 Qarzga kirim**  
+_Namuna:_ «Mobaksdan 20 ta petlya keldi, 500 ming»  
+_Natija:_ «💳 Qarzga», so'ng kimga yozilishini tanlaysiz.
 
-**✅ To'langan kirim**  
-🕐 Qachon aytiladi: Mol puli berilgan bo'lsa.  
-🎙 Namuna: _«10 ta samorez keldi, 80 ming»_  
-➡️ Nima bo'ladi: Do'konni tanlaysiz → «✅ To'langan» → «💳 Karta» yoki «💵 Naqd» → «Pulni kim berdi?»: З-З-М, Асил yoki «➕ Yangi» → faqat kirim yoziladi, qarz yozilmaydi.
+**3. ✅ To'langan kirim**  
+_Namuna:_ «10 ta samorez keldi, 80 ming»  
+_Natija:_ «✅ To'langan», so'ng Karta yoki Naqd va kim to'lagani.
 
-**➕ Yangi do'kon**  
-🕐 Qachon aytiladi: Do'kon ro'yxatda yo'q bo'lsa.  
-🎙 Namuna: _«Anvar Dekordan 5 ta petlya keldi, 100 ming»_  
-➡️ Nima bo'ladi: Nomini aytsangiz, kartada o'sha nom turadi → to'lov turini tanlaysiz. Do'konni aytmasangiz, tugmalar ichidan «➕ Yangi do'kon» ni bosib nomini yozasiz.
+**4. ➕ Yangi do'kon**  
+_Namuna:_ «Anvar Dekordan 5 ta petlya keldi, 100 ming»  
+_Natija:_ Nomi kartada chiqadi yoki «➕ Yangi do'kon» ni bosasiz.
 
-**📦 Bir nechta mol kirimi**  
-🕐 Qachon aytiladi: Birdan 2 va undan ko'p xil mol kelganda.  
-🎙 Namuna: _«20 ta petlya garbati va 5 ta kromka keldi»_  
-➡️ Nima bo'ladi: BITTA karta → noaniq qatorni tugma bilan tanlaysiz → do'kon → «💳 Qarzga» yoki «✅ To'langan» → oxirgi tanlovdan keyin hammasi saqlanadi → bitta chek va «↩️ Bekor qilish».
+**5. 📦 Bir nechta mol kirimi**  
+_Namuna:_ «20 ta petlya garbati va 5 ta kromka keldi»  
+_Natija:_ Hammasi bitta kartada, bitta chek bo'ladi.
 
-**🧾 Faqat qarz yozish**  
-🕐 Qachon aytiladi: Do'konda summa bilan qarzga olganingizda.  
-🎙 Namuna: _«Mobaksdan 2 million qarzga»_  
-➡️ Nima bo'ladi: Karta → «💳 Qarzga» → qarz kimga yozilishini tanlaysiz → do'kon qarziga yoziladi.
+**6. 🧾 Faqat qarz yozish**  
+_Namuna:_ «Mobaksdan 2 million qarzga»  
+_Natija:_ «💳 Qarzga» dan so'ng do'kon qarziga yoziladi.
 
-**💵 Naqd edi**  
-🕐 Qachon aytiladi: Kirim qarzga yozilib qolgan, aslida puli berilgan bo'lsa.  
-🎙 Namuna: _«Mobaks petlyasi naqdga olingan»_  
-➡️ Nima bo'ladi: Ochiq kartada qarz olib tashlanadi. Yozib bo'lingan bo'lsa kirim qoladi, qarz yozuvi o'chadi (tasdiqlash bilan).
+**7. 💵 Naqd edi**  
+_Namuna:_ «Mobaks petlyasi naqdga olingan»  
+_Natija:_ Qarz olib tashlanadi, kirim qoladi.
 
-**🏪 Do'konni tuzatish**  
-🕐 Qachon aytiladi: Kartada do'kon noto'g'ri chiqsa.  
-🎙 Namuna: _«Yo'q, Mobaksga o'zgartir»_  
-➡️ Nima bo'ladi: Ochiq kartada faqat do'kon almashadi (yoki «🏪 Do'konni o'zgartirish» tugmasi); mol, soni va narxi qoladi.
-
-💡 Boshqa kun bo'lsa sanasini ham ayting: «20-dekabrda 10 ta petlya keldi». Kelajak sana yozilmaydi.
+**8. 🏪 Do'konni tuzatish**  
+_Namuna:_ «Yo'q, Mobaksga o'zgartir»  
+_Natija:_ Ochiq kartada faqat do'kon almashadi.
 
 ### ➖ Chiqim
 
-**➖ Chiqim**  
-🕐 Qachon aytiladi: Ustaga material berganda.  
-🎙 Namuna: _«Dilmurod akaga 5 ta petlya berdim»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → chiqim yoziladi, qoldiq kamayadi → 30 soniya «↩️ Bekor qilish».
+**1. ➖ Chiqim**  
+_Namuna:_ «Dilmurod akaga 5 ta petlya berdim»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qoldiq kamayadi.
 
-**📦 Bir nechta mol chiqimi**  
-🕐 Qachon aytiladi: Bir ustaga birdan bir necha xil mol berganda.  
-🎙 Namuna: _«Dilmurod akaga 8 ta petlya garbati, 8 ta petlya pryamoy, 2 ta petlya polugarbatiy berdim»_  
-➡️ Nima bo'ladi: BITTA karta → faqat noaniq molning hamma turlari tugma bo'ladi (usta aytilmasa ustani ham tanlaysiz) → «✅ Hammasini saqlash» → bitta chek va «↩️ Bekor qilish».
+**2. 📦 Bir nechta mol chiqimi**  
+_Namuna:_ «Dilmurod akaga 8 ta petlya garbati, 2 ta petlya pryamoy berdim»  
+_Natija:_ Bitta karta: «✅ Hammasini saqlash» ni bosasiz.
 
-💡 Omborda borligidan ko'p chiqim qilib bo'lmaydi.
+### 📦 Ombor
 
-### 📦 Ombor & Qoldiq
+**1. 🔎 Qoldiq**  
+_Namuna:_ «Petlya qoldig'i qancha?»  
+_Natija:_ Nechta qolgani darhol aytiladi.
 
-**🔎 Qoldiq**  
-🕐 Qachon aytiladi: Omborda nechta qolganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Petlya qoldig'i qancha?»_  
-➡️ Nima bo'ladi: Qoldiq darhol javob bo'lib keladi. Hech narsa yozilmaydi.
+**2. ⚠️ Tanqis mahsulotlar**  
+_Namuna:_ «Tanqis mahsulotlar»  
+_Natija:_ Tugayotgan mollar ro'yxati keladi.
 
-**⚠️ Tanqis mahsulotlar**  
-🕐 Qachon aytiladi: Nima tugayotganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Tanqis mahsulotlar»_  
-➡️ Nima bo'ladi: Minimal qoldiqqa yetib qolgan mollar ro'yxati keladi.
+**3. 📄 Tanqislar PDF**  
+_Namuna:_ «Tanqislarni PDF qilib ber»  
+_Natija:_ PDF fayl darhol keladi.
 
-**📄 Tanqislar PDF**  
-🕐 Qachon aytiladi: Ro'yxatni birovga yuborish kerak bo'lsa.  
-🎙 Namuna: _«Tanqislarni PDF qilib ber»_  
-➡️ Nima bo'ladi: PDF fayl darhol keladi, uni Bossga yoki do'konga uzatasiz.
+**4. 📄 Hamma qoldiqlar PDF**  
+_Namuna:_ «Hamma qoldiqlarni PDF qilib ber»  
+_Natija:_ Butun ombor PDF bo'lib keladi.
 
-**📄 Hamma qoldiqlar PDF**  
-🕐 Qachon aytiladi: Butun ombor ro'yxati kerak bo'lsa.  
-🎙 Namuna: _«Hamma qoldiqlarni PDF qilib ber»_  
-➡️ Nima bo'ladi: PDF fayl darhol keladi.
+**5. 🗂 Bo'lim bo'yicha**  
+_Namuna:_ «Furnitura bo'limida nima bor?»  
+_Natija:_ Shu bo'limdagi mollar va qoldiqlari chiqadi.
 
-**🗂 Bo'lim bo'yicha**  
-🕐 Qachon aytiladi: Bir turdagi mollarni ko'rmoqchi bo'lsangiz.  
-🎙 Namuna: _«Furnitura bo'limida nima bor?»_  
-➡️ Nima bo'ladi: Shu kategoriyadagi mollar va qoldiqlari keladi.
+**6. 💰 Ombor qiymati**  
+_Namuna:_ «Ombordagi tovar qiymati qancha?»  
+_Natija:_ Jami pul qiymati chiqadi.
 
-**💰 Ombor qiymati**  
-🕐 Qachon aytiladi: Ombordagi mol qancha pulligini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Ombordagi tovar qiymati qancha?»_  
-➡️ Nima bo'ladi: Jami summa va kategoriyalar bo'yicha javob.
+**7. 🏷 Narxsiz kirimlar**  
+_Namuna:_ «Narxi yo'q kirimlar»  
+_Natija:_ Narxi yozilmagan kirimlar ro'yxati chiqadi.
 
-**🏷 Narxsiz kirimlar**  
-🕐 Qachon aytiladi: Narxi yozilmagan kirimlarni topish.  
-🎙 Namuna: _«Narxi yo'q kirimlar»_  
-➡️ Nima bo'ladi: Sana, mol va do'kon bilan ro'yxat keladi.
+**8. 🔄 Kirim va chiqim harakati**  
+_Namuna:_ «Shu hafta nima keldi, nima ketdi?»  
+_Natija:_ Soni, summasi va ko'p yurgan mollar chiqadi.
 
-**🔄 Nima keldi, nima ketdi**  
-🕐 Qachon aytiladi: Bir davrdagi harakatni bilish.  
-🎙 Namuna: _«Shu hafta nima keldi, nima ketdi?»_  
-➡️ Nima bo'ladi: Soni, summasi va eng ko'p yurgan mollar.
+**9. 👷 Usta nima oldi**  
+_Namuna:_ «Shavkat usta nima oldi?»  
+_Natija:_ Oxirgi olganlari sanasi bilan chiqadi.
 
-**👷 Usta nima oldi**  
-🕐 Qachon aytiladi: Ustaga berilgan mollarni bilish.  
-🎙 Namuna: _«Shavkat usta nima oldi?»_  
-➡️ Nima bo'ladi: Oxirgi chiqimlar sanasi bilan keladi.
-
-**🆕 Yangi qo'shilganlar**  
-🕐 Qachon aytiladi: Yaqinda qaysi mol qo'shilganini bilish.  
-🎙 Namuna: _«Shu oy qaysi yangi mahsulotlar qo'shildi?»_  
-➡️ Nima bo'ladi: Kim, qachon qo'shgani bilan ro'yxat.
-
-💡 Ro'yxat 10 tadan uzun bo'lsa sahifalab chiqadi, ostida PDF va CSV tugmalari bor.
+**10. 🆕 Yangi qo'shilganlar**  
+_Namuna:_ «Shu oy qaysi yangi mahsulotlar qo'shildi?»  
+_Natija:_ Kim va qachon qo'shgani chiqadi.
 
 ### 🏷 Mahsulotlar
 
-**➕ Yangi mahsulot**  
-🕐 Qachon aytiladi: Omborda yo'q yangi mol paydo bo'lsa.  
-🎙 Namuna: _«Yangi mahsulot: gazlift 100, dona, minimal 20»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → katalogga qo'shiladi.
+**1. ➕ Yangi mahsulot**  
+_Namuna:_ «Yangi mahsulot: gazlift 100, dona, minimal 20»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng katalogga qo'shiladi.
 
-**✏️ Nomni o'zgartirish**  
-🕐 Qachon aytiladi: Mol nomi noto'g'ri yozilgan bo'lsa.  
-🎙 Namuna: _«Gazlift 100 nomini gazlift 120 ga o'zgartir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → tanlangan tilingizdagi nom o'zgaradi.
+**2. ✏️ Nomni o'zgartirish**  
+_Namuna:_ «Gazlift 100 nomini gazlift 120 ga o'zgartir»  
+_Natija:_ Tanlangan tildagi nom o'zgaradi.
 
-**⚙️ Birlik, kategoriya, minimum**  
-🕐 Qachon aytiladi: Mol ma'lumotini to'g'rilash.  
-🎙 Namuna: _«Petlya minimal qoldig'i 20»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → yangilanadi.
+**3. ⚙️ Mahsulot ma'lumoti**  
+_Namuna:_ «Petlya minimal qoldig'i 20»  
+_Natija:_ Birlik, bo'lim yoki minimum yangilanadi.
 
-**💵 Narx qo'yish**  
-🕐 Qachon aytiladi: Narxsiz kirimga narx berish.  
-🎙 Namuna: _«Petlya narxi 5000»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → narx yoziladi, jami summa hisoblanadi.
+**4. 💵 Narx qo'yish**  
+_Namuna:_ «Petlya narxi 5000»  
+_Natija:_ Narxsiz kirimga narx yoziladi.
 
-**⚖️ Qoldiqni to'g'rilash**  
-🕐 Qachon aytiladi: Sanaganda son boshqacha chiqsa.  
-🎙 Namuna: _«Petlya qoldig'ini 50 qil»_  
-➡️ Nima bo'ladi: Karta (eski va yangi son) → «✅ Tasdiqlash» → 30 soniya «↩️ Bekor qilish».
+**5. ⚖️ Qoldiqni to'g'rilash**  
+_Namuna:_ «Petlya qoldig'ini 50 qil»  
+_Natija:_ Eski va yangi sonni ko'rib tasdiqlaysiz.
 
-**🗑 Mahsulotni o'chirish**  
-🕐 Qachon aytiladi: Mol endi kerak bo'lmasa.  
-🎙 Namuna: _«Gazlift 100 mahsulotini o'chir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → katalogdan o'chadi.
+**6. 🗑 Mahsulotni o'chirish**  
+_Namuna:_ «Gazlift 100 mahsulotini o'chir»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng katalogdan o'chadi.
 
-**🏷 Yangi kategoriya**  
-🕐 Qachon aytiladi: Yangi bo'lim kerak bo'lsa.  
-🎙 Namuna: _«Yangi kategoriya: Bo'yoqlar»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → menyu va hisobotlarda ko'rinadi.
+**7. 🏷 Yangi kategoriya**  
+_Namuna:_ «Yangi kategoriya: Bo'yoqlar»  
+_Natija:_ Menyu va hisobotlarda ko'rinadi.
 
-**🏷 Kategoriyani o'zgartirish**  
-🕐 Qachon aytiladi: Bo'lim nomini almashtirish yoki o'chirish.  
-🎙 Namuna: _«Bo'yoqlar kategoriyasini Lok bo'yoq deb o'zgartir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash». Ichida mol bor bo'lim o'chmaydi.
+**8. 🏷 Kategoriyani o'zgartirish**  
+_Namuna:_ «Bo'yoqlar kategoriyasini Lok bo'yoq deb o'zgartir»  
+_Natija:_ Nomi o'zgaradi. Ichida mol bo'lsa o'chmaydi.
 
-**📒 Usta va birliklar**  
-🕐 Qachon aytiladi: Yangi usta yoki o'lchov birligi kerak bo'lsa.  
-🎙 Namuna: _«Yangi usta Karim qo'sh»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → ro'yxatga yoziladi.
+**9. 📒 Usta va birliklar**  
+_Namuna:_ «Yangi usta Karim qo'sh»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng ro'yxatga yoziladi.
 
 ### 🥗 Xarajatlar
 
-**🥗 Oziq-ovqat**  
-🕐 Qachon aytiladi: Tushlik, non yoki bozorlik qilinganda.  
-🎙 Namuna: _«Bugun oziq-ovqat 150 ming»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → kun xarajatiga qo'shiladi va oziq-ovqat qarziga yoziladi → 30 soniya «↩️ Bekor qilish».
+**1. 🥗 Oziq-ovqat**  
+_Namuna:_ «Bugun oziq-ovqat 150 ming»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng kun xarajatiga qo'shiladi.
 
-**📋 Oziq-ovqat yozuvlari**  
-🕐 Qachon aytiladi: Bugun nimalar yozilganini ko'rish.  
-🎙 Namuna: _«Bugungi oziq-ovqat xaridlari»_  
-➡️ Nima bo'ladi: Har bir xarid vaqti va summasi bilan keladi.
+**2. 📋 Oziq-ovqat yozuvlari**  
+_Namuna:_ «Bugungi oziq-ovqat xaridlari»  
+_Natija:_ Har bir xarid vaqti va summasi chiqadi.
 
-**✏️ Oziq-ovqatni tuzatish**  
-🕐 Qachon aytiladi: Summa xato yozilgan bo'lsa.  
-🎙 Namuna: _«150 minglik oziq-ovqatni 120 ming qil»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → xarajat, qarz va balans birga yangilanadi.
+**3. ✏️ Oziq-ovqatni tuzatish**  
+_Namuna:_ «150 minglik oziq-ovqatni 120 ming qil»  
+_Natija:_ Xarajat va qarz birga yangilanadi.
 
-**📤 Bossga yuborish**  
-🕐 Qachon aytiladi: Kunlik ovqat xarajatini yuborish.  
-🎙 Namuna: _«Oziq-ovqatni bossga yubor»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → Bossga ketadi (kuniga bir marta).
+**4. 📤 Bossga yuborish**  
+_Namuna:_ «Oziq-ovqatni bossga yubor»  
+_Natija:_ Bossga kuniga bir marta ketadi.
 
-**🧾 Boshqa xarajat**  
-🕐 Qachon aytiladi: Benzin, svet, ta'mir kabi pul ketganda.  
-🎙 Namuna: _«Benzinga 150 ming»_  
-➡️ Nima bo'ladi: Karta (turi o'zi aniqlanadi) → «✅ Tasdiqlash» → boshqa xarajatlarga yoziladi → 30 soniya «↩️ Bekor qilish».
+**5. 🧾 Boshqa xarajat**  
+_Namuna:_ «Benzinga 150 ming»  
+_Natija:_ Turi o'zi aniqlanib, xarajatga yoziladi.
 
-**📅 Oziq-ovqat jami**  
-🕐 Qachon aytiladi: Hafta yoki oydagi ovqat pulini bilish.  
-🎙 Namuna: _«Shu oy oziq-ovqat qancha?»_  
-➡️ Nima bo'ladi: Jami va kunlar bo'yicha javob.
+**6. 📅 Oziq-ovqat jami**  
+_Namuna:_ «Shu oy oziq-ovqat qancha?»  
+_Natija:_ Jami va kunlar bo'yicha chiqadi.
 
-**📅 Boshqa xarajatlar jami**  
-🕐 Qachon aytiladi: Hafta yoki oydagi xarajatni bilish.  
-🎙 Namuna: _«Shu oy boshqa xarajatlar qancha?»_  
-➡️ Nima bo'ladi: Jami va turlari bo'yicha javob.
-
-💡 Summa aytganingizdek yoziladi: «450» — 450 so'm, bot qayta so'ramaydi. Ming so'm bo'lsa «450 ming» deng.
+**7. 📅 Boshqa xarajatlar jami**  
+_Namuna:_ «Shu oy boshqa xarajatlar qancha?»  
+_Natija:_ Jami va turlari bo'yicha chiqadi.
 
 ### 📊 Hisobotlar
 
-**💵 Naqdga olinganlar**  
-🕐 Qachon aytiladi: Davr bo'yicha naqd xaridlarni ko'rish.  
-🎙 Namuna: _«1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»_  
-➡️ Nima bo'ladi: Jamlanma karta (filtr tugmalari bilan) → «📄 PDF yuklab olish» → Bossga uzatasiz.
+**1. 💵 Naqdga olinganlar**  
+_Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
+_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**💳 Karta to'lovlari**  
-🕐 Qachon aytiladi: Karta bilan to'langanlarni ko'rish.  
-🎙 Namuna: _«Bu oydagi karta to'lovlari»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**2. 💳 Karta to'lovlari**  
+_Namuna:_ «Bu oydagi karta to'lovlari»  
+_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**📌 Qarzga yozilganlar**  
-🕐 Qachon aytiladi: Kimning nomiga qancha qarz yozilganini ko'rish.  
-🎙 Namuna: _«Asilga yozilgan qarzlar»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**3. 📌 Qarzga yozilganlar**  
+_Namuna:_ «Asilga yozilgan qarzlar»  
+_Natija:_ Shu odamga yozilgan qarzlar chiqadi.
 
-**👤 Odam bo'yicha**  
-🕐 Qachon aytiladi: Bir kishi pul bergan xaridlarni ko'rish.  
-🎙 Namuna: _«ZZM naqdga olgan narsalar»_  
-➡️ Nima bo'ladi: Jamlanma karta → «📄 PDF yuklab olish».
+**4. 👤 Odam bo'yicha**  
+_Namuna:_ «ZZM naqdga olgan narsalar»  
+_Natija:_ Shu odam pul bergan xaridlar chiqadi.
 
-### 📝 Yo'qlama & Ishchilar
+### 📝 Yo'qlama
 
-**📋 Hammaning yo'qlamasi**  
-🕐 Qachon aytiladi: Ertalab davomat qilganda.  
-🎙 Namuna: _«Bugun hamma keldi, faqat Sardor kelmadi»_  
-➡️ Nima bo'ladi: Ro'yxat 🟢 va 🔴 bilan chiqadi → «✅ Tasdiqlash» → yo'qlama jadvaliga yoziladi.
+**1. 📋 Hammaning yo'qlamasi**  
+_Namuna:_ «Bugun hamma keldi, faqat Sardor kelmadi»  
+_Natija:_ Ro'yxatni ko'rib tasdiqlaysiz.
 
-**📝 Bitta ishchi**  
-🕐 Qachon aytiladi: Bir kishining belgisini qo'yish yoki tuzatish.  
-🎙 Namuna: _«Behruz 21-dekabrda keldi»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → 30 soniya «↩️ Bekor qilish».
+**2. 📝 Bitta ishchi**  
+_Namuna:_ «Behruz 21-dekabrda keldi»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng belgisi yoziladi.
 
-**🌴 Dam kunlari**  
-🕐 Qachon aytiladi: Bayram yoki ishlamaydigan kun.  
-🎙 Namuna: _«28-dekabrdan 31-dekabrgacha dam»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → kunlar qizil bo'ladi, ushlanma yozilmaydi.
+**3. 🌴 Dam kunlari**  
+_Namuna:_ «28-dekabrdan 31-dekabrgacha dam»  
+_Natija:_ Shu kunlar uchun ushlanma bo'lmaydi.
 
-**➕ Yangi ishchi**  
-🕐 Qachon aytiladi: Yangi odam ishga kelganda.  
-🎙 Namuna: _«Yangi ishchi Behruz, oyligi 2 mln»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy jadvaliga qo'shiladi.
+**4. ➕ Yangi ishchi**  
+_Namuna:_ «Yangi ishchi Behruz, oyligi 2 mln»  
+_Natija:_ Joriy oy jadvaliga qo'shiladi.
 
-**➖ Ishchini chiqarish**  
-🕐 Qachon aytiladi: Ishchi ketganda.  
-🎙 Namuna: _«Sardorni ro'yxatdan o'chir»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy ro'yxatidan chiqadi, eski oylar o'zgarmaydi.
+**5. ➖ Ishchini chiqarish**  
+_Namuna:_ «Sardorni ro'yxatdan o'chir»  
+_Natija:_ Joriy oydan chiqadi, eski oylar qoladi.
 
-**✏️ Oylik maoshni o'zgartirish**  
-🕐 Qachon aytiladi: Oylik o'zgarganda.  
-🎙 Namuna: _«Behruz oyligini 2 500 000 qil»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → joriy oy maoshi o'zgaradi.
+**6. ✏️ Oylik maosh**  
+_Namuna:_ «Behruz oyligini 2 500 000 qil»  
+_Natija:_ Joriy oy maoshi o'zgaradi.
 
-💡 Bugungi yo'qlamani ko'rish uchun «📝 Yo'qlama» tugmasini bosing.
+### ✏️ Tahrirlash
 
-### ✏️ Tahrirlash / O'chirish
+**1. ✏️ Yozuvni o'zgartirish**  
+_Namuna:_ «Kecha qilingan chiqimni o'zgartir: petlya 5 emas, 8 ta»  
+_Natija:_ Eski va yangisini ko'rib tasdiqlaysiz.
 
-**✏️ Yozuvni o'zgartirish**  
-🕐 Qachon aytiladi: Miqdor, narx yoki sana xato bo'lsa.  
-🎙 Namuna: _«Kecha qilingan chiqimni o'zgartir: petlya 5 emas, 8 ta»_  
-➡️ Nima bo'ladi: Bot yozuvni topadi → karta (eski va yangi) → «✅ Tasdiqlash» → botda va Google Sheets'da birga yangilanadi.
+**2. 🗑 Yozuvni o'chirish**  
+_Namuna:_ «Bugungi Kupe mexanizm kirimini o'chir»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng qoldiq qayta hisoblanadi.
 
-**🗑 Yozuvni o'chirish**  
-🕐 Qachon aytiladi: Xato kiritilgan kirim yoki chiqim.  
-🎙 Namuna: _«Bugungi Kupe mexanizm kirimini o'chir»_  
-➡️ Nima bo'ladi: Avval bugungi yozuv topiladi; bir nechta bo'lsa tugmadan tanlaysiz → «✅ Tasdiqlash» → qoldiq qayta hisoblanadi, bog'langan do'kon qarzi ham qaytariladi.
+### ⚙️ Boshqaruv
 
-💡 Google Sheets ichida qo'lda o'chirilgan yoki o'zgartirilgan qatorni bot o'zi solishtirib oladi.
+**1. 🌐 Tilni o'zgartirish**  
+_Namuna:_ «Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't»  
+_Natija:_ Til darhol almashadi.
 
-### ⚙️ Til & Boshqaruv
-
-**🌐 Tilni o'zgartirish**  
-🕐 Qachon aytiladi: Bot boshqa tilda gapirishini xohlasangiz.  
-🎙 Namuna: _«Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't»_  
-➡️ Nima bo'ladi: Til darhol almashadi.
-
-**🎤 Shu qo'llanma**  
-🕐 Qachon aytiladi: Nima deyishni unutsangiz.  
-🎙 Namuna: _«Nima deya olaman?»_  
-➡️ Nima bo'ladi: Shu oyna ochiladi.
+**2. 🎤 Shu qo'llanma**  
+_Namuna:_ «Nima deya olaman?»  
+_Natija:_ Shu oyna ochiladi.
 
 ## 🧰 Usta
 
 ### ➖ Chiqim
 
-**➖ Mol olish**  
-🕐 Qachon aytiladi: Ombordan mol olganingizda.  
-🎙 Namuna: _«2 ta petlya oldim»_  
-➡️ Nima bo'ladi: Karta → «✅ Tasdiqlash» → o'z nomingizga chiqim yoziladi → 30 soniya «↩️ Bekor qilish».
+**1. ➖ Mol olish**  
+_Namuna:_ «2 ta petlya oldim»  
+_Natija:_ «✅ Tasdiqlash» dan so'ng nomingizga yoziladi.
 
-**📦 Bir nechta mol olish**  
-🕐 Qachon aytiladi: Birdan bir necha xil mol olganingizda.  
-🎙 Namuna: _«8 ta petlya garbati va 2 ta kromka oldim»_  
-➡️ Nima bo'ladi: BITTA karta → noaniq molni tugma bilan tanlaysiz → «✅ Hammasini saqlash» → bitta chek va «↩️ Bekor qilish».
+**2. 📦 Bir nechta mol olish**  
+_Namuna:_ «8 ta petlya garbati va 2 ta kromka oldim»  
+_Natija:_ Bitta karta: «✅ Hammasini saqlash» ni bosasiz.
 
-💡 Omborda borligidan ko'p chiqim qilib bo'lmaydi.
+### 📦 Ombor
 
-### 📦 Ombor & Qoldiq
+**1. 🔎 Qoldiq**  
+_Namuna:_ «Petlya qoldig'i qancha?»  
+_Natija:_ Nechta qolgani darhol aytiladi.
 
-**🔎 Qoldiq**  
-🕐 Qachon aytiladi: Omborda nechta qolganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Petlya qoldig'i qancha?»_  
-➡️ Nima bo'ladi: Qoldiq darhol javob bo'lib keladi. Hech narsa yozilmaydi.
+**2. ⚠️ Tanqis mahsulotlar**  
+_Namuna:_ «Tanqis mahsulotlar»  
+_Natija:_ Tugayotgan mollar ro'yxati keladi.
 
-**⚠️ Tanqis mahsulotlar**  
-🕐 Qachon aytiladi: Nima tugayotganini bilmoqchi bo'lsangiz.  
-🎙 Namuna: _«Tanqis mahsulotlar»_  
-➡️ Nima bo'ladi: Minimal qoldiqqa yetib qolgan mollar ro'yxati keladi.
+**3. 🗂 Bo'lim bo'yicha**  
+_Namuna:_ «Furnitura bo'limida nima bor?»  
+_Natija:_ Shu bo'limdagi mollar va qoldiqlari chiqadi.
 
-**🗂 Bo'lim bo'yicha**  
-🕐 Qachon aytiladi: Bir turdagi mollarni ko'rmoqchi bo'lsangiz.  
-🎙 Namuna: _«Furnitura bo'limida nima bor?»_  
-➡️ Nima bo'ladi: Shu kategoriyadagi mollar va qoldiqlari keladi.
+### ⚙️ Boshqaruv
 
-💡 Narxlar sizga ko'rsatilmaydi.
+**1. 🌐 Tilni o'zgartirish**  
+_Namuna:_ «Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't»  
+_Natija:_ Til darhol almashadi.
 
-### ⚙️ Til & Boshqaruv
-
-**🌐 Tilni o'zgartirish**  
-🕐 Qachon aytiladi: Bot boshqa tilda gapirishini xohlasangiz.  
-🎙 Namuna: _«Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't»_  
-➡️ Nima bo'ladi: Til darhol almashadi.
-
-**🎤 Shu qo'llanma**  
-🕐 Qachon aytiladi: Nima deyishni unutsangiz.  
-🎙 Namuna: _«Nima deya olaman?»_  
-➡️ Nima bo'ladi: Shu oyna ochiladi.
+**2. 🎤 Shu qo'llanma**  
+_Namuna:_ «Nima deya olaman?»  
+_Natija:_ Shu oyna ochiladi.
 
 ## Texnik eslatmalar (Admin)
 

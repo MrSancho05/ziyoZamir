@@ -5,6 +5,7 @@ import logging
 from typing import Dict, Optional
 
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -40,15 +41,22 @@ async def show_help(message: Message, t: Dict[str, str], user: User) -> None:
 
 
 # ---------------- 🎤 Ovozli buyruqlar (/voice_help): rolga xos, ixcham ----------------
-def voice_help_kb(t: Dict[str, str], role: Optional[Role], opened: str = "") -> Optional[InlineKeyboardMarkup]:
-    """Bo'lim tugmalari (➕ Kirim, ➖ Chiqim ...); bo'lim ochiq bo'lsa — faqat ⬅️ Kategoriyalar."""
+def voice_help_kb(t: Dict[str, str], role: Optional[Role], opened: str = "",
+                  page: int = 0) -> Optional[InlineKeyboardMarkup]:
+    """Bosh oyna — bo'lim tugmalari (2 ustun). Bo'lim ichida — sahifalash (kerak bo'lsa) va ⬅️ Bo'limlar."""
+    def btn(text: str, c: str = "") -> InlineKeyboardButton:
+        return InlineKeyboardButton(text=text, callback_data=VgCb(c=c).pack())
     if opened:
-        return InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text=t["vg_back_cats"], callback_data=VgCb().pack())]])
-    buttons = [InlineKeyboardButton(text=t["vg_cat_" + c], callback_data=VgCb(c=c).pack())
-               for c in voice_guide.categories(role)]
-    if not buttons:
+        rows, total = [], voice_guide.pages(role, opened)
+        if total > 1:                                       # «bo'lim.sahifa»; chetda aylanib o'tadi
+            rows.append([btn(t["vg_prev"], f"{opened}.{(page - 1) % total}"),
+                         btn(f"{page + 1}/{total}", f"{opened}.{page}"),
+                         btn(t["vg_next"], f"{opened}.{(page + 1) % total}")])
+        return InlineKeyboardMarkup(inline_keyboard=rows + [[btn(t["vg_back_cats"])]])
+    cats = voice_guide.categories(role)
+    if not cats:
         return None
+    buttons = [btn(t["vg_cat_" + c], c) for c in cats + ["info"]]
     return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i + 2] for i in range(0, len(buttons), 2)]
                                 + [[up(t, "voice")]])
 
@@ -79,11 +87,15 @@ async def voice_help_category(callback: CallbackQuery, callback_data: VgCb, t: D
         await callback.answer(t["no_permission"], show_alert=True)
         return
     await callback.answer()
-    text = voice_guide.category_text(t, user.role, callback_data.c) if callback_data.c else ""
-    kb = voice_help_kb(t, user.role, opened=callback_data.c if text else "")
+    cat, _, number = callback_data.c.partition(".")
+    total = voice_guide.pages(user.role, cat)               # 0 — bu rolda bunday bo'lim yo'q
+    page = min(int(number), total - 1) if number.isdigit() and total else 0
+    text = voice_guide.category_text(t, user.role, cat, page) if total else ""
+    kb = voice_help_kb(t, user.role, opened=cat if text else "", page=page)
     try:
         await callback.message.edit_text(
             text or voice_guide.overview_text(t, user.role, bool(getattr(ai_agent, "enabled", False))),
             reply_markup=kb)
-    except Exception:
-        logger.debug("Qo'llanma kartasini almashtirib bo'lmadi", exc_info=True)
+    except TelegramBadRequest as e:                         # «message is not modified» — 1/2 qayta bosilgan
+        if "message is not modified" not in str(e).lower():
+            logger.warning("Qo'llanma sahifasini almashtirib bo'lmadi: %s", e)

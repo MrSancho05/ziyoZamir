@@ -41,21 +41,30 @@ AI yordamchi `GEMINI_API_KEY` bo'lsagina ishlaydi.
 
 ## Qanday gapiriladi
 
-- Botdagi **«🎤 Ovozli buyruqlar»** tugmasi, `/voice_help`, yoki «Nima deya olaman?» deyish — shu qo'llanma ochiladi.
-  Bo'lim tugmasi bosilsa, xabar o'sha joyida o'zgaradi; «⬅️ Kategoriyalar» bilan qaytiladi.
-- Mikrofonni bosib turib gapiring yoki yozib yuboring. Uzatilgan (forward) ovoz va audio fayl ham ishlaydi.
-- **Ovoz o'zi hech narsa yozmaydi.** Yozuv faqat kartadagi tugma bosilgandan keyin saqlanadi.
-- Ochiq menyu turganda gapirsangiz, menyu bekor bo'ladi va ovozli buyruq bajariladi.
-- Tanlangan til: o'zbek (lotin), ўзбек (кирилл), русский. «Tilni rus tiliga o'zgartir», «Кириллга ўт», «Lotinga o't».
-- Summa aytilganidek yoziladi: «450» — 450 so'm. Ming so'm uchun «450 ming» deng.
+- **«🎤 Ovozli buyruqlar»** tugmasi, `/voice_help` yoki «Nima deya olaman?» — qo'llanma ochiladi.
+
+- Bosh ekranda faqat bo'lim tugmalari bor. Har sahifada ko'pi bilan 3 ta namuna.
+
+- Mikrofonni bosib gapiring yoki yozing. Uzatilgan ovoz va audio fayl ham ishlaydi.
+
+- **Ovoz o'zi hech narsa yozmaydi.** Yozuv tugma bosilgandan keyin saqlanadi.
+
+- Menyu ochiq bo'lsa, ovozli buyruq uni yopadi.
+
+- Tillar: o'zbek (lotin), ўзбек (кирилл), русский.
+
+- «450» — 450 so'm. Ming bo'lsa «450 ming» deng.
+
+- Saqlangandan keyin 30 soniya ichida «↩️ Bekor qilish» mumkin.
 
 ## Bossga xabar
 
-- Ovoz / matn bilan kiritilgan **bitta** kirim, chiqim, xarajat yoki qarz yozuvi Bossga darhol emas —
-  20:00 dagi kechki hisobotda boradi. Darhol kerak bo'lsa: kartadagi «🔔 Bossga yuborish».
-- «**Bossga yuborma**» deyilsa (yoki kartada o'chirilsa) — yozuv saqlanadi, lekin Bossga **umuman bormaydi**,
-  kechki hisobotga ham qo'shilmaydi.
-- Bir nechta chiqim bitta karta bilan saqlansa, Bossga bitta xabar darhol boradi.
+| Holat | Bossga qachon boradi |
+|---|---|
+| Ovoz / matn bilan **bitta** kirim, chiqim, xarajat yoki qarz | 20:00 kechki hisobotda |
+| Kartada «🔔 Bossga yuborish» bosilsa | darhol |
+| «Bossga yuborma» deyilsa | umuman bormaydi |
+| Bir nechta chiqim bitta karta bilan | darhol, bitta xabar |
 """
 
 TAIL = """## Texnik eslatmalar (Admin)
@@ -94,10 +103,10 @@ def build() -> str:
     for role, title in ROLES:
         out.append(f"## {title}\n")
         for cat in VG.categories(role):
-            blocks = VG.category_text(t, role, cat).split("\n\n")
             out.append(f"### {_md(t['vg_cat_' + cat])}\n")
-            for block in blocks[1:]:
-                out.append(_md(block).replace("\n", "  \n") + "\n")
+            for page in range(VG.pages(role, cat)):
+                for block in VG.category_text(t, role, cat, page).split("\n\n")[1:]:
+                    out.append(_md(block).replace("\n", "  \n") + "\n")
     out.append(TAIL)
     return "\n".join(out)
 

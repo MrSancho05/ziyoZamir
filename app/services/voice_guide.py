@@ -1,7 +1,7 @@
 """🎤 Rolga xos ovozli buyruqlar qo'llanmasi va 🤔 «tushunmadim» yo'riqnomasi (sof mantiq, Telegram siz).
 
-* `overview_text` — bosh oyna: rol, qanday gapirish, «bo'limni tanlang»;
-* `category_text` — bo'lim: har amal uchun «Qachon aytiladi / Namuna / Nima bo'ladi» (CARDS, locales/voice_cards.py);
+* `overview_text` — bosh oyna: faqat sarlavha va 1 qator (bo'limlar — tugmalarda);
+* `category_text` — bo'lim sahifasi: ko'pi bilan PER_PAGE ta karta «Nomi / Namuna / Natija», orasi bo'sh qator;
 * `hint_text` — FAQAT buyruq tushunilmaganda: foydalanuvchi nima demoqchi bo'lganini kalit so'zlardan topib,
   o'sha buyruqni qanday aytishni 2–3 qatorda, tanlangan tilida ko'rsatadi (GUIDES);
 * `phrasings` — AI tizim ko'rsatmasi uchun shu rolning qoliplari (yo'riqnoma bir xil bo'lsin).
@@ -65,6 +65,8 @@ CARDS: Dict[Role, Tuple[Tuple[str, Tuple[str, ...]], ...]] = {
     Role.MASTER: (
         ("out", ("m_take", "m_many")), ("stock", ("find", "low", "cat_list")), ("ops", ("lang", "guide"))),
 }
+
+PER_PAGE = 3                                   # bitta ekranda ko'pi bilan shuncha karta
 
 # karta -> uni bajaradigan AI vositalari
 CARD_TOOLS: Dict[str, Tuple[str, ...]] = {
@@ -165,42 +167,62 @@ def card_items(role: Optional[Role]) -> List[str]:
 
 
 def overview_text(t: Dict[str, str], role: Optional[Role], ai_on: bool = True) -> str:
-    """Bosh oyna: faqat shu rol haqida, ixcham. Bo'limlar — tugmalarda."""
+    """Bosh oyna: ro'yxat yo'q — sarlavha va bitta qisqa qator."""
     if role not in CARDS:
         return ""
-    lines = [t["vg_title"], t["vg_role_" + role.value], "", t["vg_how"]]
-    if role in (Role.ADMIN, Role.STOREKEEPER):
-        lines.append(_fill(t, t["vg_quiet"]))
-    lines += ["", t["vg_pick"]]
+    lines = [t["vg_title"], "", t["vg_hint"]]
     if not ai_on:
         lines += ["", t["vh_off"]]
     return "\n".join(lines)
 
 
-def card_text(t: Dict[str, str], item: str) -> str:
-    name, when, sample, then = _fill(t, t["vc_" + item]).split("§")
-    return (f"<b>{name}</b>\n{t['vg_when']}: {when}\n{t['vg_sample']}: <i>{sample}</i>\n"
-            f"{t['vg_then']}: {then}")
+def notes(role: Optional[Role]) -> List[str]:
+    """«💡 Eslatmalar» — rolga tegishli qisqa qoidalar (buyruq emas)."""
+    if role not in CARDS:
+        return []
+    out = ["speak", "confirm", "undo", "menu"]
+    if role in (Role.ADMIN, Role.STOREKEEPER):
+        out += ["boss", "mute", "many"]
+    if role == Role.MASTER:
+        out += ["price"]
+    else:
+        out += ["money", "date", "stock"]
+    if role in (Role.ADMIN, Role.BOSS):
+        out += ["this"]
+    if role in (Role.ADMIN, Role.STOREKEEPER):
+        out += ["att"]
+    if role != Role.MASTER:
+        out += ["sheets"]
+    return out
 
 
-def _tip(role: Role, cat: str, items: Sequence[str]) -> str:
-    if cat == "stock":
-        return "vg_tip_stock_master" if role == Role.MASTER else "vg_tip_stock"
-    if cat == "att":
-        return "vg_tip_att_btn" if "att_all" in items else ""
-    return "vg_tip_" + cat if cat in ("in", "out", "food", "debt", "edit") else ""
+def _entries(role: Optional[Role], cat: str) -> Sequence[str]:
+    return notes(role) if cat == "info" else dict(CARDS.get(role, ())).get(cat, ())
 
 
-def category_text(t: Dict[str, str], role: Optional[Role], cat: str) -> str:
-    """Bitta bo'lim: har amal — 3 qatorli karta. Rolda bunday bo'lim yo'q bo'lsa — bo'sh matn."""
-    items = dict(CARDS.get(role, ())).get(cat)
-    if not items:
+def pages(role: Optional[Role], cat: str) -> int:
+    return -(-len(_entries(role, cat)) // PER_PAGE)
+
+
+def card_text(t: Dict[str, str], item: str, number: int) -> str:
+    name, sample, result = _fill(t, t["vc_" + item]).split("§")
+    return (f"<b>{number}. {name}</b>\n<i>{t['vg_sample']}:</i> {sample}\n"
+            f"<i>{t['vg_then']}:</i> {result}")
+
+
+def category_text(t: Dict[str, str], role: Optional[Role], cat: str, page: int = 0) -> str:
+    """Bo'limning bitta sahifasi. Rolda bunday bo'lim yo'q bo'lsa — bo'sh matn."""
+    entries = _entries(role, cat)
+    if not entries:
         return ""
-    blocks = [f"<b>{t['vg_cat_' + cat]}</b>"] + [card_text(t, i) for i in items]
-    tip = _tip(role, cat, items)
-    if tip:
-        blocks.append(_fill(t, t[tip]))
-    return "\n\n".join(blocks)
+    page = min(max(page, 0), pages(role, cat) - 1)
+    first = page * PER_PAGE
+    chunk = entries[first:first + PER_PAGE]
+    if cat == "info":
+        blocks = [_fill(t, t["vg_n_" + n]) for n in chunk]
+    else:
+        blocks = [card_text(t, i, first + k) for k, i in enumerate(chunk, 1)]
+    return "\n\n".join([f"<b>{t['vg_cat_' + cat]}</b>"] + blocks)
 
 
 # «Nima deya olaman?» / «Ovozli buyruqlar» — qo'llanma ochiladi (butun gap shu bo'lsa)

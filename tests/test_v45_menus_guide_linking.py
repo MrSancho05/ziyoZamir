@@ -129,11 +129,10 @@ class T1DashboardAndVoice(unittest.TestCase):
                 run(roles.voice_help(m, t, user(role), fsm(), SimpleNamespace(enabled=True)))
                 a = m.answers[-1]
                 seen[role] = a.text
-                self.assertIn(t["vg_role_" + role.value], a.text)                # v57: ixcham bosh oyna
-                self.assertLess(len(plain(a.text)), 900)
+                self.assertEqual(a.text, VG.overview_text(t, role))              # v58: ro'yxatsiz bosh oyna
                 self.assertEqual([b.text for b in buttons(a.kb)] if a.kb else [],
-                                 [t["vg_cat_" + c] for c in VG.categories(role)] + ([t["back"]] if a.kb else []))
-            self.assertEqual(len(set(seen.values())), 4)                   # hamma rolga bitta matn emas
+                                 [t["vg_cat_" + c] for c in VG.categories(role) + ["info"]] + ([t["back"]] if a.kb else []))
+            self.assertEqual(len(set(seen.values())), 1)                   # bosh oyna bir xil, tugmalar rolga xos
             self.assertNotIn(t["btn_voice_help"], labels(main_menu_kb(t, Role.WORKER)))
         self.assertNotIn("btn_voice_help", all_menu_keys(Role.WORKER))
         m, cb = Msg("/voice_help"), Cb()
@@ -189,7 +188,8 @@ class T1DashboardAndVoice(unittest.TestCase):
                     self.assertLessEqual(len(plain(a.text)), 4000)          # bitta Telegram xabari
                     for tag in ("b", "i"):
                         self.assertEqual(a.text.count(f"<{tag}>"), a.text.count(f"</{tag}>"))
-                    self.assertEqual([b.text for b in buttons(a.kb)], [t["vg_back_cats"]])
+                    nav = [t["vg_prev"], f"1/{VG.pages(role, cat)}", t["vg_next"]] if VG.pages(role, cat) > 1 else []
+                    self.assertEqual([b.text for b in buttons(a.kb)], nav + [t["vg_back_cats"]])
         cb = Cb()                                                          # begona bo'lim -> o'z bosh oynasi
         run(roles.voice_help_category(cb, VgCb(c="debt"), T, user(Role.STOREKEEPER)))
         self.assertTrue(cb.message.answers[-1].text.startswith(T["vg_title"]))
