@@ -19,6 +19,7 @@ from app.keyboards.callbacks import InspectCb, ViewCb
 from app.keyboards.inline import analytics_empty_kb, analytics_menu_kb, analytics_result_kb, analytics_season_kb
 from app.locales.texts import all_texts, weekday_name
 from app.models import User
+from app.services import pages
 from app.services.attendance import AttendanceService
 from app.services.attendance_grid import is_markable_day
 from app.services.inspect_reports import Rendered, attendance_rendered, shop_rendered
@@ -109,6 +110,7 @@ async def _render(kind: str, cb: InspectCb, today: date, t: dict[str, str], lang
 
 async def _safe_edit(message: Message, text: str, reply_markup) -> None:
     """Matn o'zgarmagan bo'lsa (tugma ikki marta bosilgan) Telegram xato beradi: buni jim o'tkazamiz."""
+    text, reply_markup = await pages.fit(message, text, reply_markup)       # 📑 5 tadan
     try:
         await message.edit_text(text, reply_markup=reply_markup)
     except TelegramBadRequest as exc:
@@ -189,9 +191,9 @@ async def _send_result(callback: CallbackQuery, cb: InspectCb, t: dict[str, str]
     if rendered.empty is not None:                                  # ma'lumot yo'q / yetarli emas
         await callback.message.answer(rendered.empty, reply_markup=analytics_empty_kb(t, cb.kind))
         return
-    await callback.message.answer(
-        rendered.brief,
-        reply_markup=analytics_result_kb(t, cb.kind, cb.tf, cb.season, _ymd(today), showing="b"))
+    body, markup = await pages.fit(callback, rendered.brief,
+                                   analytics_result_kb(t, cb.kind, cb.tf, cb.season, _ymd(today), showing="b"))
+    await callback.message.answer(body, reply_markup=markup)
 
 
 # ---------------- "Batafsil" <-> "Qisqacha": xabar o'sha joyida tahrirlanadi ----------------

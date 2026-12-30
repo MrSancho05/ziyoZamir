@@ -1,7 +1,7 @@
 """📄 Uzun ro'yxatlar (AI javoblari): sahifalash va PDF / CSV eksport.
 
 Model hech qachon 10 tadan ortiq qatorni matnga to'kmaydi — to'liq ro'yxat shu yerda saqlanadi va foydalanuvchiga
-[⏪] [⬅️] [📄 1 / N] [➡️] [⏩] + [📄 PDF] [📊 CSV] tugmalari bilan ko'rsatiladi.
+[⬅️] [1/3] [➡️] + [📄 PDF] [📊 CSV] tugmalari bilan ko'rsatiladi.
 
 Faqat o'qish uchun: sahifalash va eksport tasdiqlash qoralamalariga (bir martalik, 10 daqiqa) BOG'LIQ EMAS.
 Har bir ro'yxatning kaliti (k) tugmada; ro'yxat xotirada muddatsiz turadi (eng ko'pi MAX_LISTS ta), uni qanday
@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-PAGE = 10
+PAGE = 5                              # bir ekranda ko'pi bilan 5 ta yozuv
 MAX_LISTS = 2000                      # xotirada (eng eskisi chiqib ketadi — SQLite retseptidan qayta tuziladi)
 KEEP_DAYS = 60                        # SQLite retseptlari
 logger = logging.getLogger(__name__)
@@ -141,7 +141,7 @@ def page_text(lst: ListResult, page: int) -> str:
     page = min(max(page, 0), lst.pages - 1)
     chunk = lst.lines[page * PAGE:(page + 1) * PAGE]
     start = page * PAGE
-    body = "\n".join(f"{start + i + 1}. {line}" for i, line in enumerate(chunk))
+    body = "\n\n".join(f"{start + i + 1}. {line}" for i, line in enumerate(chunk))
     return f"📋 <b>{escape(lst.title)}</b> · {len(lst.lines)}\n\n{body}"
 
 
@@ -149,14 +149,11 @@ def pager_kb(t: Dict[str, str], lst: ListResult, page: int) -> InlineKeyboardMar
     from app.keyboards.callbacks import AiPg
     n = lst.pages
     page = min(max(page, 0), n - 1)
-    # faqat emoji — mobil ekranda so'zlar emojini siqib yashirmaydi
     k = lst.key
     nav: List[InlineKeyboardButton] = [
-        InlineKeyboardButton(text="⏪", callback_data=AiPg(a="pg", p=0, k=k).pack()),
         InlineKeyboardButton(text="⬅️", callback_data=AiPg(a="pg", p=max(page - 1, 0), k=k).pack()),
-        InlineKeyboardButton(text=f"📄 {page + 1}/{n}", callback_data=AiPg(a="noop", p=page, k=k).pack()),
+        InlineKeyboardButton(text=f"{page + 1}/{n}", callback_data=AiPg(a="noop", p=page, k=k).pack()),
         InlineKeyboardButton(text="➡️", callback_data=AiPg(a="pg", p=min(page + 1, n - 1), k=k).pack()),
-        InlineKeyboardButton(text="⏩", callback_data=AiPg(a="pg", p=n - 1, k=k).pack()),
     ]
     rows = [nav] if n > 1 else []
     rows.append([InlineKeyboardButton(text="📄 PDF", callback_data=AiPg(a="pdf", p=page, k=k).pack()),

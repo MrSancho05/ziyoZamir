@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 router = Router(name="stock_manage")
 
 ROLES = {Role.STOREKEEPER: "skladchi", Role.ADMIN: "admin", Role.BOSS: "boss"}
-PAGE = 8
+PAGE = 5
 SNOOZE_DAYS = {"s7": 7, "s30": 30}
 
 

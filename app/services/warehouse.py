@@ -295,6 +295,14 @@ class OutflowItem:
 
 
 @dataclass
+class LastInflow:
+    """Tovarning eng oxirgi narxli kirimi."""
+    price: float
+    day: Optional[date]
+    store: str = ""
+
+
+@dataclass
 class FlowEntry:
     """«Приход» (kind=in) yoki «Расход» (kind=out) dagi bitta qator."""
     kind: str
@@ -610,6 +618,21 @@ class WarehouseService:
     async def last_price(self, name: str) -> Optional[float]:
         """Приход dagi oxirgi narx; kirim hali bo'lmasa — 💰 Narxni belgilash orqali eslab qolingan narx."""
         return (await self._flow_cache()).last_price.get(_key(name)) or self._price_memory.get(_key(name))
+
+    async def last_inflow(self, name: str) -> Optional["LastInflow"]:
+        """«Oxirgi narx»: shu (aniq) tovarning eng yangi narxli «Приход» qatori (sana, keyin qator raqami) —
+        SQLite nusxasidan; joriy yilda bo'lmasa o'tgan yil. Qoldiq tuzatishlari sanalmaydi."""
+        key = _key(name)
+        year = self.today().year
+        for title in dict.fromkeys((self.year_title(self.inflow_base, year),
+                                    self.year_title(self.inflow_base, year - 1))):
+            found = [e for e in await self._sheets.run(self._entries_sync, "in", title)
+                     if _key(e.name) == key and (e.price or 0) > 0 and e.party != ADJ_IN_NOTE]
+            if found:
+                e = max(found, key=lambda x: (x.day or date.min, x.row))
+                store = "" if is_no_store(e.party) else party_store(e.party)
+                return LastInflow(float(e.price), e.day, store)
+        return None
 
     async def top_products(self, flow: str, limit: int = 6, user_id: Optional[int] = None) -> List[Product]:
         """⚡ Tezkor tanlov: avval shu foydalanuvchining oxirgi 14 kundagi eng ko'p ishlatganlari, keyin umumiy — shu oqimda (in / out) eng ko'p va eng oxirgi ishlatilgan tovarlar. Tarix yetmasa —

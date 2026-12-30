@@ -143,7 +143,7 @@ class Cards(unittest.TestCase):
         t = get_texts("uz")
         store, admin = section(t, Role.STOREKEEPER), section(t, Role.ADMIN)
         for want in ("💳 Qarzga", "✅ To'langan", "➕ Yangi do'kon", "✅ Hammasini saqlash", "↩️ Bekor qilish",
-                     "📄 PDF yuklab olish", "naqdga olinganlarni ko'rsat", "karta to'lovlari", "Asilga yozilgan",
+                     "📄 PDF", "naqdga olinganlarni ko'rsat", "karta to'lovlari", "Asilga yozilgan",
                      "ZZM", "Oziq-ovqat", "Tanqis mahsulotlar", "kirimini o'chir", "chiqimni o'zgartir",
                      "rus tiliga", "Кириллга ўт", "Lotinga o't", "Bugun hamma keldi"):
             self.assertIn(want, store, want)

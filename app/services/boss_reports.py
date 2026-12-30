@@ -9,6 +9,7 @@ from aiogram import Bot
 from aiogram.types import BufferedInputFile
 
 from app.locales.texts import get_texts, month_name, weekday_short
+from app.services import pages
 from app.services.access import safe_send
 from app.services.attendance_grid import PLUS, EXCUSED, MINUS, is_saturday
 from app.services.attendance_report import format_daily, format_saturday
@@ -24,9 +25,10 @@ logger = logging.getLogger(__name__)
 
 
 async def _send_parts(bot: Bot, chat_id: int, text: str, markup: Any = None) -> bool:
-    """Uzun matn bo'laklarga bo'linadi; tugmalar oxirgi bo'lakka qo'yiladi."""
+    """📑 Uzun matn — bitta xabar, 5 tadan sahifa (⬅️ 1/3 ➡️); tugmalar o'z joyida."""
+    body, markup = await pages.fit(chat_id, text, markup)
     ok = True
-    parts = split_message(text)
+    parts = split_message(body)
     for i, part in enumerate(parts):
         extra = {"reply_markup": markup} if markup is not None and i == len(parts) - 1 else {}
         ok = await safe_send(bot, chat_id, part, **extra) and ok

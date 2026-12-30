@@ -13,6 +13,7 @@ from aiogram.types import CallbackQuery
 
 from app.keyboards.callbacks import RepCb
 from app.keyboards.inline import digest_kb, exec_report_kb, report_toggle_kb
+from app.services import pages
 from app.storage.report_cache import ReportCache
 
 logger = logging.getLogger(__name__)
@@ -36,8 +37,9 @@ async def switch_section(callback: CallbackQuery, callback_data: RepCb, t: Dict[
         markup = exec_report_kb(t, callback_data.p, callback_data.s, count)
     else:
         markup = report_toggle_kb(t, callback_data.k, callback_data.p, callback_data.s)
+    body, markup = await pages.fit(callback, sections[callback_data.s], markup)   # 📑 5 tadan
     try:
-        await callback.message.edit_text(sections[callback_data.s], reply_markup=markup)
+        await callback.message.edit_text(body, reply_markup=markup)
     except TelegramBadRequest as exc:
         if "not modified" not in str(exc):
             logger.warning("Hisobotni tahrirlab bo'lmadi: %s", exc)

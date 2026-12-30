@@ -94,39 +94,51 @@ _Natija:_ Bitta karta: «✅ Hammasini saqlash» ni bosasiz.
 _Namuna:_ «Petlya qoldig'i qancha?»  
 _Natija:_ Nechta qolgani darhol aytiladi.
 
-**2. ⚠️ Tanqis mahsulotlar**  
+**2. 📦 Mahsulot ma'lumoti**  
+_Namuna:_ «Petlya pryamoy haqida ma'lumot»  
+_Natija:_ Qoldiq, oxirgi narx, sana va do'kon chiqadi.
+
+**3. 💵 Oxirgi narx**  
+_Namuna:_ «Petlya pryamoy oxirgi narxi qancha?»  
+_Natija:_ Oxirgi narx sanasi va do'koni bilan aytiladi.
+
+**4. 🧾 Tovar kirimlari**  
+_Namuna:_ «Petlya kirimlari va narxlarini ko'rsat»  
+_Natija:_ Faqat shu tovar, 5 tadan sahifada chiqadi.
+
+**5. ⚠️ Tanqis mahsulotlar**  
 _Namuna:_ «Tanqis mahsulotlar»  
 _Natija:_ Tugayotgan mollar ro'yxati keladi.
 
-**3. 📄 Tanqislar PDF**  
+**6. 📄 Tanqislar PDF**  
 _Namuna:_ «Tanqislarni PDF qilib ber»  
 _Natija:_ PDF fayl darhol keladi.
 
-**4. 📄 Hamma qoldiqlar PDF**  
+**7. 📄 Hamma qoldiqlar PDF**  
 _Namuna:_ «Hamma qoldiqlarni PDF qilib ber»  
 _Natija:_ Butun ombor PDF bo'lib keladi.
 
-**5. 🗂 Bo'lim bo'yicha**  
+**8. 🗂 Bo'lim bo'yicha**  
 _Namuna:_ «Furnitura bo'limida nima bor?»  
 _Natija:_ Shu bo'limdagi mollar va qoldiqlari chiqadi.
 
-**6. 💰 Ombor qiymati**  
+**9. 💰 Ombor qiymati**  
 _Namuna:_ «Ombordagi tovar qiymati qancha?»  
 _Natija:_ Jami pul qiymati chiqadi.
 
-**7. 🏷 Narxsiz kirimlar**  
+**10. 🏷 Narxsiz kirimlar**  
 _Namuna:_ «Narxi yo'q kirimlar»  
 _Natija:_ Narxi yozilmagan kirimlar ro'yxati chiqadi.
 
-**8. 🔄 Kirim va chiqim harakati**  
+**11. 🔄 Kirim va chiqim harakati**  
 _Namuna:_ «Shu hafta nima keldi, nima ketdi?»  
 _Natija:_ Soni, summasi va ko'p yurgan mollar chiqadi.
 
-**9. 👷 Usta nima oldi**  
+**12. 👷 Usta nima oldi**  
 _Namuna:_ «Shavkat usta nima oldi?»  
 _Natija:_ Oxirgi olganlari sanasi bilan chiqadi.
 
-**10. 🆕 Yangi qo'shilganlar**  
+**13. 🆕 Yangi qo'shilganlar**  
 _Namuna:_ «Shu oy qaysi yangi mahsulotlar qo'shildi?»  
 _Natija:_ Kim va qachon qo'shgani chiqadi.
 
@@ -264,11 +276,11 @@ _Natija:_ Bazadagi aniq javob: naqd, karta yoki qarz.
 
 **5. 💵 Naqdga olinganlar**  
 _Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
-_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
+_Natija:_ 5 tadan sahifada, «📄 PDF» tugmasi bilan.
 
 **6. 💳 Karta to'lovlari**  
 _Namuna:_ «Bu oydagi karta to'lovlari»  
-_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
+_Natija:_ Saralash uchun «🔎 Filtr» tugmasini bosing.
 
 **7. 📌 Qarzga yozilganlar**  
 _Namuna:_ «Asilga yozilgan qarzlar»  
@@ -390,11 +402,11 @@ _Natija:_ Bazadagi aniq javob: naqd, karta yoki qarz.
 
 **5. 💵 Naqdga olinganlar**  
 _Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
-_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
+_Natija:_ 5 tadan sahifada, «📄 PDF» tugmasi bilan.
 
 **6. 💳 Karta to'lovlari**  
 _Namuna:_ «Bu oydagi karta to'lovlari»  
-_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
+_Natija:_ Saralash uchun «🔎 Filtr» tugmasini bosing.
 
 **7. 📌 Qarzga yozilganlar**  
 _Namuna:_ «Asilga yozilgan qarzlar»  
@@ -484,39 +496,51 @@ _Natija:_ Qarzi bo'lsa ogohlantiradi.
 _Namuna:_ «Petlya qoldig'i qancha?»  
 _Natija:_ Nechta qolgani darhol aytiladi.
 
-**2. ⚠️ Tanqis mahsulotlar**  
+**2. 📦 Mahsulot ma'lumoti**  
+_Namuna:_ «Petlya pryamoy haqida ma'lumot»  
+_Natija:_ Qoldiq, oxirgi narx, sana va do'kon chiqadi.
+
+**3. 💵 Oxirgi narx**  
+_Namuna:_ «Petlya pryamoy oxirgi narxi qancha?»  
+_Natija:_ Oxirgi narx sanasi va do'koni bilan aytiladi.
+
+**4. 🧾 Tovar kirimlari**  
+_Namuna:_ «Petlya kirimlari va narxlarini ko'rsat»  
+_Natija:_ Faqat shu tovar, 5 tadan sahifada chiqadi.
+
+**5. ⚠️ Tanqis mahsulotlar**  
 _Namuna:_ «Tanqis mahsulotlar»  
 _Natija:_ Tugayotgan mollar ro'yxati keladi.
 
-**3. 📄 Tanqislar PDF**  
+**6. 📄 Tanqislar PDF**  
 _Namuna:_ «Tanqislarni PDF qilib ber»  
 _Natija:_ PDF fayl darhol keladi.
 
-**4. 📄 Hamma qoldiqlar PDF**  
+**7. 📄 Hamma qoldiqlar PDF**  
 _Namuna:_ «Hamma qoldiqlarni PDF qilib ber»  
 _Natija:_ Butun ombor PDF bo'lib keladi.
 
-**5. 🗂 Bo'lim bo'yicha**  
+**8. 🗂 Bo'lim bo'yicha**  
 _Namuna:_ «Furnitura bo'limida nima bor?»  
 _Natija:_ Shu bo'limdagi mollar va qoldiqlari chiqadi.
 
-**6. 💰 Ombor qiymati**  
+**9. 💰 Ombor qiymati**  
 _Namuna:_ «Ombordagi tovar qiymati qancha?»  
 _Natija:_ Jami pul qiymati chiqadi.
 
-**7. 🏷 Narxsiz kirimlar**  
+**10. 🏷 Narxsiz kirimlar**  
 _Namuna:_ «Narxi yo'q kirimlar»  
 _Natija:_ Narxi yozilmagan kirimlar ro'yxati chiqadi.
 
-**8. 🔄 Kirim va chiqim harakati**  
+**11. 🔄 Kirim va chiqim harakati**  
 _Namuna:_ «Shu hafta nima keldi, nima ketdi?»  
 _Natija:_ Soni, summasi va ko'p yurgan mollar chiqadi.
 
-**9. 👷 Usta nima oldi**  
+**12. 👷 Usta nima oldi**  
 _Namuna:_ «Shavkat usta nima oldi?»  
 _Natija:_ Oxirgi olganlari sanasi bilan chiqadi.
 
-**10. 🆕 Yangi qo'shilganlar**  
+**13. 🆕 Yangi qo'shilganlar**  
 _Namuna:_ «Shu oy qaysi yangi mahsulotlar qo'shildi?»  
 _Natija:_ Kim va qachon qo'shgani chiqadi.
 
@@ -684,39 +708,51 @@ _Natija:_ Bitta karta: «✅ Hammasini saqlash» ni bosasiz.
 _Namuna:_ «Petlya qoldig'i qancha?»  
 _Natija:_ Nechta qolgani darhol aytiladi.
 
-**2. ⚠️ Tanqis mahsulotlar**  
+**2. 📦 Mahsulot ma'lumoti**  
+_Namuna:_ «Petlya pryamoy haqida ma'lumot»  
+_Natija:_ Qoldiq, oxirgi narx, sana va do'kon chiqadi.
+
+**3. 💵 Oxirgi narx**  
+_Namuna:_ «Petlya pryamoy oxirgi narxi qancha?»  
+_Natija:_ Oxirgi narx sanasi va do'koni bilan aytiladi.
+
+**4. 🧾 Tovar kirimlari**  
+_Namuna:_ «Petlya kirimlari va narxlarini ko'rsat»  
+_Natija:_ Faqat shu tovar, 5 tadan sahifada chiqadi.
+
+**5. ⚠️ Tanqis mahsulotlar**  
 _Namuna:_ «Tanqis mahsulotlar»  
 _Natija:_ Tugayotgan mollar ro'yxati keladi.
 
-**3. 📄 Tanqislar PDF**  
+**6. 📄 Tanqislar PDF**  
 _Namuna:_ «Tanqislarni PDF qilib ber»  
 _Natija:_ PDF fayl darhol keladi.
 
-**4. 📄 Hamma qoldiqlar PDF**  
+**7. 📄 Hamma qoldiqlar PDF**  
 _Namuna:_ «Hamma qoldiqlarni PDF qilib ber»  
 _Natija:_ Butun ombor PDF bo'lib keladi.
 
-**5. 🗂 Bo'lim bo'yicha**  
+**8. 🗂 Bo'lim bo'yicha**  
 _Namuna:_ «Furnitura bo'limida nima bor?»  
 _Natija:_ Shu bo'limdagi mollar va qoldiqlari chiqadi.
 
-**6. 💰 Ombor qiymati**  
+**9. 💰 Ombor qiymati**  
 _Namuna:_ «Ombordagi tovar qiymati qancha?»  
 _Natija:_ Jami pul qiymati chiqadi.
 
-**7. 🏷 Narxsiz kirimlar**  
+**10. 🏷 Narxsiz kirimlar**  
 _Namuna:_ «Narxi yo'q kirimlar»  
 _Natija:_ Narxi yozilmagan kirimlar ro'yxati chiqadi.
 
-**8. 🔄 Kirim va chiqim harakati**  
+**11. 🔄 Kirim va chiqim harakati**  
 _Namuna:_ «Shu hafta nima keldi, nima ketdi?»  
 _Natija:_ Soni, summasi va ko'p yurgan mollar chiqadi.
 
-**9. 👷 Usta nima oldi**  
+**12. 👷 Usta nima oldi**  
 _Namuna:_ «Shavkat usta nima oldi?»  
 _Natija:_ Oxirgi olganlari sanasi bilan chiqadi.
 
-**10. 🆕 Yangi qo'shilganlar**  
+**13. 🆕 Yangi qo'shilganlar**  
 _Namuna:_ «Shu oy qaysi yangi mahsulotlar qo'shildi?»  
 _Natija:_ Kim va qachon qo'shgani chiqadi.
 
@@ -804,11 +840,11 @@ _Natija:_ Bazadagi aniq javob: naqd, karta yoki qarz.
 
 **4. 💵 Naqdga olinganlar**  
 _Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
-_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
+_Natija:_ 5 tadan sahifada, «📄 PDF» tugmasi bilan.
 
 **5. 💳 Karta to'lovlari**  
 _Namuna:_ «Bu oydagi karta to'lovlari»  
-_Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
+_Natija:_ Saralash uchun «🔎 Filtr» tugmasini bosing.
 
 **6. 📌 Qarzga yozilganlar**  
 _Namuna:_ «Asilga yozilgan qarzlar»  

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timedelta
+from app.services import pages
 from app.services.textfix import drop_zero_skipped
 from app.services.textfix import esc as escape
 from typing import Dict, Optional
@@ -141,8 +142,9 @@ async def report_ai(message: Message, t: Dict[str, str], user: User, state: FSMC
     except Exception:
         logger.exception("Biznes maslahat tayyorlanmadi")
         text = t["error"]
-    await message.answer(text + "\n\n" + t["adv_more" if advice else "rep_state_more"],
-                         reply_markup=_report_kb(t, user, advice))
+    body, markup = await pages.fit(message, text + "\n\n" + t["adv_more" if advice else "rep_state_more"],
+                                   _report_kb(t, user, advice))
+    await message.answer(body, reply_markup=markup)
 
 
 PERIOD_KEYS = ("pr_today", "pr_week", "pr_month")
@@ -206,24 +208,51 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
         await message.answer(t["debts_menu_empty"],
                              reply_markup=InlineKeyboardMarkup(inline_keyboard=manage + [[up(t, "debts")]]))
         return
-    owed = [(i, b) for i, b in enumerate(bals) if b.debt > 0.009][:30]     # faqat qarzi borlar
-    total = sum(b.debt for b in bals if b.debt > 0.009)
+    text, kb = _debts_view(t, user, bals, 0)
+    await message.answer(text, reply_markup=kb)
+
+
+DEBTS_PAGE = 5                                  # bir ekranda ko'pi bilan 5 ta do'kon
+
+
+def _debts_view(t: Dict[str, str], user: User, bals, page: int):
+    owed = [(i, b) for i, b in enumerate(bals) if b.debt > 0.009]           # faqat qarzi borlar
+    total = sum(b.debt for _i, b in owed)
+    count = max(1, -(-len(owed) // DEBTS_PAGE))
+    page = min(max(page, 0), count - 1)
+    shown = owed[page * DEBTS_PAGE:(page + 1) * DEBTS_PAGE]
     if owed:
         lines = [t["debts_menu_title"].format(total=_n(total), n=len(owed)), ""]
-        lines += [t["debts_menu_line"].format(store=escape(b.store), debt=_n(b.debt), paid=_n(b.cycle_paid),
-                                              bought=_n(b.cycle_purchased)) for _i, b in owed]
+        lines.append("\n\n".join(t["debts_menu_line"].format(store=escape(b.store), debt=_n(b.debt),
+                                                            paid=_n(b.cycle_paid), bought=_n(b.cycle_purchased))
+                                 for _i, b in shown))
         lines += ["", t["debts_menu_hint"]]
     else:
         lines = [t["debts_all_closed"]]
     rows = [[InlineKeyboardButton(text=f"📄 {b.store}"[:60], callback_data=MnCb(a="st", i=i).pack())]
-            for i, b in owed]
+            for i, b in shown]
+    if count > 1:
+        rows.append([InlineKeyboardButton(text=label, callback_data=MnCb(a="dg", i=to).pack())
+                     for label, to in (("⬅️", max(page - 1, 0)), (f"{page + 1}/{count}", page),
+                                       ("➡️", min(page + 1, count - 1)))])
     every = ([[InlineKeyboardButton(text=t["debt_all_btn"], callback_data=MnCb(a="dca").pack())]]
              if owed and has_permission(user.role, Permission.MANAGE_DEBTS) else [])
     overall = [[InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())],
                [InlineKeyboardButton(text=t["btn_all_period"], callback_data=SpCb(s=-1, a="m").pack())]]
-    await message.answer("\n".join(lines),
-                         reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + every + overall
-                                                           + _manage_rows(t, user) + rows + [[up(t, "debts")]]))
+    return "\n".join(lines), InlineKeyboardMarkup(
+        inline_keyboard=_debt_ops_row(t, user) + every + overall + _manage_rows(t, user) + rows + [[up(t, "debts")]])
+
+
+@router.callback_query(MnCb.filter(F.a == "dg"))
+async def debts_page(callback: CallbackQuery, callback_data: MnCb, t: Dict[str, str], user: User,
+                     debts=None) -> None:
+    if not has_permission(user.role, Permission.VIEW_DEBTS) or debts is None:
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    await callback.answer()
+    text, kb = _debts_view(t, user, await _report_list(debts), callback_data.i)
+    from app.utils.pagination import safe_edit
+    await safe_edit(callback.message, text, kb)
 
 
 # ---------------- 🏪 Do'kon qarzi / ✅ Qarz yopish (tugmalar: Boss, Admin, Sklad) ----------------
@@ -438,6 +467,7 @@ async def store_report(callback: CallbackQuery, callback_data: MnCb, t: Dict[str
 
 async def _swap(message: Message, text: str, kb: InlineKeyboardMarkup) -> None:
     """Shu xabarning o'zida almashtiradi (bo'lmasa — yangi xabar)."""
+    text, kb = await pages.fit(message, text, kb)                            # 📑 5 tadan
     try:
         await message.edit_text(text, reply_markup=kb)
     except Exception:
@@ -771,7 +801,7 @@ async def store_period(callback: CallbackQuery, callback_data: SpCb, t: Dict[str
         return
     showing = "d" if (cb.a == "tog" and cb.md == "d") else "b"
     text = rendered.empty if rendered.empty is not None else (rendered.detail if showing == "d" else rendered.brief)
-    kb = spr_result_kb(t, cb, showing)
+    text, kb = await pages.fit(user.id, text, spr_result_kb(t, cb, showing))
     if cb.a in ("tf", "go"):
         await callback.message.answer(text, reply_markup=kb)            # birinchi natija — yangi xabar
         return

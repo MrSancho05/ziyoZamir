@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime
+from app.services import pages
 from app.services.textfix import esc as escape
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -400,8 +401,12 @@ async def _ask_ai(message: Message, t: Dict[str, str], user: User, state: FSMCon
     await state.clear()
     if getattr(reply, "guide", False):              # 🎤 ovozda «Nima deya olaman?»
         await send_guide(message, t, user.role, ai_agent)
+    elif getattr(reply, "card", ""):                # 📦 mahsulot kartasi (Usta — narxsiz)
+        from app.handlers.product_info import send_card
+        await send_card(message, t, user, reply.card, ai_agent._wh)
     elif reply.text and reply.text != "…":
-        await message.answer(reply.text)
+        body, markup = await pages.fit(user.id, reply.text)
+        await message.answer(body, reply_markup=markup)
     if getattr(reply, "batch", None) is not None:  # 📦 2+ mahsulot — BITTA karta
         from app.handlers.move_batch import send_batch
         await send_batch(message, t, reply.batch, ai_agent._wh)

@@ -90,9 +90,15 @@ Bot **jonli rejimda**. «✅ Tasdiqlash» bosilgan har bir amal haqiqiy jadvalga
 
 - [ ] A-21 | Kunlik chiqim | «29-dekabr chiqimlari» | Chiqimlar ro'yxati: mahsulot, miqdor, kim olgan.
 
-- [ ] A-22 | Davr va usul | «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat» | Jamlanma, filtr tugmalari va «📄 PDF yuklab olish».
+- [ ] A-22 | Davr va usul | «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat» | Jami summa va 5 tadan yozuv. Pastda faqat «⬅️ 1/2 ➡️» (ko'p bo'lsa) va «🔎 Filtr», «📄 PDF».
 
 - [ ] A-23 | Karta to'lovlari | «Bu oydagi karta to'lovlari» | Faqat karta bilan olinganlar.
+
+- [ ] A-74 | Sahifalar | 6 tadan ko'p kirimi bor davr: «Dekabr kirimlarini ko'rsat» → «➡️», keyin «⬅️» | Xabar o'z joyida almashadi, har sahifada ko'pi bilan 5 ta yozuv.
+
+- [ ] A-75 | Filtr | Hisobotda «🔎 Filtr» → «💳 Turi» → «📌 Qarzga» → «✅ Ko'rsatish»; yana «🔎 Filtr» → «⬅️ Orqaga» | «Ko'rsatish» filtrlangan hisobotni, «Orqaga» o'zgarmagan hisobotni qaytaradi.
+
+- [ ] A-76 | Bitta tovar kirimlari | «Petlya kirimlari va narxlarini ko'rsat» | Faqat petlya: sana, summa, do'kon. «Kim bo'yicha» va «Do'konlar» bloklari yo'q.
 
 - [ ] A-24 | Odam bo'yicha | «Asilga yozilgan qarzlar», keyin «ZZM naqdga olgan narsalar» | Shu odamga tegishli yozuvlar.
 
@@ -137,6 +143,10 @@ Bot **jonli rejimda**. «✅ Tasdiqlash» bosilgan har bir amal haqiqiy jadvalga
 - [ ] A-42 | PDF | «Tanqislarni PDF qilib ber», «Hamma qoldiqlarni PDF qilib ber» | Ikkita PDF.
 
 - [ ] A-43 | Bo'lim | «Furnitura bo'limida nima bor?» | Mahsulot va qoldiqlar.
+
+- [ ] A-77 | Mahsulot ma'lumoti | «Petlya pryamoy haqida ma'lumot» | Karta: Kategoriya, Qoldiq, **Oxirgi narx (sana · do'kon)**, undan pastda O'rtacha narx, Min. norma.
+
+- [ ] A-78 | Oxirgi narx | «Petlya pryamoy oxirgi narxi qancha?» | Oxirgi kirim narxi, sanasi va do'koni. Narxli kirim bo'lmasa «hali kiritilmagan».
 
 - [ ] A-44 | Qiymat va narxsiz | «Ombordagi tovar qiymati qancha?», «Narxi yo'q kirimlar» | Summa va ro'yxat.
 
@@ -228,6 +238,8 @@ Bot **jonli rejimda**. «✅ Tasdiqlash» bosilgan har bir amal haqiqiy jadvalga
 
 - [ ] B-09 | Ombor | «Petlya qoldig'i qancha?», «Tanqis mahsulotlar», «Ombordagi tovar qiymati qancha?» | Javoblar.
 
+- [ ] B-25 | Oxirgi narx | «Petlya pryamoy haqida ma'lumot» | «Oxirgi narx» sanasi va do'koni bilan.
+
 - [ ] B-10 | Kirim va chiqim | «Mobaksdan 1 ta petlya keldi, 1000 so'm», «Dilmurod akaga 1 ta petlya berdim» | Kartalar. «❌».
 
 - [ ] B-11 | Xarajat jami | «Shu oy oziq-ovqat qancha?», «Shu oy boshqa xarajatlar qancha?» | Jami va tafsilot.
@@ -270,9 +282,13 @@ Bot **jonli rejimda**. «✅ Tasdiqlash» bosilgan har bir amal haqiqiy jadvalga
 
 - [ ] S-07 | Qarzga olinganlar | «29-dekabr qarzga olinganlar» | Ro'yxat.
 
-- [ ] S-08 | To'lov hisoboti | «Bu oydagi karta to'lovlari», keyin «📄 PDF yuklab olish» | PDF.
+- [ ] S-08 | To'lov hisoboti | «Bu oydagi karta to'lovlari», keyin «📄 PDF» | PDF.
 
 - [ ] S-09 | Qoldiq va tanqis | «Petlya qoldig'i qancha?», «Tanqislarni PDF qilib ber» | Javob va PDF.
+
+- [ ] S-26 | Oxirgi narx | «Petlya pryamoy oxirgi narxi qancha?» | Karta: oxirgi narx, sana, do'kon.
+
+- [ ] S-27 | Ixcham hisobot | «📊 To'lov hisoboti» ni oching, «🔎 Filtr» ni sinang | 5 tadan sahifa, filtrlar faqat «🔎 Filtr» ichida.
 
 - [ ] S-10 | Mahsulot | «Yangi mahsulot: Test mahsulot, dona», «Test mahsulot qoldig'ini 3 qil», «Test mahsulot mahsulotini o'chir» | Har biri tasdiqlanadi.
 
@@ -311,6 +327,8 @@ Bot **jonli rejimda**. «✅ Tasdiqlash» bosilgan har bir amal haqiqiy jadvalga
 - [ ] U-02 | Bir nechta | «2 ta petlya garbati va 1 ta kromka oldim» | Bitta karta → «✅ Hammasini saqlash».
 
 - [ ] U-03 | Qoldiq | «Petlya qoldig'i qancha?» | Soni. **Narx ko'rsatilmaydi.**
+
+- [ ] U-08 | Mahsulot ma'lumoti | «Petlya pryamoy haqida ma'lumot» | Qoldiq aytiladi, **narx ko'rsatilmaydi**.
 
 - [ ] U-04 | Tanqis va bo'lim | «Tanqis mahsulotlar», «Furnitura bo'limida nima bor?» | Narxsiz ro'yxat.
 

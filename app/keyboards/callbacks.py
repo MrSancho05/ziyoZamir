@@ -103,14 +103,23 @@ class AiPayCb(CallbackData, prefix="kp"):
 
 
 class RpCb(CallbackData, prefix="pyr"):
-    """📊 To'lov hisoboti: a = v | q | r | pdf; p — davr kodi, m — to'lov turi, k — shaxs kaliti,
-    s / e — ixtiyoriy oraliq (date.toordinal)."""
+    """📊 To'lov hisoboti: a = v (sahifa) | f (filtr) | fd | fm | fa | q | r | ok | x (orqaga) | n | pdf;
+    p — davr kodi, m — to'lov turi, k — shaxs kaliti, s / e — oraliq (date.toordinal), h — qo'shimcha filtr
+    kaliti (mahsulot, do'kon ...), g — sahifa."""
     a: str
     p: str = "m"
     m: str = "all"
     k: str = ""
     s: int = 0
     e: int = 0
+    h: str = ""
+    g: int = 0
+
+
+class TpCb(CallbackData, prefix="tp"):
+    """📑 Uzun javob sahifalari: k — sahifalar kaliti, p — sahifa."""
+    k: str
+    p: int = 0
 
 
 class RowCb(CallbackData, prefix="rw"):

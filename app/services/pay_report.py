@@ -15,13 +15,15 @@ from html import escape as _escape
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.services import payment_actors as PA
+from app.services.i18n_names import localize_product_name
 from app.services.search import normalize
 from app.utils.formatting import format_qty, format_uzs
 from app.utils.periods import TF_SEASONAL, season_bounds, shifted_range
 
 METHODS = ("all", "naqd", "karta", "qarz")
-TOP = 8                                                    # kartadagi yozuvlar / do'konlar soni
-FULL = 20                                                  # shuncha yozuvgacha — hammasi ko'rsatiladi
+PER_PAGE = 5                                               # bir ekrandagi yozuvlar
+_BY_STORE = re.compile(r"do'?kon\w*\s+bo'?yicha|дўкон\w*\s+бўйича|по\s+магазин")
+_BY_ACTOR = re.compile(r"\bkim\w*\s+bo'?yicha|ким\w*\s+бўйича|по\s+людям")
 _NAQD = ("naqd", "нақд", "наличные")
 _KARTA = ("karta", "карта")
 _SUFFIXES = ("", "ga", "ka", "qa", "ni", "dan", "ning", "niki", "da", "gacha")
@@ -29,6 +31,10 @@ _SUFFIXES = ("", "ga", "ka", "qa", "ni", "dan", "ning", "niki", "da", "gacha")
 
 def escape(value: str) -> str:
     return _escape(value, quote=False)
+
+
+def pn(t: Dict[str, str], name: str) -> str:
+    return localize_product_name(name, t.get("lang_code", "uz"))
 
 
 def actor_key(name: Any) -> str:
@@ -157,6 +163,26 @@ def parse_query(text: str, today: date, actors: Sequence[str] = PA.DEFAULTS[PA.P
             "m": method, "a": actor_key(actor), "q": s, "u": "1"}       # u — belgisiz kirimlar ham ko'rinsin
 
 
+_HISTORY = re.compile(r"\b(?:kirim|кирим)(?:lari\w*|ini|lar\w*)\b|\b(?:narx|нарх)(?:lari|лари)\w*|"
+                      r"\b(?:kirim|кирим|narx|нарх)\w*\s+(?:tarix|тарих)\w*|\bприходы\b|\bцены\b|"
+                      r"\bистори[яю]\s+(?:приход|цен|закуп)\w*")
+
+
+def parse_product_history(text: str, today: date, names: Sequence[str]) -> Optional[Dict[str, str]]:
+    """«Petlya kirimlari va narxlarini ko'rsat» (sana aytilmagan) -> shu yil, FAQAT shu tovar; boshqa gap — None."""
+    s = _norm(text)
+    if not s or len(s.split()) > 12 or _OTHER_TOPIC.search(s) or _EXPENSE.search(s) or _ENTRY.search(s) \
+            or _QTY.search(s) or _AMOUNT.search(s):
+        return None
+    hit = _HISTORY.search(s)
+    if not hit or not (_SHOW.search(s) or _LIST_WORD.search(s) or s.rstrip(" ?.!").endswith(hit.group(0))):
+        return None
+    if not products_in(s, names):
+        return None
+    start, end = period_bounds("y", today)
+    return {"p": "y", "s": start.isoformat(), "e": end.isoformat(), "m": "all", "a": "", "q": s, "u": "1"}
+
+
 def mentions_store(text: str, stores: Sequence[str]) -> bool:
     """Matnda aniq do'kon nomi bor — bu do'kon hisoboti (model / do'kon hisob varaqasi)."""
     keys = [k for k in (actor_key(x) for x in stores) if len(k) >= 3]
@@ -175,6 +201,9 @@ class Line:
     amount: float
     name: str = ""                  # tovar nom(lar)i — «naqdga emas, QARZGA» javobi uchun
     arrived: float = 0.0            # «Приход» dagi summa qarz jurnalidagidan farq qilsa — ikkalasi ham aytiladi
+    qty: float = 0.0
+    unit: str = ""
+    price: float = 0.0
 
 
 @dataclass
@@ -189,6 +218,10 @@ class Report:
     repaid_count: int = 0
     unpriced: int = 0
     others: List[Line] = field(default_factory=list)         # shu davrda BOSHQA to'lov turida olinganlar
+    by_product: bool = False                                 # aniq tovar so'ralgan — faqat shu tovar
+    product: str = ""                                        # bitta tovar bo'lsa — nomi
+    last: Any = None                                         # shu tovarning oxirgi narxi (LastInflow)
+    asked: str = ""                                          # so'rov matni («do'konlar bo'yicha» ...)
 
     @property
     def total(self) -> float:
@@ -252,28 +285,50 @@ def _store_key(value: Any) -> str:
     return store_key(str(value or ""))
 
 
-def narrow(lines: List[Line], text: str) -> List[Line]:
-    """Matnda tovar nomi aytilgan bo'lsa («salazka ... naqdga olinganmi») — faqat o'sha qatorlar; aks holda hammasi."""
+def _score(name: str, words: Sequence[str]) -> int:
+    """Matnda shu tovar tilga olinganmi: 0 — yo'q; 1 + mos kelgan o'lcham raqamlari."""
+    tokens = normalize(name).split()
+    head = next((w for w in tokens if len(w) >= 4 and w.isalpha()), "")
+    if head and any(w.startswith(head[:max(4, len(head) - 1)]) for w in words):
+        return 1 + sum(w.isdigit() and w in words for w in tokens)
+    return 0
+
+
+def products_in(text: str, names: Sequence[str]) -> List[str]:
+    """Matnda aytilgan katalog tovarlari (eng aniq mos kelganlari)."""
+    words = normalize(text or "").split()
+    scored = [(_score(n, words), n) for n in names] if words else []
+    best = max((k for k, _n in scored), default=0)
+    return [n for k, n in scored if k == best] if best else []
+
+
+def narrow(lines: List[Line], text: str, strict: bool = False) -> List[Line]:
+    """Matnda tovar nomi aytilgan bo'lsa («salazka ... naqdga olinganmi») — faqat o'sha qatorlar. `strict` —
+    tovar katalogda aniq bor: mos qator bo'lmasa bo'sh (boshqa tovarlar ko'rsatilmaydi)."""
     words = normalize(text or "").split()
     if not words:
         return lines
     hits: List[Tuple[int, Line]] = []
     for x in lines:
-        for name in (x.name or x.item).split(", "):
-            tokens = normalize(name).split()
-            head = next((w for w in tokens if len(w) >= 4 and w.isalpha()), "")
-            if head and any(w.startswith(head[:max(4, len(head) - 1)]) for w in words):
-                hits.append((sum(w.isdigit() and w in words for w in tokens), x))
-                break
+        best = max((_score(name, words) for name in (x.name or x.item).split(", ")), default=0)
+        if best:
+            hits.append((best, x))
     if not hits:
-        return lines
+        return [] if strict else lines
     best = max(n for n, _x in hits)                          # «Salazka 50» — 45 emas
     return [x for n, x in hits if n == best]
 
 
+def _single(goods: Sequence[Any]) -> Dict[str, Any]:
+    if len(goods) != 1:
+        return {}
+    x = goods[0]
+    return {"qty": float(x.qty or 0), "unit": x.unit or "", "price": float(x.price or 0)}
+
+
 async def collect(debts: Any, warehouse: Any, start: date, end: date, method: str = "all", actor: str = "",
                   actors: Optional[Sequence[str]] = None, text: str = "", store: str = "",
-                  unmarked: bool = False) -> Report:
+                  unmarked: bool = False, strict: bool = False) -> Report:
     from app.services.warehouse import ADJ_IN_NOTE, ADJ_OUT_NOTE, is_no_store, party_debt_id, party_store
     actors = list(actors) if actors is not None else await actor_names(debts)
     names = {actor_key(a): a for a in actors}
@@ -282,12 +337,18 @@ async def collect(debts: Any, warehouse: Any, start: date, end: date, method: st
         return names.get(actor_key(raw), str(raw or "").strip())
 
     method = method if method in METHODS or method == "chiqim" else "all"
-    rep = Report(start, end, method, actor, names.get(actor, ""))
+    rep = Report(start, end, method, actor, names.get(actor, ""), asked=_norm(text))
+    asked: List[str] = []
+    if text and warehouse is not None:
+        asked = products_in(text, [p.name for p in await warehouse.catalog()])
+    rep.by_product = bool(asked) or bool(text) and strict        # `strict`: tovar aniq so'ralgan
+    if len(asked) == 1:
+        rep.product = asked[0]
     if method == "chiqim":
         rep.lines = sorted((Line(x.day, "chiqim", "", x.party or "—", _goods(x), 0.0, x.name)
                             for x in await _flow(warehouse, "out", start, end) if x.party != ADJ_OUT_NOTE),
                            key=lambda r: (r.day, r.store, r.item))
-        rep.lines = narrow(rep.lines, text)
+        rep.lines = narrow(rep.lines, text, rep.by_product)
         return rep
     inflows = [x for x in await _flow(warehouse, "in", start, end) if x.party != ADJ_IN_NOTE]
     linked: Dict[int, List[Any]] = {}
@@ -309,7 +370,7 @@ async def collect(debts: Any, warehouse: Any, start: date, end: date, method: st
                 found.append(Line(date.fromisoformat(e.day), "qarz", who(e.party), e.store,
                                   ", ".join(map(_goods, goods)) or e.description, e.purchase,
                                   ", ".join(x.name for x in goods) or str(e.description or "").split(" — ")[0],
-                                  sum(totals) if differs else 0.0))
+                                  sum(totals) if differs else 0.0, **_single(goods)))
             elif method == "all" and not actor and e.paid > 0:
                 rep.repaid += e.paid
                 rep.repaid_count += 1
@@ -319,7 +380,7 @@ async def collect(debts: Any, warehouse: Any, start: date, end: date, method: st
         debt_id = party_debt_id(x.party)
         if debt_id is not None:
             if debt_id not in ids:                            # qarz yozuvi boshqa sanada / qo'lda o'chirilgan
-                found.append(Line(x.day, "qarz", "", party_store(x.party), _goods(x), amount, x.name))
+                found.append(Line(x.day, "qarz", "", party_store(x.party), _goods(x), amount, x.name, **_single([x])))
             continue
         paid = payment_of(x.party)
         if paid is None:                                      # belgisiz: shu kungi shu do'kon qarzi bo'lsa — o'sha
@@ -330,21 +391,27 @@ async def collect(debts: Any, warehouse: Any, start: date, end: date, method: st
                    or shop and _store_key(e.store) == _store_key(shop) and abs(e.purchase - amount) <= 0.5)
                    for e in bought):
                 continue
-            found.append(Line(x.day, "none", "", shop, _goods(x), amount, x.name))
+            found.append(Line(x.day, "none", "", shop, _goods(x), amount, x.name, **_single([x])))
             continue
         found.append(Line(x.day, paid[0], who(paid[1]), "" if is_no_store(paid[2]) else paid[2], _goods(x), amount,
-                          x.name))
+                          x.name, **_single([x])))
     if store:
         found = [x for x in found if _store_key(x.store) == _store_key(store)]
     if actor:
         found = [x for x in found if actor_key(x.actor) == actor]
-    found = sorted(narrow(found, text), key=lambda r: (r.day, r.method, r.store, r.item))
+    found = sorted(narrow(found, text, rep.by_product), key=lambda r: (r.day, r.method, r.store, r.item))
     if method == "all":
         rep.lines = found
     else:
         rep.lines = [x for x in found if x.method == method]
         rep.others = [x for x in found if x.method != method]
     rep.unpriced = sum(1 for x in rep.lines if not x.amount)
+    if rep.by_product:
+        seen = {x.name for x in rep.lines + rep.others if x.name}
+        if len(seen) == 1:
+            rep.product = seen.pop()
+        if rep.product and warehouse is not None:
+            rep.last = await warehouse.last_inflow(rep.product)
     return rep
 
 
@@ -377,64 +444,102 @@ def answer(t: Dict[str, str], rep: Report) -> List[str]:
     if rep.method not in ("naqd", "karta", "qarz") or not rep.others or rep.lines and rep.start != rep.end:
         return []
     if rep.lines:
-        out = [t["pr_also"]] + [_row(t, x) for x in rep.others[:8]]
+        rows = [_row(t, x) for x in rep.others]
+        return [t["pr_also"] + "\n" + rows[0]] + rows[1:]
+    return [t["pr_not_" + ("unknown" if x.method == "none" else "x")].format(
+        date=day_text(t, x.day, rep.end.year), item=escape((x.name or x.item or "—")[:80]),
+        asked=t[f"pr_as_{rep.method}"], actual=t.get(f"pr_is_{x.method}", ""), amount=format_uzs(x.amount),
+        store=escape(f", {x.store}") if x.store else "") + _differs(t, x) for x in rep.others]
+
+
+def _day(rep: Report, day: date) -> str:
+    return day.strftime("%d.%m") if day.year == rep.end.year == rep.start.year else _d(day)
+
+
+def _entry(t: Dict[str, str], rep: Report, x: Line) -> str:
+    """Bitta yozuv — ikki qator: «sana · to'lov turi · summa» / «nima · do'kon · kim»."""
+    if rep.method == "chiqim":
+        return f"• {_day(rep, x.day)} · <b>{escape(x.store)}</b>\n  {escape((x.item or '—')[:80])}"
+    what = x.item or "—"
+    if rep.product and x.price and x.qty:                    # bitta tovar: nomi sarlavhada — miqdor × narx
+        what = f"{format_qty(x.qty)} {x.unit} × {format_uzs(x.price)}"
+    tail = " · ".join(v for v in (what[:80], x.store, x.actor) if v)
+    return (f"• {_day(rep, x.day)} · {t[f'pr_tag_{x.method}']} · <b>{format_uzs(x.amount)}</b>\n"
+            f"  {escape(tail)}" + _differs(t, x))
+
+
+def last_price_text(t: Dict[str, str], last: Any) -> str:
+    """«3,600 uzs (15.12.2026 · Мобах)»; yo'q — «hali kiritilmagan»."""
+    if last is None:
+        return t["pr_no_last_price"]
+    where = " · ".join(v for v in (_d(last.day) if last.day else "", escape(last.store)) if v)
+    return f"<b>{format_uzs(last.price)}</b>" + (f" ({where})" if where else "")
+
+
+def _head(t: Dict[str, str], rep: Report) -> List[str]:
+    if rep.method == "chiqim":
+        title = t["pr_out_title"]
+    elif rep.product:
+        title = t["pr_product_title"].format(name=escape(pn(t, rep.product)))
     else:
-        out = [t["pr_not_" + ("unknown" if x.method == "none" else "x")].format(
-            date=day_text(t, x.day, rep.end.year), item=escape((x.name or x.item or "—")[:80]),
-            asked=t[f"pr_as_{rep.method}"], actual=t.get(f"pr_is_{x.method}", ""), amount=format_uzs(x.amount),
-            store=escape(f", {x.store}") if x.store else "") + _differs(t, x) for x in rep.others[:10]]
-    if len(rep.others) > (8 if rep.lines else 10):
-        out.append(t["pr_more_pdf"].format(n=len(rep.others) - (8 if rep.lines else 10)))
+        title = t["pr_products_title"] if rep.by_product else t["pr_title"]
+    lines = [title, t["pr_period"].format(period=period_text(rep))]
+    if rep.method == "chiqim":
+        return lines
+    lines.append(escape(filters_text(t, rep)))
+    if rep.lines:
+        lines.append(t["pr_total"].format(n=len(rep.lines), total=format_uzs(rep.total)))
+    return lines
+
+
+def _items(t: Dict[str, str], rep: Report) -> List[str]:
+    """Sahifalarga bo'linadigan bloklar."""
+    out: List[str] = []
+    if rep.method != "chiqim" and rep.lines:
+        if _BY_ACTOR.search(rep.asked):
+            out += [f"• {escape(a or t['pr_nobody'])} — {format_uzs(v)}" for a, _n, v in rep.group("actor")]
+        if _BY_STORE.search(rep.asked):
+            out += [f"• {escape(s or t['pr_no_store'])} — {format_uzs(v)}" for s, _n, v in rep.group("store")]
+    rows = sorted(rep.lines, key=lambda r: (-r.day.toordinal(), r.method, r.store, r.item))     # yangisi birinchi
+    out += [_entry(t, rep, x) for x in rows]
+    return out + answer(t, rep)
+
+
+def pages(t: Dict[str, str], rep: Report) -> List[str]:
+    """Hisobot sahifalari: har birida sarlavha + ko'pi bilan PER_PAGE ta yozuv."""
+    head = _head(t, rep)
+    items = _items(t, rep) or [t["pr_out_empty" if rep.method == "chiqim" else "pr_empty"]]
+    first: List[str] = []
+    if rep.method == "all" and len(rep.group("method")) > 1:
+        first += [f"{t[f'pr_m_{m}']}: {n} — {format_uzs(v)}" for m, n, v in rep.group("method")]
+    if rep.product:
+        first.append(t["pr_last_price"].format(value=last_price_text(t, rep.last)))
+    foot: List[str] = []
+    if rep.repaid_count and not rep.by_product:
+        foot.append(t["pr_repaid"].format(n=rep.repaid_count, total=format_uzs(rep.repaid)))
+    if rep.unpriced:
+        foot.append(t["pr_unpriced"].format(n=rep.unpriced))
+    out: List[str] = []
+    chunks = [items[i:i + PER_PAGE] for i in range(0, len(items), PER_PAGE)]
+    for i, chunk in enumerate(chunks):
+        blocks = ["\n".join(head)]
+        if i == 0 and first:
+            blocks.append("\n".join(first))
+        blocks += chunk
+        if i == len(chunks) - 1:
+            blocks += foot
+        out.append("\n\n".join(blocks))
     return out
 
 
-def render_out(t: Dict[str, str], rep: Report) -> str:
-    lines = [t["pr_out_title"], t["pr_period"].format(period=period_text(rep)), ""]
-    if not rep.lines:
-        return "\n".join(lines + [t["pr_out_empty"]])
-    for x in rep.lines[:40]:
-        lines.append(f"• {x.day.strftime('%d.%m')} · {escape(x.item)} → {escape(x.store)}")
-    if len(rep.lines) > 40:
-        lines.append(t["pr_more"].format(n=len(rep.lines) - 40))
-    return "\n".join(lines)
+def render(t: Dict[str, str], rep: Report, page: int = 0) -> str:
+    found = pages(t, rep)
+    return found[min(max(page, 0), len(found) - 1)]
 
 
 def filters_text(t: Dict[str, str], rep: Report) -> str:
     return t["pr_filters"].format(method=t[f"pr_m_{rep.method}"],
                                   actor=rep.actor_name or (rep.actor if rep.actor else t["pr_all"]))
-
-
-def render(t: Dict[str, str], rep: Report) -> str:
-    if rep.method == "chiqim":
-        return render_out(t, rep)
-    lines = [t["pr_title"], t["pr_period"].format(period=period_text(rep)), escape(filters_text(t, rep)), ""]
-    if not rep.lines:
-        lines += answer(t, rep) or [t["pr_empty"]]
-    else:
-        lines.append(t["pr_total"].format(n=len(rep.lines), total=format_uzs(rep.total)))
-        if rep.method == "all":
-            lines += [f"• {t[f'pr_m_{m}']}: {n} — {format_uzs(v)}" for m, n, v in rep.group("method")]
-        if not rep.actor:
-            lines += ["", t["pr_by_actor"]]
-            lines += [f"• {escape(a or t['pr_nobody'])} — {format_uzs(v)}" for a, _n, v in rep.group("actor")[:TOP]]
-        stores = rep.group("store")
-        lines += ["", t["pr_by_store"]]
-        lines += [f"• {escape(s or t['pr_no_store'])} — {format_uzs(v)}" for s, _n, v in stores[:TOP]]
-        if len(stores) > TOP:
-            lines.append(t["pr_more"].format(n=len(stores) - TOP))
-        lines += ["", t["pr_top"]]
-        every = len(rep.lines) <= FULL
-        for x in (rep.lines if every else sorted(rep.lines, key=lambda r: (-r.amount, r.day))[:TOP]):
-            lines.append(_row(t, x))
-        if not every:
-            lines.append(t["pr_more_pdf"].format(n=len(rep.lines) - TOP))
-        if rep.others:
-            lines += [""] + answer(t, rep)
-    if rep.repaid_count:
-        lines += ["", t["pr_repaid"].format(n=rep.repaid_count, total=format_uzs(rep.repaid))]
-    if rep.unpriced:
-        lines += ["", t["pr_unpriced"].format(n=rep.unpriced)]
-    return "\n".join(lines)
 
 
 def build_pdf(t: Dict[str, str], rep: Report, tz: Any = None) -> bytes:
@@ -451,6 +556,12 @@ def build_pdf(t: Dict[str, str], rep: Report, tz: Any = None) -> bytes:
 
     money = format_uzs
     name = lambda v: v or plain("pr_nobody")                                             # noqa: E731
+    if rep.method == "chiqim":
+        rows = [[_d(x.day), x.store or "—", x.item or "—"] for x in rep.lines]
+        return build_exec_pdf(plain("pr_out_title"), "", [(plain("pr_kpi_count"), str(len(rows)))],
+                              [section("pr_list", ["pr_col_date", "pr_col_actor", "pr_col_item"], rows,
+                                       [70, 140, 300], ())],
+                              tz=tz, period=period_text(rep), page_fmt=t.get("pdf_page", "Sahifa {n} / {total}"))
     kpis = [(plain("pr_kpi_total"), money(rep.total))]
     kpis += [(plain(f"pr_m_{m}"), money(v)) for m, _n, v in rep.group("method")]
     sections = [

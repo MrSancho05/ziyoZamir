@@ -1,4 +1,4 @@
-"""📄 AI ro'yxatlari: [⏪] [⬅️] [📄 1 / N] [➡️] [⏩] sahifalash va [📄 PDF] [📊 CSV] eksport; 📄 Batafsil.
+"""📄 AI ro'yxatlari: [⬅️] [1/3] [➡️] sahifalash va [📄 PDF] [📊 CSV] eksport; 📄 Batafsil.
 
 FAQAT O'QISH: tasdiqlash qoralamalari (bir martalik, 10 daqiqa) bilan aloqasi yo'q — sahifalar va PDF / CSV istalgan
 vaqtda, istalgancha. Ro'yxat `app/services/ai_lists.py` da kalit bo'yicha (muddatsiz); bot qayta ishga tushgan bo'lsa
@@ -13,9 +13,9 @@ from typing import Dict, Optional
 from aiogram import F, Router
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from app.keyboards.callbacks import AiPg
+from app.keyboards.callbacks import AiPg, TpCb
 from app.models import User
-from app.services import ai_lists
+from app.services import ai_lists, pages
 
 logger = logging.getLogger(__name__)
 router = Router(name="ai_lists")
@@ -76,3 +76,17 @@ async def on_page(callback: CallbackQuery, callback_data: AiPg, t: Dict[str, str
         return
     from app.utils.pagination import safe_edit
     await safe_edit(callback.message, text, kb)          # DOIM joyida tahrir — dublikat xabar yo'q
+
+
+@router.callback_query(TpCb.filter())
+async def on_text_page(callback: CallbackQuery, callback_data: TpCb, t: Dict[str, str], user: User) -> None:
+    """📑 Uzun javob: sahifa o'sha xabarning o'zida almashadi."""
+    found = await pages.get(user.id, callback_data.k)
+    if not found:
+        await callback.answer(t["ai_list_gone"], show_alert=True)
+        return
+    await callback.answer()
+    page = min(max(callback_data.p, 0), len(found) - 1)
+    from app.utils.pagination import safe_edit
+    await safe_edit(callback.message, found[page],
+                    pages.keyboard_for(callback_data.k, page, len(found), callback.message.reply_markup))

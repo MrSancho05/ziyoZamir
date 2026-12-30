@@ -63,7 +63,7 @@ class FormatQty(unittest.TestCase):
         from app.handlers import ai_confirm, fallback, history, master
         from app.handlers import warehouse as hw
         from app.services import ai_agent, boss_reports, cascade, digest, notices
-        for fn in (ai_confirm._n, fallback._n, history._n, hw._n, ai_agent._n, cascade._n, master._qty,
+        for fn in (ai_confirm._n, history._n, hw._n, ai_agent._n, cascade._n, master._qty,
                    notices.qty, boss_reports._q if hasattr(boss_reports, "_q") else ai_agent._n):
             self.assertEqual(fn(300.0), "300", fn)
             self.assertEqual(fn(1.5), "1.5", fn)

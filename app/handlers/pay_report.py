@@ -1,4 +1,6 @@
-"""📊 To'lov hisoboti ekrani: bitta xabar, filtrlar — tugmalar (davr, to'lov turi, kim), 📄 PDF."""
+"""📊 To'lov hisoboti ekrani: bitta xabar, 5 tadan sahifa; [🔎 Filtr] [📄 PDF].
+
+🔎 Filtr — o'sha xabarda davr / to'lov turi / kim tanlanadi, ✅ Ko'rsatish toza hisobotga qaytaradi."""
 from __future__ import annotations
 
 import asyncio
@@ -16,10 +18,10 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.core.permissions import Permission, has_permission
-from app.keyboards import hubs as H
 from app.keyboards.callbacks import RpCb
 from app.locales.texts import get_texts, menu_texts
 from app.models import User
+from app.services import pages
 from app.services import pay_report as PR
 
 logger = logging.getLogger(__name__)
@@ -34,18 +36,21 @@ def _today(settings: Any = None) -> date:
     return datetime.now(getattr(settings, "timezone", None) or ZoneInfo("Asia/Tashkent")).date()
 
 
-def _cb(f: Dict[str, str], a: str = "v", **change: str) -> str:
+_EXTRA = ("q", "st", "u", "x", "o")     # tugmaga sig'maydigan filtr: tovar, do'kon, belgisiz, aniq tovar, «orqaga»
+
+
+def _cb(f: Dict[str, str], act: str = "v", g: int = 0, **change: str) -> str:
     f = {**f, **change}
     custom = f["p"] == "r"
-    return RpCb(a=a, p=f["p"], m=f["m"], k=f["a"][:16],
+    return RpCb(a=act, p=f["p"], m=f["m"], k=f["a"][:16],
                 s=date.fromisoformat(f["s"]).toordinal() if custom else 0,
-                e=date.fromisoformat(f["e"]).toordinal() if custom else 0).pack()
+                e=date.fromisoformat(f["e"]).toordinal() if custom else 0, h=f.get("h", ""), g=g).pack()
 
 
 def filters_of(data: RpCb, today: date) -> Dict[str, str]:
     start, end = PR.period_bounds(data.p, today, date.fromordinal(data.s) if data.s else None,
                                   date.fromordinal(data.e) if data.e else None)
-    return {"p": data.p, "s": start.isoformat(), "e": end.isoformat(), "m": data.m, "a": data.k}
+    return {"p": data.p, "s": start.isoformat(), "e": end.isoformat(), "m": data.m, "a": data.k, "h": data.h}
 
 
 def default_filters(today: date) -> Dict[str, str]:
@@ -53,24 +58,78 @@ def default_filters(today: date) -> Dict[str, str]:
     return {"p": "m", "s": start.isoformat(), "e": end.isoformat(), "m": "all", "a": ""}
 
 
-def keyboard(t: Dict[str, str], f: Dict[str, str], actors, role) -> InlineKeyboardMarkup:
-    def b(label: str, on: bool, data: str) -> InlineKeyboardButton:
+async def _sealed(f: Dict[str, str]) -> Dict[str, str]:
+    """Qo'shimcha filtr saqlanadi va kaliti `h` ga yoziladi (sahifa / PDF da yo'qolmasin)."""
+    return {**f, "h": await pages.keep_extra({k: f.get(k, "") for k in _EXTRA})}
+
+
+def keyboard(t: Dict[str, str], f: Dict[str, str], page: int, total: int) -> InlineKeyboardMarkup:
+    """Ixcham pastki qism: (sahifalar) + [🔎 Filtr] [📄 PDF]."""
+    def b(label: str, data: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(text=label, callback_data=data)
+
+    rows = []
+    if total > 1:
+        rows.append([b("⬅️", _cb(f, g=max(page - 1, 0))), b(f"{page + 1}/{total}", _cb(f, g=page)),
+                     b("➡️", _cb(f, g=min(page + 1, total - 1)))])
+    rows.append([b(t["pr_filter"], _cb(f, "f")), b(t["pr_pdf"], _cb(f, "pdf"))])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _period_label(t: Dict[str, str], f: Dict[str, str]) -> str:
+    if f["p"] != "r":
+        return t[f"pr_p_{f['p']}"]
+    start, end = date.fromisoformat(f["s"]), date.fromisoformat(f["e"])
+    return f"{start:%d.%m.%Y}" if start == end else f"{start:%d.%m} – {end:%d.%m.%Y}"
+
+
+def _actor_name(t: Dict[str, str], f: Dict[str, str], actors) -> str:
+    if not f["a"]:
+        return t["pr_all"]
+    return next((n for n in actors if PR.actor_key(n).startswith(f["a"][:16])), f["a"])
+
+
+def picker(t: Dict[str, str], f: Dict[str, str], actors, what: str = "") -> InlineKeyboardMarkup:
+    """🔎 Filtr oynasi (what='') yoki bitta filtr tanlovi: fd davr, fm to'lov turi, fa kim, q chorak / mavsum."""
+    def b(label: str, data: str, on: bool = False) -> InlineKeyboardButton:
         return InlineKeyboardButton(text=(f"✅ {label}" if on else label)[:40], callback_data=data)
 
     def period(code: str) -> InlineKeyboardButton:
-        return b(t[f"pr_p_{code}"], f["p"] == code, _cb(f, p=code))
+        return b(t[f"pr_p_{code}"], _cb(f, "n", p=code), f["p"] == code)
 
-    seasonal = f["p"][:1] in ("q", "s")
-    rows = [[period("d"), period("m"), period("l")],
-            [b(t["pr_p_q"], seasonal, _cb(f, "q")), period("y"), b(t["pr_p_r"], f["p"] == "r", _cb(f, "r"))],
-            [b(t["pr_all"] if m == "all" else t[f"pr_m_{m}"], f["m"] == m, _cb(f, m=m)) for m in PR.METHODS]]
-    people = [b(t["pr_anyone"], not f["a"], _cb({**f, "a": ""}))]
-    people += [b(n, f["a"][:16] == PR.actor_key(n)[:16], _cb({**f, "a": PR.actor_key(n)})) for n in actors[:11]]
-    rows += [people[i:i + 3] for i in range(0, len(people), 3)]
-    rows.append([InlineKeyboardButton(text=t["pr_pdf"], callback_data=_cb(f, "pdf"))])
-    if H.hub_of(role, "payrep"):
-        rows.append([H.up(t, "payrep")])
+    back = [b(t["pc_btn_back"], _cb(f, "n"))]
+    if what == "fd":
+        rows = [[period("d"), period("m"), period("l")],
+                [b(t["pr_p_q"], _cb(f, "q"), f["p"][:1] in ("q", "s")), period("y")],
+                [b(t["pr_p_r"], _cb(f, "r"), f["p"] == "r")], back]
+    elif what == "q":
+        rows = [[period(f"q{i}") for i in (1, 2, 3, 4)], [period(f"s{i}") for i in (0, 1, 2, 3)],
+                [b(t["pc_btn_back"], _cb(f, "fd"))]]
+    elif what == "fm":
+        opts = [b(t["pr_all"] if m == "all" else t[f"pr_m_{m}"], _cb(f, "n", m=m), f["m"] == m)
+                for m in PR.METHODS]
+        rows = [opts[:2], opts[2:], back]
+    elif what == "fa":
+        people = [b(t["pr_anyone"], _cb(f, "n", a=""), not f["a"])]
+        people += [b(n, _cb(f, "n", a=PR.actor_key(n)), f["a"][:16] == PR.actor_key(n)[:16]) for n in actors[:11]]
+        rows = [people[i:i + 2] for i in range(0, len(people), 2)] + [back]
+    else:
+        rows = [[b(t["pr_f_period"].format(v=_period_label(t, f)), _cb(f, "fd"))]]
+        if f["m"] != "chiqim":                               # ➖ chiqimda to'lov turi va shaxs yo'q
+            method = t["pr_all"] if f["m"] == "all" else t[f"pr_m_{f['m']}"]
+            rows += [[b(t["pr_f_method"].format(v=method), _cb(f, "fm"))],
+                     [b(t["pr_f_actor"].format(v=_actor_name(t, f, actors)), _cb(f, "fa"))]]
+        rows.append([b(t["pc_btn_back"], _cb(f, "x")), b(t["pr_show"], _cb(f, "ok"))])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _original(f: Dict[str, str], today: date) -> Dict[str, str]:
+    """«⬅️ Orqaga»: filtr oynasi ochilishidan oldingi holat."""
+    try:
+        p, m, a, s, e = f.get("o", "").split("|")
+    except ValueError:
+        return f
+    return {**f, "p": p, "m": m, "a": a, "s": s, "e": e}
 
 
 async def _build(f: Dict[str, str], debts: Any, warehouse: Any, actors) -> PR.Report:
@@ -78,15 +137,10 @@ async def _build(f: Dict[str, str], debts: Any, warehouse: Any, actors) -> PR.Re
     key = next((PR.actor_key(n) for n in actors if f["a"] and PR.actor_key(n).startswith(f["a"])), f["a"])
     return await PR.collect(debts, warehouse, date.fromisoformat(f["s"]), date.fromisoformat(f["e"]), f["m"], key,
                             actors, text=f.get("q", ""), store=f.get("st", ""),
-                            unmarked=bool(f.get("u")))
+                            unmarked=bool(f.get("u")), strict=bool(f.get("x")))
 
 
-async def show(message: Any, t: Dict[str, str], user: User, f: Dict[str, str], debts: Any, warehouse: Any,
-               edit: bool = False) -> None:
-    actors = await PR.actor_names(debts)
-    rep = await _build(f, debts, warehouse, actors)
-    text = PR.render(t, rep)[:4000]
-    kb = None if f["m"] == "chiqim" else keyboard(t, f, actors, user.role)    # ➖ chiqimda to'lov filtri yo'q
+async def _put(message: Any, text: str, kb: InlineKeyboardMarkup, edit: bool) -> None:
     if edit:
         try:
             await message.edit_text(text, reply_markup=kb)
@@ -95,6 +149,17 @@ async def show(message: Any, t: Dict[str, str], user: User, f: Dict[str, str], d
             if "not modified" in str(exc):
                 return
     await message.answer(text, reply_markup=kb)
+
+
+async def show(message: Any, t: Dict[str, str], user: User, f: Dict[str, str], debts: Any, warehouse: Any,
+               edit: bool = False, page: int = 0) -> None:
+    f = await _sealed({**f, "o": ""})
+    actors = await PR.actor_names(debts)
+    found = PR.pages(t, await _build(f, debts, warehouse, actors))
+    page = min(max(page, 0), len(found) - 1)
+    if len(found) > 1 and getattr(message, "_back", None) is not None:
+        message._back = None                             # sahifalar bor: pastda ko'pi bilan 2 qator
+    await _put(message, found[page][:4000], keyboard(t, f, page, len(found)), edit)
 
 
 async def open_screen(message: Any, t: Dict[str, str], user: User, debts: Any = None, warehouse: Any = None,
@@ -110,21 +175,22 @@ async def on_report(callback: CallbackQuery, callback_data: RpCb, t: Dict[str, s
         return
     if await state.get_state() == RepSt.range.state:
         await state.clear()
-    f = filters_of(callback_data, _today(settings))
-    a = callback_data.a
-    if a == "q":                                             # chorak / mavsum tanlovi
-        await callback.answer()
-        rows = [[InlineKeyboardButton(text=t[f"pr_p_{c}{i}"], callback_data=_cb(f, p=f"{c}{i}")) for i in nums]
-                for c, nums in (("q", (1, 2, 3, 4)), ("s", (0, 1, 2, 3)))]
-        rows.append([InlineKeyboardButton(text=t["pc_btn_back"], callback_data=_cb(f))])
-        await callback.message.edit_text(t["pr_pick_q"], reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    today = _today(settings)
+    f = filters_of(callback_data, today)
+    more = await pages.extra(f["h"])
+    if more is None:                                         # juda eski xabar: tovar filtri saqlanmagan
+        await callback.answer(t["rp_expired"], show_alert=True)
         return
-    if a == "r":
+    f.update(more)
+    a = callback_data.a
+    if a in ("v", "ok"):
         await callback.answer()
-        await state.set_state(RepSt.range)
-        await state.set_data({"pr": f})
-        await callback.message.edit_text(t["pr_ask_range"], reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text=t["pc_btn_back"], callback_data=_cb(f))]]))
+        await show(callback.message, t, user, f, debts, warehouse, edit=True,
+                   page=callback_data.g if a == "v" else 0)
+        return
+    if a == "x":                                             # ⬅️ filtr o'zgarmagan holda hisobotga
+        await callback.answer()
+        await show(callback.message, t, user, _original(f, today), debts, warehouse, edit=True)
         return
     if a == "pdf":
         await callback.answer(t["pr_pdf_wait"])
@@ -136,7 +202,17 @@ async def on_report(callback: CallbackQuery, callback_data: RpCb, t: Dict[str, s
                                                caption=t["pr_caption"].format(period=PR.period_text(rep)))
         return
     await callback.answer()
-    await show(callback.message, t, user, f, debts, warehouse, edit=True)
+    if a == "f":                                             # filtr oynasi: joriy holat «orqaga» uchun eslanadi
+        f = await _sealed({**f, "o": "|".join(f[k] for k in ("p", "m", "a", "s", "e"))})
+    if a == "r":
+        await state.set_state(RepSt.range)
+        await state.set_data({"pr": f})
+        await _put(callback.message, t["pr_ask_range"], InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text=t["pc_btn_back"], callback_data=_cb(f, "fd"))]]), True)
+        return
+    what = a if a in ("fd", "fm", "fa", "q") else ""
+    title = t["pr_pick_q"] if a == "q" else t["pr_filter_title"]
+    await _put(callback.message, title, picker(t, f, await PR.actor_names(debts), what), True)
 
 
 @router.message(RepSt.range, F.text)

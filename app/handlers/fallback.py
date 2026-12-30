@@ -16,13 +16,11 @@ from app.keyboards.reply import main_menu_kb
 from app.handlers.ai_confirm import purchase_reply, send_drafts, send_picks
 from app.handlers.ai_lists import dashboard_kb, more_kb
 from app.handlers.roles import send_guide
-from app.services import ai_lists, voice_guide
+from app.services import ai_lists, pages, product_card, voice_guide
 from app.models import User
 from app.locales.texts import get_texts
 from app.services.ai_agent import AgentBusy, AgentCooldown, AgentDenied, ai_allowed, is_trivial
 from app.services.lang_switch import detect as detect_language_switch
-from app.services.categories import label as cat_label
-from app.services.i18n_names import pn, pu
 from app.services import product_clean as PQ
 
 logger = logging.getLogger(__name__)
@@ -134,10 +132,6 @@ class Thinking:
                 pass
 
 
-def _n(x: float) -> str:
-    from app.utils.formatting import format_qty
-    return format_qty(x or 0, " ", 2)
-
 
 @router.callback_query()
 async def denied(callback: CallbackQuery, t: dict[str, str]) -> None:
@@ -170,14 +164,7 @@ async def _lookup(message: Message, t: dict[str, str], user: User, state: FSMCon
     hits: List[str] = [exact]
     actions = user.role in ACTION_ROLES
     by_name = {p.name: p for p in catalog}
-    lang = t.get("lang_code", "uz")
-    cards = []
-    for name in hits:
-        p = by_name[name]
-        low = " ⚠️" if p.is_low else ""
-        cards.append(t["wh_lookup_card"].format(
-            name=pn(t, p.name), cat=escape(cat_label(p.category, lang) if p.category else "—"),
-            stock=_n(p.stock), unit=pu(t, p.unit), min=_n(p.min_stock), price=_n(p.avg_price), low=low))
+    cards = [await product_card.build(t, by_name[name], warehouse) for name in hits]
     head = t["wh_lookup_found"].format(text=escape(query), n=len(hits))
     if not actions:                                    # boss: bitta xabar, tugmasiz
         await message.answer(head + "\n\n" + "\n\n".join(cards))
@@ -274,6 +261,11 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
         await pay_report.show(message, t, user, reply.report, ai_agent._debts, ai_agent._wh)
         if not reply.drafts and getattr(reply, "batch", None) is None:
             return
+    if getattr(reply, "card", ""):                 # 📦 mahsulot kartasi — raqamlar bazadan
+        from app.handlers.product_info import send_card
+        await send_card(message, t, user, reply.card, ai_agent._wh, state)
+        if not reply.drafts and getattr(reply, "batch", None) is None:
+            return
     if getattr(reply, "guide", False):             # 🎤 ovozda «Nima deya olaman?»
         await send_guide(message, t, user.role, ai_agent)
         if not reply.drafts and getattr(reply, "batch", None) is None:
@@ -303,7 +295,8 @@ async def _ask_ai(message: Message, t: dict[str, str], user: User, state: Option
             elif ai_dashboard_allowed(user.role):
                 markup = dashboard_kb(t)
         if reply.text or markup is not None:       # karta tayyor bo'lsa — ortiqcha matn yo'q
-            await message.answer(reply.text or t["ai_draft_hint"], reply_markup=markup)
+            body, markup = await pages.fit(user.id, reply.text or t["ai_draft_hint"], markup)   # 📑 5 tadan
+            await message.answer(body, reply_markup=markup)
     if reply.list is not None and reply.list_paged:
         await ai_lists.remember(user.id, reply.list, t.get("lang_code", "uz"))   # sahifalab + PDF / CSV
         await message.answer(ai_lists.page_text(reply.list, 0), reply_markup=ai_lists.pager_kb(t, reply.list, 0))

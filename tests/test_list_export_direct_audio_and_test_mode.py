@@ -1,6 +1,6 @@
 """v34: 📄 ro'yxat sahifalari / PDF / CSV, 🎙 ovoz to'g'ridan-to'g'ri Gemini ga, 🔕 Test rejimi.
 
-1) «Tanqis mahsulotlar» (34 ta, 4 sahifa): 1/4 -> 2/4 -> ⏩ -> ⏪, 📄 PDF va 📊 CSV — HAQIQIY aiogram Dispatcher
+1) «Tanqis mahsulotlar» (34 ta, 7 sahifa): 1/7 -> … -> 7/7 -> ⬅️, 📄 PDF va 📊 CSV — HAQIQIY aiogram Dispatcher
    (butun router daraxti) orqali, qayta-qayta: hech qachon «⌛ Bu tasdiqlash eskirgan». Ildiz sabab: v32 dagi 👆
    oluvchi tanlash tugmasi (AiPickCb) ham «ap» prefiksida edi va ai_confirm routeri ro'yxat tugmalarini «tutib»
    olardi. Bot qayta ishga tushsa (xotira bo'sh) — ro'yxat SQLite retseptidan jim qayta tuziladi.
@@ -162,27 +162,29 @@ class T1ListPagingExport(unittest.TestCase):
 
     def test_paging_pdf_csv_repeatedly_never_expired(self):
         pager = self.ask_low()
-        self.assertIn("1/4", " ".join(kb_data(pager.reply_markup)))         # 34 ta tanqis -> 4 sahifa
+        self.assertIn("1/7", " ".join(kb_data(pager.reply_markup)))         # 34 ta tanqis, 5 tadan -> 7 sahifa
         data = kb_data(pager.reply_markup)
-        nxt, last, first = data["➡️"], data["⏩"], data["⏪"]
+        self.assertEqual(list(data), ["⬅️", "1/7", "➡️", "📄 PDF", "📊 CSV"])
         files = []
         for _round in range(3):                                            # qayta-qayta, istalgan tartibda
-            calls = click(nxt)
+            calls = click(data["➡️"])
             self.assertEqual(alerts(calls), [])
-            self.assertTrue(edits(calls) and "11." in edits(calls)[0], edits(calls))      # 2/4: 11–20
-            page2 = [c for c in calls if type(c).__name__ == "EditMessageText"][0].reply_markup
-            self.assertIn("📄 2/4", kb_data(page2))
-            calls = click(kb_data(page2)["➡️"])                             # 3/4
-            self.assertIn("21.", edits(calls)[0])
-            calls = click(last)
-            self.assertIn("31.", edits(calls)[0])
+            self.assertTrue(edits(calls) and "6." in edits(calls)[0], edits(calls))       # 2/7: 6–10
+            self.assertNotIn("11.", edits(calls)[0])                        # bir sahifada ko'pi bilan 5 ta
+            page = [c for c in calls if type(c).__name__ == "EditMessageText"][0].reply_markup
+            self.assertIn("2/7", kb_data(page))
+            for n, first in zip(range(3, 8), (11, 16, 21, 26, 31)):
+                calls = click(kb_data(page)["➡️"])
+                self.assertIn(f"{first}.", edits(calls)[0])
+                page = [c for c in calls if type(c).__name__ == "EditMessageText"][0].reply_markup
+                self.assertIn(f"{n}/7", kb_data(page))
             for fmt in ("📄 PDF", "📊 CSV"):
                 calls = click(data[fmt])
                 self.assertEqual(alerts(calls), [])
                 files += docs(calls)
-            self.assertNotIn(EXPIRED, alerts(click(data["📄 1/4"])))           # noop
-            calls = click(first)
-            self.assertIn("1.", edits(calls)[0])
+            self.assertNotIn(EXPIRED, alerts(click(data["1/7"])))              # noop
+            calls = click(kb_data(page)["⬅️"])                              # 6/7
+            self.assertIn("26.", edits(calls)[0])
         self.assertEqual(sum(f.endswith(".pdf") for f in files), 3)
         self.assertEqual(sum(f.endswith(".csv") for f in files), 3)
         for c in SESSION.calls:                                            # hech qayerda «eskirgan» yo'q
@@ -196,7 +198,7 @@ class T1ListPagingExport(unittest.TestCase):
         ai_lists._LATEST.clear()
         calls = click(data["➡️"])
         self.assertEqual(alerts(calls), [])
-        self.assertIn("11.", edits(calls)[0])
+        self.assertIn("6.", edits(calls)[0])
         ai_lists._CACHE.clear()
         ai_lists._LATEST.clear()
         calls = click(data["📊 CSV"])
@@ -207,7 +209,7 @@ class T1ListPagingExport(unittest.TestCase):
         self.ask_low()
         calls = click(AiPg(a="pg", p=1).pack())                            # eski xabar (kalitsiz)
         self.assertEqual(alerts(calls), [])
-        self.assertIn("11.", edits(calls)[0])
+        self.assertIn("6.", edits(calls)[0])
 
     def test_write_drafts_still_single_use(self):
         """Ro'yxatlar muddatsiz — lekin yozuv qoralamalari baribir bir martalik (ikki marta yozilmaydi)."""

@@ -436,12 +436,12 @@ class T2ButtonCrud(unittest.TestCase):
         text, markup = out.msgs[-1]
         rows = [b for b in buttons(markup) if b.callback_data.startswith("dg:ec")]
         self.assertEqual(len(rows), dm.PAGE)
-        self.assertIn("1/2", text)
+        self.assertIn("1/3", text)
         self.assertIn("Akfa Plust", rows[0].text)
         self.assertIn("uzs", rows[0].text)
         out2 = CB()
         run(dm.entries_list(out2, DmCb(a="el", i=0, p=1), T, self.boss, debts=self.debts))
-        self.assertIn("2/2", out2.msgs[-1][0])
+        self.assertIn("2/3", out2.msgs[-1][0])
         card = CB()
         run(dm.entry_card(card, DmCb(a="ec", e=1, i=0, p=0), T, self.boss, self.state, debts=self.debts))
         labels = [b.text for b in buttons(card.msgs[-1][1])]

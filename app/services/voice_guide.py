@@ -37,7 +37,7 @@ GUIDES: Dict[Role, Guide] = {
 # ---------------- kartalar: rol -> (bo'lim, amallar) ----------------
 _IN = ("in", "in_credit", "in_paid", "in_new_store", "in_many", "credit", "mark_cash", "change_store")
 _OUT = ("out", "out_many")
-_STOCK = ("find", "low", "low_pdf", "all_pdf", "cat_list", "value", "unpriced", "moves", "my_out", "new_log")
+_STOCK = ("find", "info", "last_price", "prod_hist", "low", "low_pdf", "all_pdf", "cat_list", "value", "unpriced", "moves", "my_out", "new_log")
 _PRODUCTS = ("new_product", "rename", "details", "price", "adjust", "del_product", "category", "category_edit",
              "directory")
 _DEBT = ("debts", "debt_store", "statement", "pay", "pay_this", "close_all", "close_month", "close_except",
@@ -76,7 +76,8 @@ CARD_TOOLS: Dict[str, Tuple[str, ...]] = {
     **{k: ("draft_close_debt",) for k in ("close_all", "close_month", "close_except")},
     **{k: ("export_file",) for k in ("low_pdf", "all_pdf")},
     "credit": ("draft_store_purchase",), "mark_cash": ("draft_mark_cash",), "change_store": ("change_draft_store",),
-    "find": ("search_products",), "low": ("low_stock_products",), "cat_list": ("products_in_category",),
+    "find": ("search_products",), "info": ("product_info",), "last_price": ("product_info",),
+    "prod_hist": ("payment_report",), "low": ("low_stock_products",), "cat_list": ("products_in_category",),
     "value": ("stock_value",), "unpriced": ("unpriced_inflows",), "moves": ("warehouse_movements",),
     "my_out": ("my_outflows",), "new_log": ("new_products_log",), "new_product": ("draft_new_product",),
     "rename": ("draft_rename_product",), "details": ("draft_edit_product_details",), "price": ("draft_set_price",),
@@ -106,7 +107,7 @@ BUTTONS: Dict[str, str] = {
     "ok": "ai_btn_ok", "undo": "un_btn", "credit": "pay_btn_credit", "paid": "pay_btn_paid",
     "karta": "pay_btn_karta", "naqd": "pay_btn_naqd", "new_debtor": "pay_btn_new_debtor",
     "new_payer": "pay_btn_new_payer", "new_store": "wh_btn_new_supplier", "new_product": "pick_new",
-    "save_all": "mv_save", "pdf": "pr_pdf", "send_now": "ai_btn_unmute", "att_btn": "btn_attendance", "change_store": "pc_btn_store",
+    "save_all": "mv_save", "pdf": "pr_pdf", "filter": "pr_filter", "send_now": "ai_btn_unmute", "att_btn": "btn_attendance", "change_store": "pc_btn_store",
 }
 
 # «Nima demoqchi edi?» — tartib muhim (birinchi mos kelgani). Bandlardan rolga ochiq birinchisi tanlanadi.

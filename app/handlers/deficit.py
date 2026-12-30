@@ -111,7 +111,7 @@ async def show_page(callback: CallbackQuery, callback_data: PageCb, t: dict[str,
         await callback.answer(t["no_data"], show_alert=True)
         return
 
-    chunk, page, total_pages = paginate(items, callback_data.page, settings.page_size)
+    chunk, page, total_pages = paginate(items, callback_data.page, min(settings.page_size, 5))
     await callback.answer()
     await safe_edit(callback.message, _build_page_text(list(chunk), page, total_pages, len(items), t, kind),
                     pagination_kb(page, total_pages, t, kind,

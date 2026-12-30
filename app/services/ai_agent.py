@@ -291,6 +291,7 @@ class Ctx:
     notice: str = ""                                                # javob o'rniga aynan shu matn chiqadi
     report: Optional[Dict[str, str]] = None                         # 📊 to'lov hisoboti filtri
     guide: bool = False                                             # 🎤 ovozli buyruqlar qo'llanmasi ochilsin
+    card: str = ""                                                  # 📦 mahsulot kartasi (kanonik nom)
 
 
 @dataclass
@@ -663,7 +664,7 @@ _SAID_DAY_TOOLS = frozenset({"draft_inflow", "draft_outflow", "draft_store_purch
 # «➕ ... ni omborga qo'shish» taklif qilinadi (ishchi, maosh, davomat, hisobot so'rovlarida — hech qachon)
 _PRODUCT_TOOLS = {"search_products": "query", "draft_inflow": "product", "draft_outflow": "product",
                   "draft_stock_adjustment": "product", "draft_set_price": "product",
-                  "draft_edit_product_details": "product"}
+                  "draft_edit_product_details": "product", "product_info": "product"}
 _NOT_PRODUCT_RE = re.compile(
     r"(oyli[kg]|maosh|ish\s*haq|davomat|yo.?qlama|ishchi|xodim|kelgan|kelmagan|kelmadi|ishdan|hisobot|"
     r"dam\s+(kun|ol)|bayram|qarz|ойли[кг]|маош|иш\s*ҳақ|давомат|йўқлама|ишчи|ходим|келган|келмаган|келмади|"
@@ -730,12 +731,13 @@ class AgentReply:
     batch: Any = None                    # 📦 2+ mahsulot — bitta karta (move_batch.Batch)
     report: Optional[Dict[str, str]] = None      # 📊 to'lov hisoboti filtri (karta tugmalari bilan chiziladi)
     guide: bool = False                                             # 🎤 qo'llanma oynasi
+    card: str = ""                                                  # 📦 mahsulot kartasi — handler bazadan chizadi
 
 
 # 🛡 to'lov turi haqida da'vo (savol emas) — faqat quyidagi vositalar natijasiga tayanib aytilishi mumkin
 _PAY_WORD = re.compile(r"naqd|нақд|налич|kartaga|картага|картой|qarzga|қарзга|в долг", re.I)
 _PAY_FACT = re.compile(r"olin|олин|olgan|олган|qilin|қилин|xarid|харид|topilmadi|топилмади|куплен|не найден", re.I)
-_GROUNDED = {"payment_report", "get_supplier_debts", "search_supplier_debt_entries", "get_store_statement",
+_GROUNDED = {"payment_report", "product_info", "get_supplier_debts", "search_supplier_debt_entries", "get_store_statement",
              "find_entries", "audit_who_entered", "audit_user_entries"}
 
 
@@ -839,6 +841,11 @@ class AIAgent:
             Tool("search_products", "Ombordagi mahsulotni nomi bo'yicha qidirish: qoldiq, birlik, kategoriya, "
                  "Мин. остаток, tanqisligi (ruxsat bo'lsa narx).", {"query": {"type": S, "description": "Nom"}},
                  ["query"], read_stock, self._t_search),
+            Tool("product_info", "📦 BITTA mahsulot kartasi: qoldiq, OXIRGI narx (sana, do'kon), o'rtacha narx, min. "
+                 "norma. «Petlya haqida ma'lumot», «Petlya oxirgi narxi qancha?», «информация о …», «последняя цена …» "
+                 "— DOIM shu vosita. Kartani bot o'zi chiqaradi — hech narsa yozma.",
+                 {"product": {"type": S, "description": "Mahsulot nomi"}}, ["product"],
+                 lambda r: read_stock(r) and sees_prices(r), self._t_product_info),
             Tool("low_stock_products", "Tanqis mahsulotlar (qoldiq ≤ Мин. остаток).", {}, [], read_stock, self._t_low),
             Tool("products_in_category", "Kategoriya mahsulotlari va qoldiqlari; kategoriya bo'sh bo'lsa — "
                  "kategoriyalar ro'yxati.", {"category": {"type": S, "description": "Kategoriya"}}, [], read_stock,
@@ -1234,7 +1241,7 @@ class AIAgent:
         return [t for t in self._tools.values() if t.allow(role)]
 
     _NO_CACHE = {"export_file", "open_live_dashboard", "change_language", "get_store_statement", "payment_report",
-                 "show_voice_guide"}
+                 "show_voice_guide", "product_info"}
 
     def _period(self, args: Dict[str, Any]):
         today = self.today()
@@ -1330,7 +1337,44 @@ class AIAgent:
         if product is None and len(cands) > 1:
             return {"error": "ambiguous", "candidates": cands}
         hits = [product.name] if product is not None else cands
-        return {"matches": [self._product_row(by[n], ctx.lang, sees_prices(ctx.role)) for n in hits if n in by]}
+        rows = []
+        for n in (x for x in hits if x in by):
+            row = self._product_row(by[n], ctx.lang, sees_prices(ctx.role))
+            if sees_prices(ctx.role) and len(hits) <= 5:
+                last = await self._wh.last_inflow(n)
+                row.update(last_price_sum=_r(last.price) if last else None,
+                           last_price_date=last.day.strftime("%d.%m.%Y") if last and last.day else "",
+                           last_price_store=last.store if last else "")
+            rows.append(row)
+        return {"matches": rows}
+
+    async def _t_product_info(self, ctx: Ctx, product: str = "") -> Any:
+        found, cands = await self._resolve(_clean(product, 80))
+        if found is None and len(cands) > 1:
+            return {"error": "ambiguous", "candidates": cands}
+        name = found.name if found is not None else (cands[0] if cands else "")
+        if not name:
+            return {"error": "not_found"}
+        ctx.card = name
+        return {"status": "report_shown", "note": "The product card is shown to the user. Do not add any text."}
+
+    async def _direct_card(self, ctx: Ctx, text: str) -> Optional[AgentReply]:
+        """📦 «... haqida ma'lumot» / «... oxirgi narxi qancha?» — Gemini'siz; aniq tovar bo'lmasa — None."""
+        from app.services import pay_report as PR, product_card
+        tool = self._tools.get("product_info")
+        asked = product_card.asked_product(text)
+        if not asked or tool is None or not tool.allow(ctx.role) or _NOT_PRODUCT_RE.search(asked):
+            return None
+        if PR.mentions_store(asked, await self._store_names()):
+            return None
+        found, cands = await self._resolve(asked)
+        if found is not None:
+            return AgentReply("", card=found.name)
+        if len(cands) > 1:
+            await self._product_pick(ctx, "product_info", {}, cands)
+            if ctx.picks:
+                return AgentReply("", picks=list(ctx.picks))
+        return None
 
     async def _t_low(self, ctx: Ctx) -> Any:
         low = sorted(await self._wh.low_items(), key=lambda p: p.stock / (p.min_stock or 1))
@@ -1645,6 +1689,9 @@ class AIAgent:
             return None
         try:
             found = PR.parse_query(text, self.today(), await PR.actor_names(self._debts))
+            if found is None and self._wh is not None:        # «Petlya kirimlari va narxlarini ko'rsat»
+                names = [p.name for p in await self._wh.catalog()]
+                found = PR.parse_product_history(text, self.today(), names)
         except Exception:
             logger.debug("Hisobot so'rovi tahlil qilinmadi", exc_info=True)
             return None
@@ -2821,7 +2868,8 @@ class AIAgent:
         m = _clean(method, 12).lower()
         ctx.report = {"p": PR.period_code(start, end, today), "s": start.isoformat(), "e": end.isoformat(),
                       "m": m if m in PR.METHODS or m == "chiqim" else "all", "a": PR.actor_key(name),
-                      "q": _clean(product, 80), "st": _clean(store, 60), "u": "1"}
+                      "q": _clean(product, 80), "st": _clean(store, 60), "u": "1",
+                      "x": "1" if _clean(product, 80) else ""}
         return {"status": "report_shown", "note": "The report card is shown to the user. Do not add any text."}
 
     async def _t_debts(self, ctx: Ctx, store: str = "", period: str = "", offset: Any = 0, season: Any = None) -> Any:
@@ -3859,6 +3907,8 @@ class AIAgent:
             "HELP: if the user asks what they can say or do, asks for the voice commands or for help ('nima deya "
             "olaman', 'ovozli buyruqlar', 'yordam', 'nima qila olaman', 'qanday ishlataman', 'помощь'), call "
             "show_voice_guide and write nothing else.\n"
+            "PRODUCT CARD: information about ONE product or its price / last price -> call product_info (if you have "
+            "it) and write nothing else.\n"
             "PURCHASE FACTS: you do NOT know what arrived, what was bought or how it was paid (naqd / karta / "
             "qarzga). Never say or guess it, never answer it from conversation memory and never say «topilmadi» about "
             "it — call payment_report (if you have it) for EVERY such question, including follow-ups.\n"
@@ -3878,7 +3928,7 @@ class AIAgent:
             "verbatim.\n"
             "Get every number ONLY from the tools; never invent data; if not found, say so. Money in so'm with "
             "space thousands (1 250 000). Resolve 'today', 'yesterday', 'this week', 'last month' from today. Be brief: "
-            "at most 8 short lines, plain text, **bold** allowed. NEVER list more than 10 items in text — long lists "
+            "at most 8 short lines, plain text, **bold** allowed. NEVER list more than 5 items in text — long lists "
             "are shown to the user automatically with page buttons.\n" + rights)
 
     def _declarations(self, role: Optional[Role]):
@@ -4023,7 +4073,14 @@ class AIAgent:
                    audio_mime, voice) -> AgentReply:
         from google.genai import types
         from app.services import sheet_sync, sheets_reconcile
-        if text and not audio and not image:                # 📊 hisobot so'rovi — Gemini'siz, SQLite dan
+        if text and not audio and not image:                # 📦 / 📊 aniq so'rov — Gemini'siz, SQLite dan
+            card = await self._direct_card(Ctx(user_id, role, lang, name), text)
+            if card is not None:
+                history = self._history_for(user_id)
+                history.append(types.Content(role="user", parts=[types.Part(text=text.strip()[:500])]))
+                history.append(types.Content(role="model", parts=[types.Part(
+                    text=f"(product card shown from the database: {card.card or 'choice buttons'})")]))
+                return card
             direct = await self._direct_report(text, role)
             if direct is not None:
                 history = self._history_for(user_id)
@@ -4137,7 +4194,7 @@ class AIAgent:
             if report is not None:          # 🛡 model to'lov turini o'zidan aytdi — o'rniga bazadagi haqiqat
                 logger.warning("AI to'lov turini vositasiz aytdi — hisobot bilan almashtirildi")
                 ctx.report, unclear = report, False
-        if batch is not None or ctx.report:
+        if batch is not None or ctx.report or ctx.card:
             answer = ""
         elif not answer:                            # karta tayyor — ortiqcha matnsiz (tugmalari o'zi tushunarli)
             answer = "" if ctx.drafts or ctx.picks else (
@@ -4167,7 +4224,7 @@ class AIAgent:
         return AgentReply(answer, ctx.drafts, ctx.new_lang, ctx.files, ctx.list, ctx.list_paged,
                           ctx.dashboard, ctx.analytic, ctx.picks, unclear,
                           "" if ctx.drafts or ctx.picks or batch else missing_product(text, product_calls), batch,
-                          ctx.report, ctx.guide)
+                          ctx.report, ctx.guide, ctx.card)
 
     async def _fallback_report(self, text: str, role: Optional[Role], product_calls) -> Optional[Dict[str, str]]:
         """Modelning vositasiz «naqdga olingan» degan javobi o'rniga: aytilgan / so'ralgan davrning haqiqiy ro'yxati."""

@@ -41,6 +41,8 @@ from app.services.i18n_names import (localize_product_name, localize_unit,
                                      pn, pu)
 from app.services.categories import examples as cat_examples
 from app.services.categories import group_key as cat_group
+from app.services import product_card
+from app.services.pay_report import last_price_text
 from app.services.categories import label as cat_label
 from app.services.categories import suggest as suggest_category
 from app.keyboards import pay as PAY
@@ -784,16 +786,9 @@ async def _pick(target: Message, t: Dict[str, str], state: FSMContext, warehouse
         await _ask_adj(target, t, state, await warehouse.product(product.name, force=True) or product, edit)
     elif flow == FLOW_CARD:
         await state.update_data(lookup=[product.name], view="item")
-        await _show(target, card_text(t, product), kb.lookup_kb(t, 0), edit)
+        await _show(target, await product_card.build(t, product, warehouse), kb.lookup_kb(t, 0), edit)
     else:
         await _start_item(target, t, state, warehouse, product, edit)
-
-
-def card_text(t: Dict[str, str], p: Product) -> str:
-    """📦 Mahsulot kartasi (qoldiq, norma, o'rtacha narx)."""
-    return t["wh_lookup_card"].format(
-        name=pn(t, p.name), cat=escape(cat_label(p.category, _lang(t)) if p.category else "—"), stock=_n(p.stock),
-        unit=pu(t, p.unit), min=_n(p.min_stock), price=_n(p.avg_price), low=" ⚠️" if p.is_low else "")
 
 
 async def _start_item(target: Message, t: Dict[str, str], state: FSMContext, warehouse: WarehouseService,
@@ -2382,7 +2377,7 @@ async def _show_edit_card(target: Message, t: Dict[str, str], state: FSMContext,
     text = t["wh_ed_card"].format(name=shown, unit=pu(t, product.unit),
                                   cat=escape(cat_label(product.category, _lang(t)) if product.category else "—"),
                                   min=_n(product.min_stock), stock=_n(product.stock), pack=_n(product.pack),
-                                  price=price)
+                                  price=price, last=last_price_text(t, await warehouse.last_inflow(product.name)))
     can_continue = data.get("cont_flow") if data.get("last_np") == product.name else None
     await _show(target, text, kb.edit_kb(t, can_continue, pack=_n(product.pack), unit=localize_unit(product.unit, _lang(t)), price=price,
                                          stock=_n(product.stock)), edit)

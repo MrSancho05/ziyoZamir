@@ -27,7 +27,7 @@ from app.utils.formatting import format_uzs
 logger = logging.getLogger(__name__)
 router = Router(name="debt_manage")
 
-PAGE = 8
+PAGE = 5
 
 
 class DgSt(StatesGroup):

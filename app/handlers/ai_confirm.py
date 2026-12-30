@@ -1939,7 +1939,10 @@ async def on_pick(callback: CallbackQuery, callback_data: AiPickCb, t: Dict[str,
     if choice == "__new__":                            # ➕ yangi tovar: aytilgan nom bilan
         args = dict(pk["args"], new_product="yes")
     res = await ai_agent.run_tool(pk["tool"], args, ctx)
-    if ctx.drafts:
+    if ctx.card:                                       # 📦 «... haqida ma'lumot» — tanlangan tovar kartasi
+        from app.handlers.product_info import send_card
+        await send_card(callback.message, t, user, ctx.card, ai_agent._wh)
+    elif ctx.drafts:
         await send_drafts(callback.message, t, ctx.drafts)
     elif ctx.picks:
         await send_picks(callback.message, t, user.id, ctx.picks)
