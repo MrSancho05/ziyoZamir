@@ -23,13 +23,14 @@ TTL = 5.0
 
 _sheets: Any = None
 _debts: Any = None
+_warehouse: Any = None
 _lock: Optional[asyncio.Lock] = None
 _done_at = 0.0
 
 
-def install(sheets: Any, debts: Any = None) -> None:
-    global _sheets, _debts, _lock, _done_at
-    _sheets, _debts, _lock, _done_at = sheets, debts, None, 0.0
+def install(sheets: Any, debts: Any = None, warehouse: Any = None) -> None:
+    global _sheets, _debts, _lock, _done_at, _warehouse
+    _sheets, _debts, _lock, _done_at, _warehouse = sheets, debts, None, 0.0, warehouse
 
 
 def uninstall() -> None:
@@ -64,7 +65,11 @@ async def _pull_debts() -> Dict[str, int]:
     if _debts is None:
         return {}
     with wb.group(""):                      # solishtirish yozuvlari foydalanuvchi amalining ↩️ Undo siga kirmaydi
-        return await _debts.pull_sheet_changes()
+        res = await _debts.pull_sheet_changes()
+        mirror = _sheets.mirror if _sheets is not None and getattr(_sheets, "is_local", False) else None
+        if _warehouse is not None and mirror is not None and not mirror.unapplied:
+            await _warehouse._paid_log([_warehouse.today()])      # 🟢 «Приход» da qo'lda o'chirilgan to'lov izi
+        return res
 
 
 def changed() -> None:

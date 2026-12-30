@@ -242,6 +242,21 @@ class Book:
             rr, cc = _cell(ref)
             return self.evaluate(t, rr, cc, depth + 1)
 
+        m = re.fullmatch(r"SUMIFS\('(.+?)'!([A-Z]):\2,'\1'!B:B,A(\d+)\)-SUMIFS\([^()]*\"Naqd\*\"\)"
+                         r"-SUMIFS\([^()]*\"Karta\*\"\)", f)     # xarid paytida to'langan qatorlarsiz
+        if m:
+            lt, key, sc = self.worksheet(m[1]), str(val(f"A{m[3]}")).casefold(), _col(m[2])
+            return sum(_num(self.evaluate(lt, i, sc, depth + 1)) for i in range(1, len(lt.grid))
+                       if str(self.evaluate(lt, i, 1, depth + 1)).casefold() == key
+                       and not str(self.evaluate(lt, i, 6, depth + 1)).startswith(("Naqd", "Karta")))
+        m = re.fullmatch(r"IFERROR\(IF\(MAX\(MAXIFS\('(.+?)'!A:A,'\1'!B:B,A(\d+),.+\),\"\"\)", f)
+        if m:
+            lt, key = self.worksheet(m[1]), str(val(f"A{m[2]}")).casefold()
+            vals = [_num(self.evaluate(lt, i, 0, depth + 1)) for i in range(1, len(lt.grid))
+                    if str(self.evaluate(lt, i, 1, depth + 1)).casefold() == key
+                    and str(self.evaluate(lt, i, 6, depth + 1)) in ("Долг", "Закрыт")]
+            mx = max(vals) if vals else 0
+            return "" if mx == 0 else mx
         m = re.fullmatch(r"SUMIFS\('(.+?)'!([A-Z]):\2,'\1'!([A-Z]):\3,A(\d+)\)", f)
         if m:
             lt, key = self.worksheet(m[1]), str(val(f"A{m[4]}")).casefold()
@@ -492,7 +507,7 @@ def assert_sheet_integrity(tc, book, debts):
         if debt > 0.5:
             tc.assertEqual((status, closed), ("Долг", ""), row[0])
         else:
-            tc.assertEqual(status, "Закрыт", row[0])
+            tc.assertEqual(status, "Оплачено", row[0])
             if b.purchased > 0.5:
                 tc.assertRegex(closed, r"^\d{2}\.\d{2}\.\d{4}$", row[0])
     tc.assertLess(abs(total_sheet - total_db), 1)
@@ -679,7 +694,7 @@ class Pipeline(unittest.TestCase):
                 return date.fromisoformat(max(days)).strftime("%d.%m.%Y")
             self.assertEqual(shown(book, s, rows["Корасарой"], 4), last_op("Корасарой"))   # Последняя операция
             self.assertEqual(shown(book, s, rows["Корасарой"], 6), "16.12.2026")      # закрытие
-            self.assertEqual(value(book, s, rows["Корасарой"], 5), "Закрыт")
+            self.assertEqual(value(book, s, rows["Корасарой"], 5), "Оплачено")
             self.assertEqual((value(book, s, rows["Мобах"], 5), shown(book, s, rows["Мобах"], 6)), ("Долг", ""))
             self.assertEqual(shown(book, s, rows["Мобах"], 4), last_op("Мобах"))
             self.assertEqual(shown(book, s, rows[NEW7], 3), "550,000 uzs")

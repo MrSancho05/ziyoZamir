@@ -436,6 +436,19 @@ def _r_other(m):
     return "draft_other_expense", {"amount": m.group("a"), "description": m.group("c").capitalize()}
 
 
+# 💳 «Hamma do'konlar qarzini yop» — do'kon nomi emas (`_r_close` dan OLDIN turishi shart)
+_ALL_STORES = r"(?:hamma|barcha|ҳамма|барча)(?:si)?(?:\s+(?:do'?kon\w*|дўкон\w*))?"
+_SETTLE_ALL = (rf"^(?:{_ALL_STORES}\s+(?:qarz\w*|қарз\w*)(?:\s+(?:yop\w*|ёп\w*)|\s+(?:nolga|0 ?ga|нолга)\s+(?:tushir\w*|тушир\w*))"
+               r"|(?:hammasini|barchasini|ҳаммасини|барчасини)\s+(?:yop(?:ing|ib)?|ёп(?:инг|иб)?)"
+               r"|(?:hamma|barcha|ҳамма|барча)\s+(?:do'?kon\w*|дўкон\w*)\s+(?:yop(?:ing|ib)?|ёп(?:инг|иб)?)"
+               r"|(?:закрой\w*|закрыть|погаси\w*|обнули\w*)\s+(?:все\s+долги(?:\s+(?:всех\s+)?магазинов)?|долги\s+всех(?:\s+магазинов)?))$")
+
+
+@_rule(_SETTLE_ALL)
+def _r_settle_all(m):
+    return "draft_settle_all_debts", {}
+
+
 @_rule(r"^(?P<s>[^\d]+?)\s+(?:qarzi\s+|қарзи\s+|долг\s+)?(?:yopildi|yopilsin|yop|to'liq yopildi|ёпилди|ёпилсин|"
        r"закрыт\w*|закрой)$")
 def _r_close(m):
@@ -719,6 +732,18 @@ class AgentReply:
     guide: bool = False                                             # 🎤 qo'llanma oynasi
 
 
+# 🛡 to'lov turi haqida da'vo (savol emas) — faqat quyidagi vositalar natijasiga tayanib aytilishi mumkin
+_PAY_WORD = re.compile(r"naqd|нақд|налич|kartaga|картага|картой|qarzga|қарзга|в долг", re.I)
+_PAY_FACT = re.compile(r"olin|олин|olgan|олган|qilin|қилин|xarid|харид|topilmadi|топилмади|куплен|не найден", re.I)
+_GROUNDED = {"payment_report", "get_supplier_debts", "search_supplier_debt_entries", "get_store_statement",
+             "find_entries", "audit_who_entered", "audit_user_entries"}
+
+
+def _claims_payment(answer: str) -> bool:
+    return any(_PAY_WORD.search(x) and _PAY_FACT.search(x) and not x.rstrip().endswith("?")
+               for x in re.split(r"(?<=[.!?])\s+|\n", re.sub(r"<[^>]+>", "", answer or "")))
+
+
 _HEAVY = re.compile(r"hisobot|tahlil|maslahat|nega|nima\s+uchun|solishtir|foyda|ҳисобот|таҳлил|маслаҳат|нега|отч[её]т|анализ|"
                     r"совет|почему|сравн|прибыл", re.IGNORECASE)
 
@@ -728,6 +753,16 @@ def is_light(text: str) -> bool:
     Savol, tahlil, hisobot, uzun matn va OVOZ — asosiy modelda."""
     s = str(text or "")
     return bool(re.search(r"\d", s)) and len(s.split()) <= 20 and not _HEAVY.search(s)
+
+
+def _paid_as(party: Any) -> str:
+    """«Приход» qatorining bazadagi to'lov turi (model o'zicha taxmin qilmasin)."""
+    from app.services.pay_report import payment_of
+    from app.services.warehouse import party_debt_id
+    if party_debt_id(party) is not None:
+        return "qarzga"
+    paid = payment_of(party)
+    return {"naqd": "naqdga", "karta": "kartaga"}.get(paid[0], "") if paid else "belgilanmagan"
 
 
 class AIAgent:
@@ -976,13 +1011,17 @@ class AIAgent:
                   "offset": {"type": "integer", "description": "0 — joriy davr, -1 — oldingi (o'tgan), -2 ..."},
                   "season": {"type": "integer", "description": "Faqat period=s: 0 qish, 1 bahor, 2 yoz, 3 kuz"}},
                  [], _perm(Permission.VIEW_DEBTS), self._t_debts),
-            Tool("payment_report", "📊 Xarid / to'lov hisoboti davr, to'lov turi va shaxs bo'yicha: «naqdga olinganlarni "
-                 "ko'rsat», «bu oydagi karta to'lovlari», «Asilga yozilgan qarzlar», «ZZM naqdga olgan narsalar». "
-                 "Hisobot kartasi foydalanuvchiga o'zi chiqadi — javob matni yozma.",
-                 {"method": {"type": S, "description": "all | naqd | karta | qarz (qarzga)"},
-                  "actor": {"type": S, "description": "Kim: З-З-М, Асил yoki boshqa ism (ixtiyoriy)"},
-                  "start_date": {"type": S, "description": "Davr boshi YYYY-MM-DD (aytilmagan bo'lsa — bo'sh)"},
-                  "end_date": {"type": S, "description": "Davr oxiri YYYY-MM-DD"}},
+            Tool("payment_report", "📊 SANA / DAVR bo'yicha kirim (xarid) va chiqim ro'yxati HAMDA to'lov turi. HAR "
+                 "QANDAY savol shu vosita: «29-dekabr kirimlarini ko'rsat», «29-dekabr naqdga olinganmi?», «kecha "
+                 "nima keldi», «29-dekabr qarzga olinganlar», «bu oydagi karta to'lovlari», «Asilga yozilgan "
+                 "qarzlar», «ZZM naqdga olgan narsalar», «bugungi chiqimlar». Javobni bot bazadan o'zi chiqaradi — "
+                 "matn yozma, to'lov turini HECH QACHON o'zing aytma.",
+                 {"method": {"type": S, "description": "all | naqd | karta | qarz (qarzga) | chiqim (Расход)"},
+                  "actor": {"type": S, "description": "shaxs: З-З-М, Асил ...; aytilmasa bo'sh"},
+                  "start_date": {"type": S, "description": "YYYY-MM-DD; aytilmasa bo'sh (shu yil)"},
+                  "end_date": {"type": S, "description": "YYYY-MM-DD; aytilmasa bo'sh"},
+                  "product": {"type": S, "description": "faqat bitta tovar so'ralsa — uning nomi"},
+                  "store": {"type": S, "description": "faqat bitta do'kondan olinganlar so'ralsa"}},
                  [], _perm(Permission.RECORD_OPS), self._t_pay_report),
             Tool("get_store_statement", "📄 Do'kon hisob varaqasi (PDF): FAQAT oxirgi qarz yopilgan sanadan KEYINGI "
                  "xaridlar (sana, tovar, narx) va to'lovlar, joriy qarz. «Akfa hisobini PDF qilib ber», «Akfaga "
@@ -1077,7 +1116,9 @@ class AIAgent:
                  {"store": {"type": S, "description": "Do'kon nomi"},
                   "amount": {"type": S, "description": "To'langan summa yoki full"}, "date": day},
                  ["store"], _writer(Permission.MANAGE_DEBTS), self._w_debt_payment, True),
-            Tool("draft_settle_all_debts", "💳 BARCHA do'konlar qarzini 0 ga tushirish qoralamasi.", {}, [],
+            Tool("draft_settle_all_debts", "💳 HAMMA (barcha) do'konlar qarzini yopish: «hamma do'konlar qarzini yop», "
+                 "«barcha do'kon qarzlarini nolga tushir», «hammasini yop», «закрой все долги». Bitta tasdiqlash "
+                 "kartasi; do'kon nomini so'rama, har do'konga alohida vosita chaqirma.", {}, [],
                  _writer(Permission.MANAGE_DEBTS), self._w_debt_settle_all, True),
             Tool("draft_close_debt", "💸 Do'kon (yoki 🥗 Oziq-ovqat) qarzini OY BO'YICHA yopish qoralamasi. "
                  "mode=all — butun qarz («Akfa qarzi to'liq yopildi»); mode=month — faqat bitta oy («Noyabr oyidagi "
@@ -1520,7 +1561,7 @@ class AIAgent:
         out = {"row": e.row, "date": e.day.isoformat() if e.day else "", "name": e.name,
                "display_name": localize_product_name(e.name, lang), "qty": _r(e.qty), "party": e.party}
         if e.kind == "in":
-            out.update(unit=e.unit, price=_r(e.price) if e.price else 0, supplier=e.party)
+            out.update(unit=e.unit, price=_r(e.price) if e.price else 0, supplier=e.party, payment=_paid_as(e.party))
         else:
             # 👷 Расход: kim olgani (Мастер / Получатель) har doim ko'rsatiladi
             out.update(recipient=e.party or "—", purpose=e.purpose, total_sum=_r(e.total) if e.total else 0)
@@ -1607,9 +1648,27 @@ class AIAgent:
         except Exception:
             logger.debug("Hisobot so'rovi tahlil qilinmadi", exc_info=True)
             return None
-        if found is None or PR.mentions_store(text, await self._store_names()):
+        if found is None:
             return None
+        stores = await self._store_names()
+        if PR.mentions_store(text, stores):
+            if "keldi" not in found["q"] and "olin" not in found["q"] and found["m"] == "all":
+                return None                              # sof do'kon savoli — do'kon hisoboti (model)
+            found["st"] = next((x for x in stores if PR.mentions_store(text, [x])), "")
         return found
+
+    async def _direct_settle_all(self, ctx: Ctx, text: str) -> Optional[AgentReply]:
+        tool = self._tools.get("draft_settle_all_debts")
+        if tool is None or not tool.allow(ctx.role) or self._debts is None:
+            return None
+        parsed = parse_short(text, self.today())
+        if parsed is None or parsed[0] != "draft_settle_all_debts":
+            return None
+        res = await self.run_tool("draft_settle_all_debts", {}, ctx)
+        if ctx.drafts:
+            return AgentReply("", drafts=list(ctx.drafts))
+        msg = res.get("message") if isinstance(res, dict) else None
+        return AgentReply(msg or get_texts(ctx.lang)["ai_fail_generic"])
 
     async def _store_names(self) -> List[str]:
         try:
@@ -2747,7 +2806,7 @@ class AIAgent:
 
     # ---- 💳 do'kon qarzlari ----
     async def _t_pay_report(self, ctx: Ctx, method: str = "", actor: str = "", start_date: str = "",
-                            end_date: str = "") -> Any:
+                            end_date: str = "", product: str = "", store: str = "") -> Any:
         """📊 Filtr tayyorlanadi; kartani (tugmalar bilan) handler chizadi — raqamlar model orqali o'tmaydi."""
         from app.services import pay_report as PR
         today = self.today()
@@ -2761,7 +2820,8 @@ class AIAgent:
             name = PR.find_actor(name, await PR.actor_names(self._debts)) or name
         m = _clean(method, 12).lower()
         ctx.report = {"p": PR.period_code(start, end, today), "s": start.isoformat(), "e": end.isoformat(),
-                      "m": m if m in PR.METHODS else "all", "a": PR.actor_key(name)}
+                      "m": m if m in PR.METHODS or m == "chiqim" else "all", "a": PR.actor_key(name),
+                      "q": _clean(product, 80), "st": _clean(store, 60), "u": "1"}
         return {"status": "report_shown", "note": "The report card is shown to the user. Do not add any text."}
 
     async def _t_debts(self, ctx: Ctx, store: str = "", period: str = "", offset: Any = 0, season: Any = None) -> Any:
@@ -3356,8 +3416,8 @@ class AIAgent:
         t = get_texts(ctx.lang)
         open_ = await self._debts.balances()
         if not open_:
-            return {"error": "no open debts"}
-        lines = [f"🏪 {_esc(b.store)}: {_n(b.debt)} → 0" for b in open_]
+            return {"error": "no open debts", "message": t["debts_all_closed"]}
+        lines = [f"🏪 {_esc(b.store)} — {format_uzs(b.debt)}" for b in open_]
         card = t["ai_d_debt_all"].format(lines="\n".join(lines), total=_n(sum(b.debt for b in open_)))
         return self._draft(ctx, "debt_settle_all", {"stores": [[b.store, b.debt] for b in open_],
                                                     "iso": self.today().isoformat()}, card)
@@ -3799,6 +3859,9 @@ class AIAgent:
             "HELP: if the user asks what they can say or do, asks for the voice commands or for help ('nima deya "
             "olaman', 'ovozli buyruqlar', 'yordam', 'nima qila olaman', 'qanday ishlataman', 'помощь'), call "
             "show_voice_guide and write nothing else.\n"
+            "PURCHASE FACTS: you do NOT know what arrived, what was bought or how it was paid (naqd / karta / "
+            "qarzga). Never say or guess it, never answer it from conversation memory and never say «topilmadi» about "
+            "it — call payment_report (if you have it) for EVERY such question, including follow-ups.\n"
             "NO COACHING: when the request is clear, just do it or answer it. NEVER add tips, example commands, "
             "«you can also say…» or explanations of how to use the bot.\n"
             "UNCLEAR ONLY: if the message is ambiguous, garbled or misses something no tool can ask for with buttons, "
@@ -3965,7 +4028,9 @@ class AIAgent:
             if direct is not None:
                 history = self._history_for(user_id)
                 history.append(types.Content(role="user", parts=[types.Part(text=text.strip()[:500])]))
-                history.append(types.Content(role="model", parts=[types.Part(text="(to'lov hisoboti ko'rsatildi)")]))
+                history.append(types.Content(role="model", parts=[types.Part(
+                    text=f"(shown from the database: purchases {direct['s']}..{direct['e']}, method={direct['m']}; "
+                         "you do not know the rows — call payment_report again)")]))
                 return AgentReply("", report=direct)
         await sheets_reconcile.reconcile_from_sheets(ttl=sheets_reconcile.TTL)   # 🔄 o'chirilgan qator ko'rinmasin
         await sheet_sync.ensure_fresh()                  # 🔄 AI kontekstidan oldin: jadvaldagi qo'lda tahrirlar
@@ -3985,6 +4050,9 @@ class AIAgent:
             ctx.said_day = day.isoformat() if day else ""
             ctx.said_cash = PC.said_cash(text)
             ctx.text, ctx.only_today = text, says_today(text)
+            bulk = await self._direct_settle_all(ctx, text)    # 💳 «hamma do'konlar qarzini yop» — Gemini'siz
+            if bulk is not None:
+                return bulk
         hint = self._hint(text, role, await self._store_names()) if text and not audio else ""
         if hint:
             prompt += "\n" + hint                    # ⚡ qisqa (1–4 so'zli) buyruq: aniq vosita taklifi
@@ -4063,6 +4131,12 @@ class AIAgent:
             answer = to_telegram_html(answer)
         if ctx.notice and not ctx.drafts:          # «bugun ... topilmadi» — model o'zicha boshqa qator taklif qilmaydi
             answer, unclear = _esc(ctx.notice), False
+        if (batch is None and not ctx.report and not ctx.drafts and _claims_payment(answer)
+                and not any(c.split("(")[0] in _GROUNDED for c in called)):
+            report = await self._fallback_report("" if audio else text, role, product_calls)
+            if report is not None:          # 🛡 model to'lov turini o'zidan aytdi — o'rniga bazadagi haqiqat
+                logger.warning("AI to'lov turini vositasiz aytdi — hisobot bilan almashtirildi")
+                ctx.report, unclear = report, False
         if batch is not None or ctx.report:
             answer = ""
         elif not answer:                            # karta tayyor — ortiqcha matnsiz (tugmalari o'zi tushunarli)
@@ -4080,6 +4154,9 @@ class AIAgent:
             remembered = _plain(answer) + "\n" + " | ".join(" ".join(_plain(d.card).split()) for d in ctx.drafts)
         if batch is not None:
             remembered = " | ".join(f"{ln.flow}: {ln.said} — {ln.qty:g}" for ln in batch.lines)
+        if ctx.report:                              # 🧠 xotirada raqam yo'q — keyingi savol ham bazadan so'raladi
+            remembered = (f"(shown from the database: purchases {ctx.report['s']}..{ctx.report['e']}, "
+                          f"method={ctx.report['m']}; you do not know the rows — call payment_report again)")
         history.append(types.Content(role="model", parts=[types.Part(text=remembered[:800])]))
         if wants_quiet(text):                                # 🔕 matnda «bossga yuborma» — barcha kartalar jim
             for d in ctx.drafts:
@@ -4091,6 +4168,27 @@ class AIAgent:
                           ctx.dashboard, ctx.analytic, ctx.picks, unclear,
                           "" if ctx.drafts or ctx.picks or batch else missing_product(text, product_calls), batch,
                           ctx.report, ctx.guide)
+
+    async def _fallback_report(self, text: str, role: Optional[Role], product_calls) -> Optional[Dict[str, str]]:
+        """Modelning vositasiz «naqdga olingan» degan javobi o'rniga: aytilgan / so'ralgan davrning haqiqiy ro'yxati."""
+        from app.services import pay_report as PR
+        from app.services.period_query import parse_period
+        tool = self._tools.get("payment_report")
+        if tool is None or not tool.allow(role) or self._debts is None:
+            return None
+        today = self.today()
+        start = end = None
+        for _name, args, _res in product_calls:
+            start = start or self._parse_day(str(args.get("start_date") or args.get("date") or ""), None)
+            end = end or self._parse_day(str(args.get("end_date") or args.get("date") or ""), None)
+        period = parse_period(text, today) if text else None
+        if period is not None:
+            start, end = period.start, period.end
+        if start is None and end is None:
+            start, end = PR.period_bounds("m", today)
+        start, end = PR.period_bounds("r", today, start or end, end or start)
+        return {"p": PR.period_code(start, end, today), "s": start.isoformat(), "e": end.isoformat(), "m": "all",
+                "a": "", "q": text or "", "u": "1"}
 
     def _is_move(self, name: str, role: Optional[Role]) -> bool:
         tool = self._tools.get(name)

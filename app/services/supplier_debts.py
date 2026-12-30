@@ -26,7 +26,7 @@ from app.services.search import normalize
 from app.services.sheet_rows import insert_row_by_date
 from app.services.sheets import MONEY_PATTERN, SheetsClient
 from app.storage.database import Database
-from app.utils.formatting import format_uzs
+from app.utils.formatting import format_qty, format_uzs
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,10 @@ CYCLE_PAID = "🟢 Оплачено"                         # joriy siklda xari
 CYCLE_CLOSED = "✅ Закрыт ({date})"
 AUDIT_COLS = ("created_by_user_id", "created_by_name", "created_by_username", "created_by_phone")
 PAY_NOTE = "To'lov"
+# 🟢 Xarid paytida to'langan (naqd / karta): jurnalda faqat iz («Приход» dan hosil bo'ladi). G («Статус») da
+# «Naqd · З-З-М» turadi; qarz hisobi, «Баланс магазинов» va SQLite bu qatorlarni KO'RMAYDI.
+PAID_LABELS = ("Naqd", "Karta")
+NO_STORE_CELL = "—"
 CARRY_DESC = "Перенос долга из"                  # 📅 yangi yil: o'tgan yildan ko'chirilgan ochiq qarz
 
 
@@ -105,6 +109,14 @@ class DebtSyncError(RuntimeError):
         super().__init__(f"debt sheets sync failed: {op}: {cause!r}")
         self.op = op
         self.cause = cause
+
+
+def is_paid_row(row: List[Any]) -> bool:
+    return len(row) > 6 and str(row[6]).split(" · ")[0].strip() in PAID_LABELS
+
+
+def paid_desc(name: str, qty: float, unit: str) -> str:
+    return clean_description(f"{name} — {format_qty(qty)} {unit or ''}".strip())
 
 
 def _status(exc: BaseException) -> Optional[int]:
@@ -282,6 +294,10 @@ class SupplierDebtService:
     async def ensure_sheets(self) -> None:
         await self.ensure()
         await self._sheets.run(self._ensure_sheets_sync)
+        try:
+            await self._sheets.run(self._upgrade_summary_sync)
+        except Exception:
+            logger.warning("«Баланс магазинов» formulalarini yangilab bo'lmadi", exc_info=True)
         await self.ensure_food_store()
         await self.refresh_descriptions()
 
@@ -335,13 +351,8 @@ class SupplierDebtService:
             sr = max([1] + [i + 1 for i, x in enumerate(svalues) if i > 0 and x and str(x[0]).strip()]) + 1
             if summary.row_count < sr:
                 summary.add_rows(100)
-            lt = self.ledger_tab.replace("'", "''")
-            summary.update([[store,
-                             f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})",
-                             f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
-                             f"=B{sr}-C{sr}",
-                             self._last_op_formula(lt, sr),
-                             f'=IF(D{sr}>0,"Долг","Закрыт")']],
+            f = self._summary_formulas(sr)
+            summary.update([[store, f[1], f[2], f[3], f[4], f[5]]],
                            f"A{sr}:F{sr}", value_input_option=ValueInputOption.user_entered)
             self._format_summary_dates_sync(summary, [sr])
         return r
@@ -399,7 +410,8 @@ class SupplierDebtService:
 
     def _matches(self, row: List[Any], e: "DebtEntry") -> bool:
         """Do'kon + tur (xarid / to'lov) + summa so'mgacha aniq."""
-        return (len(row) > 4 and _key(row[1]) == _key(e.store) and abs(self._num(row[3]) - e.purchase) < 0.01
+        return (len(row) > 4 and not is_paid_row(row) and _key(row[1]) == _key(e.store)
+                and abs(self._num(row[3]) - e.purchase) < 0.01
                 and abs(self._num(row[4]) - e.paid) < 0.01)
 
     def _level(self, row: List[Any], e: "DebtEntry") -> int:
@@ -587,8 +599,8 @@ class SupplierDebtService:
 
     def _summary_formulas(self, sr: int) -> Dict[int, str]:
         lt = self.ledger_tab.replace("'", "''")
-        return {1: f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})", 2: f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
-                3: f"=B{sr}-C{sr}", 4: self._last_op_formula(lt, sr), 5: f'=IF(D{sr}>0,"Долг","Закрыт")'}
+        return {1: self._sum_formula(lt, "D", sr), 2: self._sum_formula(lt, "E", sr),
+                3: f"=B{sr}-C{sr}", 4: self._last_op_formula(lt, sr), 5: self._status_formula(sr)}
 
     async def _descriptions(self) -> Dict[str, str]:
         """{do'kon kaliti: oxirgi yozuv tavsifi} — «Последнее описание» ustuni uchun."""
@@ -684,10 +696,11 @@ class SupplierDebtService:
                 done.append((m, rest))
         return done
 
-    def _close_sync(self, store: str, entries: List["DebtEntry"], day: date) -> List[Tuple[int, int]]:
+    def _close_sync(self, store: str, entries: List["DebtEntry"], day: date,
+                    label: str = "") -> List[Tuple[int, int]]:
         """✅ Sikl yopildi: shu sikl qatorlari «✅ Закрыт (DD.MM.YYYY)» + yashil; «Баланс магазинов» G = sana.
         Qaytaradi: (entry id, varaq qatori)."""
-        label = CYCLE_CLOSED.format(date=day.strftime("%d.%m.%Y"))
+        label = label or CYCLE_CLOSED.format(date=day.strftime("%d.%m.%Y"))
         found: List[Tuple[int, int]] = []
         by_tab: Dict[str, List["DebtEntry"]] = {}
         for e in entries:
@@ -705,7 +718,8 @@ class SupplierDebtService:
                         found.append((e.id, r))
             if tab == self.ledger_tab:          # 📅 o'tgan yildan ko'chirilgan qarz qatori ham yopiladi
                 rows += [i + 1 for i, row in enumerate(values) if i > 0 and len(row) > 2 and _key(row[1]) == _key(store)
-                         and str(row[2]).startswith(CARRY_DESC) and not str(row[8] if len(row) > 8 else "").startswith("✅")]
+                         and str(row[2]).startswith(CARRY_DESC)
+                         and not str(row[8] if len(row) > 8 else "").startswith(("✅", CYCLE_PAID + " ("))]
             if rows:
                 ledger.batch_update([{"range": f"I{r}", "values": [[label]]} for r in rows],
                                     value_input_option=ValueInputOption.raw)
@@ -797,13 +811,8 @@ class SupplierDebtService:
         sr = max([1] + [i + 1 for i, x in enumerate(svalues) if i > 0 and x and str(x[0]).strip()]) + 1
         if summary.row_count < sr:
             summary.add_rows(100)
-        lt = self.ledger_tab.replace("'", "''")
-        summary.update([[store,
-                         f"=SUMIFS('{lt}'!D:D,'{lt}'!B:B,A{sr})",
-                         f"=SUMIFS('{lt}'!E:E,'{lt}'!B:B,A{sr})",
-                         f"=B{sr}-C{sr}",
-                         self._last_op_formula(lt, sr),
-                         f'=IF(D{sr}>0,"Долг","Закрыт")']],
+        f = self._summary_formulas(sr)
+        summary.update([[store, f[1], f[2], f[3], f[4], f[5]]],
                        f"A{sr}:F{sr}", value_input_option=ValueInputOption.user_entered)
         self._format_summary_dates_sync(summary, [sr])
         return sr
@@ -817,8 +826,45 @@ class SupplierDebtService:
     @staticmethod
     def _last_op_formula(lt: str, sr: int) -> str:
         """«Последняя операция»: oxirgi yozuv sanasi (yozuv yo'q — bo'sh, 30.12.1899 emas)."""
-        mx = f"MAXIFS('{lt}'!A:A,'{lt}'!B:B,A{sr})"
+        base = f"MAXIFS('{lt}'!A:A,'{lt}'!B:B,A{sr},'{lt}'!G:G,"
+        mx = f'MAX({base}"Долг"),{base}"Закрыт"))'          # to'langan (Naqd / Karta) qatorlar kirmaydi
         return f'=IFERROR(IF({mx}=0,"",{mx}),"")'
+
+    @staticmethod
+    def _sum_formula(lt: str, col: str, sr: int) -> str:
+        """Do'kon bo'yicha jami — xarid paytida to'langan (Naqd / Karta) qatorlarsiz."""
+        head = f"SUMIFS('{lt}'!{col}:{col},'{lt}'!B:B,A{sr}"
+        return f"={head})-{head},'{lt}'!G:G,\"Naqd*\")-{head},'{lt}'!G:G,\"Karta*\")"
+
+    @staticmethod
+    def _status_formula(sr: int) -> str:
+        return f'=IF(D{sr}>0,"Долг","Оплачено")'
+
+    def _upgrade_summary_sync(self) -> int:
+        """Idempotent: avval bot yozgan eski formulalar yangisiga almashadi (qo'lda kiritilgan qiymatga tegilmaydi)."""
+        ws = self._ws(self.summary_tab, SUMMARY_HEADERS)
+        try:
+            values = ws.get_all_values(value_render_option=ValueRenderOption.formula)
+        except TypeError:
+            values = ws.get_all_values()
+        lt_re = r"'((?:[^']|'')+)'"
+        sums = {1: "D", 2: "E"}
+        data = []
+        for i, row in enumerate(values[1:], start=2):
+            for c, col in sums.items():
+                m = re.fullmatch(rf"=SUMIFS\({lt_re}!{col}:{col},'\1'!B:B,A(\d+)\)", str(row[c] if c < len(row) else ""))
+                if m:
+                    data.append((i, c, self._sum_formula(m[1], col, int(m[2]))))
+            m = re.match(rf"=IFERROR\((?:IF\()?MAXIFS\({lt_re}!A:A,'\1'!B:B,A(\d+)\)", str(row[4] if len(row) > 4 else ""))
+            if m:
+                data.append((i, 4, self._last_op_formula(m[1], int(m[2]))))
+            m = re.fullmatch(r'=IF\(D(\d+)>0,"Долг","Закрыт"\)', str(row[5] if len(row) > 5 else ""))
+            if m:
+                data.append((i, 5, self._status_formula(int(m[1]))))
+        if data:
+            ws.batch_update([{"range": rowcol_to_a1(i, c + 1), "values": [[f]]} for i, c, f in data],
+                            value_input_option=ValueInputOption.user_entered)
+        return len(data)
 
     def _format_summary_dates_sync(self, ws, rows: List[int]) -> None:
         """Shu qator(lar): B:D — pul «#,##0 uzs» (qiymat son bo'lib qoladi), E va G — DATE «dd.MM.yyyy»."""
@@ -932,7 +978,8 @@ class SupplierDebtService:
     def _debt_like(row: List[Any]) -> bool:
         """Bot yozgan qarz qatori ko'rinishi: do'kon, sana, xarid yoki to'lov summasi. Yil boshidagi
         «Перенос долга из …» (faqat varaqda bo'ladi) va bo'sh / jami qatorlar hisobga olinmaydi."""
-        if len(row) < 5 or not _key(row[1]) or str(row[2] if len(row) > 2 else "").startswith(CARRY_DESC):
+        if (len(row) < 5 or not _key(row[1]) or is_paid_row(row)
+                or str(row[2] if len(row) > 2 else "").startswith(CARRY_DESC)):
             return False
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", SupplierDebtService._cell_day(row[0])):
             return False
@@ -1082,7 +1129,7 @@ class SupplierDebtService:
         """Summasi yoki do'koni qo'lda o'zgartirilgan qator «o'chirilgan» hisoblanmasin: sana, do'kon, izoh, summa —
         to'rttadan kamida uchtasi (o'sha qator raqamida ikkitasi) mos kelsa, bu o'sha yozuv."""
         free = {i + 1: row for i, row in enumerate(values)
-                if i > 0 and i + 1 not in hit.values() and len(row) > 4 and _key(row[1])
+                if i > 0 and i + 1 not in hit.values() and len(row) > 4 and _key(row[1]) and not is_paid_row(row)
                 and not str(row[2]).startswith(CARRY_DESC)}
         for e in entries:
             if e.id in hit or not e.sheet_row:
@@ -1663,7 +1710,7 @@ class SupplierDebtService:
 
     async def record(self, day: date, store: str, description: str, purchase: float, paid: float,
                      who: str, tx_id: Optional[str] = None, new_store: bool = False,
-                     party: str = "") -> StoreBalance:
+                     party: str = "", closed_label: str = "") -> StoreBalance:
         await self.ensure()
         store = await self.canonical_store(store, new_store=new_store)
         known = any(_key(s) == _key(store) for s in await self.stores())
@@ -1675,7 +1722,7 @@ class SupplierDebtService:
             await self._dir_sync("add", store)               # 🏪 yangi do'kon — Справочник «Поставщики» ham
         bal = await self.balance(store)
         if paid and bal.debt <= 0.009:
-            await self.close_cycle(store, day)               # ✅ qarz to'liq yopildi
+            await self.close_cycle(store, day, closed_label)  # ✅ qarz to'liq yopildi
             bal = await self.balance(store)
         await self.recolor(store)                            # 🎨 oq / #FFF2CC / #D9EAD3
         cache_bus.invalidate_all()
@@ -1722,12 +1769,12 @@ class SupplierDebtService:
             "SELECT * FROM supplier_debts WHERE closed_on IS NULL ORDER BY day, id")
         return [self._entry(r) for r in rows if _key(r["store"]) == _key(store)]
 
-    async def close_cycle(self, store: str, day: date) -> int:
+    async def close_cycle(self, store: str, day: date, label: str = "") -> int:
         """✅ Do'kon qarzi 0: joriy sikl yozuvlari yopiladi (varaqda yashil), «Дата последнего закрытия» = day."""
         entries = await self.open_entries(store)
         found = []
         try:
-            found = await self._sheets.run(self._close_sync, store, entries, day)
+            found = await self._sheets.run(self._close_sync, store, entries, day, label)
         except Exception:
             logger.exception("Yopilgan siklni varaqda belgilab bo'lmadi")
         for e in entries:
@@ -1772,8 +1819,147 @@ class SupplierDebtService:
             await self._run("party", write, await self._peers(e))
             await self._db.execute("UPDATE supplier_debts SET party = ? WHERE id = ?", (party, e.id))
 
-    async def pay(self, day: date, store: str, amount: float, who: str, note: str = "To'lov") -> StoreBalance:
-        return await self.record(day, store, note, 0, amount, who)
+    async def pay(self, day: date, store: str, amount: float, who: str, note: str = "To'lov",
+                  closed_label: str = "") -> StoreBalance:
+        return await self.record(day, store, note, 0, amount, who, closed_label=closed_label)
+
+    async def close_all(self, day: date, who: str) -> List[Tuple[str, float]]:
+        """🔒 HAMMA do'konning ochiq qarzi: har biriga to'lov yoziladi, sikl «🟢 Оплачено (sana)», «Баланс
+        магазинов» da qarzdorlar tepada. Qatorlar o'chirilmaydi. Qaytaradi: [(do'kon, yopilgan summa)]."""
+        label = f"{CYCLE_PAID} ({day.strftime('%d.%m.%Y')})"
+        done: List[Tuple[str, float]] = []
+        for b in await self.balances():
+            await self.pay(day, b.store, b.debt, who, closed_label=label)
+            done.append((b.store, b.debt))
+        await self.sort_summary()
+        return done
+
+    async def sort_summary(self) -> int:
+        """«Баланс магазинов»: qarzi borlar tepada, yopilganlar pastda (qatorlar saqlanadi). Xato — jim."""
+        try:
+            debts = [[_key(b.store), b.debt, b.cycle_paid]
+                     for b in await self.balances(include_closed=True, include_idle=True)]
+            async with self._mx:
+                return await self._run("sort", self._sort_summary_sync, debts)
+        except Exception:
+            logger.warning("«Баланс магазинов» ni saralab bo'lmadi", exc_info=True)
+            return 0
+
+    def _sort_summary_sync(self, debts: List[List[Any]]) -> int:
+        owed = {k: (d, p) for k, d, p in debts}
+        ws = self._ws(self.summary_tab, SUMMARY_HEADERS)
+        try:
+            values = ws.get_all_values(value_render_option=ValueRenderOption.formula)
+        except TypeError:
+            values = ws.get_all_values()
+        width = len(SUMMARY_HEADERS)
+        rows = [i + 1 for i, r in enumerate(values) if i > 0 and r and str(r[0]).strip()]
+        if any(str(x).strip() for r in rows for x in values[r - 1][width:]):
+            return 0                                        # H dan o'ngda qo'lda yozuv bor — qatorlar surilmaydi
+        debt = lambda r: owed.get(_key(values[r - 1][0]), (0.0, 0.0))[0]                     # noqa: E731
+        order = sorted(rows, key=lambda r: (debt(r) <= 0.009, -debt(r), _key(values[r - 1][0])))
+        data, text = [], []
+        for target, src in zip(rows, order):
+            row = (list(values[src - 1]) + [""] * width)[:width]
+            row = [re.sub(rf"(?<![A-Za-z!$:])([A-H]){src}(?!\d)", rf"\g<1>{target}", x)
+                   if isinstance(x, str) and x.startswith("=") else x for x in row]
+            data.append({"range": f"A{target}:G{target}", "values": [row[:DESC_COL]]})
+            text.append({"range": rowcol_to_a1(target, DESC_COL + 1), "values": [[row[DESC_COL]]]})
+        if order != rows:
+            ws.batch_update(data, value_input_option=ValueInputOption.user_entered)
+            ws.batch_update(text, value_input_option=ValueInputOption.raw)
+            self._format_summary_dates_sync(ws, rows)
+        reqs: List[Dict[str, Any]] = []
+        for target, src in zip(rows, order):
+            d, p = owed.get(_key(values[src - 1][0]), (0.0, 0.0))
+            color = GREEN if d <= 0.009 else (YELLOW if p > 0.009 else WHITE)
+            reqs += self._fill_req(ws.id, [target], color, width)
+        if reqs:
+            self._sheets.spreadsheet.batch_update({"requests": reqs})
+        return len(rows) if order != rows else 0
+
+    # ---------------- 🟢 to'langan (naqd / karta) xaridlar izi ----------------
+    async def sync_paid(self, year: int, live: List[List[Any]], fresh: List[List[Any]]) -> Dict[str, int]:
+        """«Долги магазинам {year}» dagi 🟢 qatorlar «Приход» ga mos: `live` — Приход dagi barcha to'langan
+        qatorlar [sana, do'kon, izoh, summa, «Naqd · Асил», nom, miqdor], `fresh` — hozir yozilganlari
+        [sana, nom, miqdor]. Faqat `fresh` yangi qator ochadi (eski yozuvlar orqaga to'ldirilmaydi);
+        o'chirilgan / tahrirlangan «Приход» qatori jurnalda ham o'chadi / yangilanadi. Qayta chaqirish xavfsiz."""
+        await self.ensure()
+        from app.services import actor as _actor
+        a = _actor.current()
+        title = self._year_title(LEDGER_TAB, year)
+        async with self._mx:
+            res = await self._run("paid", self._sync_paid_sync, title, live, fresh, a.name or "")
+            if res.get("removed"):
+                await self._after_sheet_delete(res["removed"], title)
+            for r in res.get("opened", []):
+                await self._after_sheet_insert({"shift": (title, r)})
+        return {"added": res.get("added", 0), "removed": len(res.get("removed", [])), "updated": res.get("updated", 0)}
+
+    def _sync_paid_sync(self, title: str, live: List[List[Any]], fresh: List[List[Any]], who: str) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"added": 0, "updated": 0, "removed": [], "opened": []}
+        try:
+            self._sheets.spreadsheet.worksheet(title)
+        except WorksheetNotFound:
+            if not fresh:
+                return out
+        ws = self._ws(title, LEDGER_HEADERS)
+        values = self._values(ws)
+        rows = {i + 1: (self._cell_day(r[0]), str(r[1]), str(r[2]), self._num(r[3]), str(r[6]))
+                for i, r in enumerate(values) if i > 0 and is_paid_row(r)}
+        left = dict(enumerate(live))
+        name_of = lambda desc: _key(desc.split(" — ")[0])                                   # noqa: E731
+        is_fresh = lambda x: any(x[0] == f[0] and _key(x[5]) == _key(f[1]) and abs(x[6] - f[2]) < 1e-6   # noqa: E731
+                                 for f in fresh)
+        matched: Dict[int, int] = {}
+        levels = (
+            lambda r, x: r[0] == x[0] and _key(r[2]) == _key(x[2]) and abs(r[3] - x[3]) < 0.01 and r[4] == x[4],
+            lambda r, x: r[0] == x[0] and name_of(r[2]) == _key(x[5]),
+            lambda r, x: r[0] == x[0] and _key(r[1]) == _key(x[1] or NO_STORE_CELL) and abs(r[3] - x[3]) < 0.01)
+        for same in levels:
+            for r, row in rows.items():
+                if r in matched:
+                    continue
+                k = next((k for k, x in left.items() if same(row, x)), None)
+                if k is not None:
+                    matched[r] = k
+                    left.pop(k)
+        for r, k in matched.items():
+            x, row = live[k], rows[r]
+            store = x[1] or NO_STORE_CELL
+            same_store = _key(row[1]) == _key(store)
+            if (_key(row[2]) == _key(x[2]) and abs(row[3] - x[3]) < 0.01 and row[4] == x[4]
+                    and (same_store or not is_fresh(x))):
+                continue                                # o'zgarmagan (do'kon nomini almashtirish ham saqlanadi)
+            ws.batch_update([{"range": f"B{r}:E{r}", "values": [[store if is_fresh(x) else row[1], x[2], x[3], x[3]]]},
+                             {"range": f"G{r}", "values": [[x[4]]]}], value_input_option=ValueInputOption.user_entered)
+            out["updated"] += 1
+        gone = [r for r in rows if r not in matched]
+        if len(gone) > 5 and len(gone) > len(matched):
+            logger.warning("🟢 «%s»: %d ta to'langan qator «Приход» da yo'q — xavfsizlik uchun qoldirildi", title,
+                           len(gone))
+        elif gone:
+            self._delete_rows_sync(title, LEDGER_HEADERS, gone)
+            out["removed"] = sorted(gone)
+        for x in sorted((x for x in left.values() if is_fresh(x)), key=lambda x: x[0]):
+            slot = insert_row_by_date(ws, 0, date.fromisoformat(x[0]), lambda n: [
+                x[0], x[1] or NO_STORE_CELL, x[2], x[3], x[3],
+                f"=SUMIFS($D$2:D{n},$B$2:B{n},B{n})-SUMIFS($E$2:E{n},$B$2:B{n},B{n})", x[4], who, CYCLE_PAID, ""],
+                spreadsheet=self._sheets.spreadsheet, values=self._values(ws))
+            if slot.opened:
+                out["opened"].append(slot.row)
+            money = {"repeatCell": {"range": {"sheetId": ws.id, "startRowIndex": slot.row - 1, "endRowIndex": slot.row,
+                                              "startColumnIndex": 3, "endColumnIndex": 6},
+                                    "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER",
+                                                                                    "pattern": MONEY_PATTERN}}},
+                                    "fields": "userEnteredFormat.numberFormat"}}
+            try:
+                self._sheets.spreadsheet.batch_update({"requests": [money] + self._fill_req(
+                    ws.id, [slot.row], GREEN, len(LEDGER_HEADERS))})
+            except Exception:
+                logger.warning("To'langan qatorni formatlab bo'lmadi", exc_info=True)
+            out["added"] += 1
+        return out
 
     async def balances(self, include_closed: bool = False, include_idle: bool = False) -> List[StoreBalance]:
         """Do'konlar balansi. include_closed — qarzi 0 bo'lganlar ham (yopilgan); include_idle — hali hech qanday

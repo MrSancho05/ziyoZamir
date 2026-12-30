@@ -168,7 +168,7 @@ class ActiveOnly(unittest.TestCase):
             run(debts.seed_canonical_stores())                         # a restart must not prune it either
             i = row_of(book, "Корасарой")
             self.assertIsNotNone(i)
-            self.assertEqual(zc.value(book, s, i, 5), "Закрыт")
+            self.assertEqual(zc.value(book, s, i, 5), "Оплачено")
             self.assertEqual(zc.shown(book, s, i, 6), "17.12.2026")
             self.assertEqual(zc.fmt(book, s, i, 6), zc.DATE_F)
             self.assertIn("Корасарой", [b.store for b in run(debts.active_balances())])

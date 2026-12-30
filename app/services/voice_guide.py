@@ -42,7 +42,7 @@ _PRODUCTS = ("new_product", "rename", "details", "price", "adjust", "del_product
              "directory")
 _DEBT = ("debts", "debt_store", "statement", "pay", "pay_this", "close_all", "close_month", "close_except",
          "settle_all", "month_report", "store_add", "store_rename", "store_del")
-_PAY = ("pay_naqd", "pay_karta", "pay_qarz", "pay_actor")
+_PAY = ("day_in", "day_qarz", "day_ask", "pay_naqd", "pay_karta", "pay_qarz", "pay_actor")
 _REP = ("report",) + _PAY + ("compare", "advice", "audit", "audit_user", "dash")
 
 CARDS: Dict[Role, Tuple[Tuple[str, Tuple[str, ...]], ...]] = {

@@ -196,7 +196,7 @@ async def main() -> None:
     await mirror.start()
     mirror_task = asyncio.create_task(mirror.run_forever())
     # 🔄 Sheets da qo'lda o'chirilgan / o'zgartirilgan qatorlar (qarzlar ham): so'rov oldidan + har 5 daqiqada
-    sheets_reconcile.install(sheets, debts)
+    sheets_reconcile.install(sheets, debts, warehouse)
     reconcile_task = asyncio.create_task(sheets_reconcile.run())
     try:
         await warehouse.catalog(force=True)            # boshlang'ich tanqislar (xabarsiz eslab qolinadi)

@@ -56,7 +56,7 @@ _Natija:_ «💳 Qarzga», so'ng kimga yozilishini tanlaysiz.
 
 **3. ✅ To'langan kirim**  
 _Namuna:_ «10 ta samorez keldi, 80 ming»  
-_Natija:_ «✅ To'langan», so'ng Karta yoki Naqd va kim to'lagani.
+_Natija:_ «✅ To'langan», Karta yoki Naqd, kim to'lagani. Jurnalda 🟢 Оплачено.
 
 **4. ➕ Yangi do'kon**  
 _Namuna:_ «Anvar Dekordan 5 ta petlya keldi, 100 ming»  
@@ -226,7 +226,7 @@ _Natija:_ Aytilgan oy qoladi, qolgani yopiladi.
 
 **9. 🔐 Hamma do'konni yopish**  
 _Namuna:_ «Hamma do'konlar qarzini yop»  
-_Natija:_ Summalarni ko'rib tasdiqlaysiz.
+_Natija:_ Bitta kartada summalar va jami chiqadi, tasdiqlaysiz.
 
 **10. 📑 Oylik qarz PDF**  
 _Namuna:_ «Noyabr oyi qarz hisobotini Bossga yubor»  
@@ -250,39 +250,51 @@ _Natija:_ Qarzi bo'lsa ogohlantiradi.
 _Namuna:_ «Dekabr oyi hisoboti»  
 _Natija:_ Kirim, chiqim, xarajat va qarz chiqadi.
 
-**2. 💵 Naqdga olinganlar**  
+**2. 📅 Kunlik kirim**  
+_Namuna:_ «29-dekabr kirimlarini ko'rsat»  
+_Natija:_ Har qatorda Qarzga, Naqdga yoki Kartaga deb yoziladi.
+
+**3. 📌 Kun bo'yicha qarz**  
+_Namuna:_ «29-dekabr qarzga olinganlar»  
+_Natija:_ O'sha kunda qarzga olingan mollar chiqadi.
+
+**4. ❓ Qanday olingan**  
+_Namuna:_ «29-dekabr naqdga olinganmi?»  
+_Natija:_ Bazadagi aniq javob: naqd, karta yoki qarz.
+
+**5. 💵 Naqdga olinganlar**  
 _Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
 _Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**3. 💳 Karta to'lovlari**  
+**6. 💳 Karta to'lovlari**  
 _Namuna:_ «Bu oydagi karta to'lovlari»  
 _Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**4. 📌 Qarzga yozilganlar**  
+**7. 📌 Qarzga yozilganlar**  
 _Namuna:_ «Asilga yozilgan qarzlar»  
 _Natija:_ Shu odamga yozilgan qarzlar chiqadi.
 
-**5. 👤 Odam bo'yicha**  
+**8. 👤 Odam bo'yicha**  
 _Namuna:_ «ZZM naqdga olgan narsalar»  
 _Natija:_ Shu odam pul bergan xaridlar chiqadi.
 
-**6. 📅 Yillarni solishtirish**  
+**9. 📅 Yillarni solishtirish**  
 _Namuna:_ «O'tgan yilga nisbatan qanday?»  
 _Natija:_ Ikki yil raqamlari yonma-yon chiqadi.
 
-**7. 💡 Maslahat**  
+**10. 💡 Maslahat**  
 _Namuna:_ «Biznes bo'yicha maslahat ber»  
 _Natija:_ Qisqa tavsiyalar keladi.
 
-**8. 🕵️ Kim kiritdi**  
+**11. 🕵️ Kim kiritdi**  
 _Namuna:_ «Petlya chiqimini kim yozgan?»  
 _Natija:_ Ism va vaqt ko'rsatiladi.
 
-**9. 🧾 Xodim nima kiritdi**  
+**12. 🧾 Xodim nima kiritdi**  
 _Namuna:_ «Ulug'bek nimalar kiritgan?»  
 _Natija:_ Oxirgi yozuvlari chiqadi.
 
-**10. 📊 Jonli Dashboard**  
+**13. 📊 Jonli Dashboard**  
 _Namuna:_ «Dashboardni och»  
 _Natija:_ Tugma keladi, bossangiz grafiklar ochiladi.
 
@@ -364,39 +376,51 @@ _Natija:_ O'zgarishlarni ko'rib tasdiqlaysiz.
 _Namuna:_ «Dekabr oyi hisoboti»  
 _Natija:_ Kirim, chiqim, xarajat va qarz chiqadi.
 
-**2. 💵 Naqdga olinganlar**  
+**2. 📅 Kunlik kirim**  
+_Namuna:_ «29-dekabr kirimlarini ko'rsat»  
+_Natija:_ Har qatorda Qarzga, Naqdga yoki Kartaga deb yoziladi.
+
+**3. 📌 Kun bo'yicha qarz**  
+_Namuna:_ «29-dekabr qarzga olinganlar»  
+_Natija:_ O'sha kunda qarzga olingan mollar chiqadi.
+
+**4. ❓ Qanday olingan**  
+_Namuna:_ «29-dekabr naqdga olinganmi?»  
+_Natija:_ Bazadagi aniq javob: naqd, karta yoki qarz.
+
+**5. 💵 Naqdga olinganlar**  
 _Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
 _Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**3. 💳 Karta to'lovlari**  
+**6. 💳 Karta to'lovlari**  
 _Namuna:_ «Bu oydagi karta to'lovlari»  
 _Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**4. 📌 Qarzga yozilganlar**  
+**7. 📌 Qarzga yozilganlar**  
 _Namuna:_ «Asilga yozilgan qarzlar»  
 _Natija:_ Shu odamga yozilgan qarzlar chiqadi.
 
-**5. 👤 Odam bo'yicha**  
+**8. 👤 Odam bo'yicha**  
 _Namuna:_ «ZZM naqdga olgan narsalar»  
 _Natija:_ Shu odam pul bergan xaridlar chiqadi.
 
-**6. 📅 Yillarni solishtirish**  
+**9. 📅 Yillarni solishtirish**  
 _Namuna:_ «O'tgan yilga nisbatan qanday?»  
 _Natija:_ Ikki yil raqamlari yonma-yon chiqadi.
 
-**7. 💡 Maslahat**  
+**10. 💡 Maslahat**  
 _Namuna:_ «Biznes bo'yicha maslahat ber»  
 _Natija:_ Qisqa tavsiyalar keladi.
 
-**8. 🕵️ Kim kiritdi**  
+**11. 🕵️ Kim kiritdi**  
 _Namuna:_ «Petlya chiqimini kim yozgan?»  
 _Natija:_ Ism va vaqt ko'rsatiladi.
 
-**9. 🧾 Xodim nima kiritdi**  
+**12. 🧾 Xodim nima kiritdi**  
 _Namuna:_ «Ulug'bek nimalar kiritgan?»  
 _Natija:_ Oxirgi yozuvlari chiqadi.
 
-**10. 📊 Jonli Dashboard**  
+**13. 📊 Jonli Dashboard**  
 _Namuna:_ «Dashboardni och»  
 _Natija:_ Tugma keladi, bossangiz grafiklar ochiladi.
 
@@ -436,7 +460,7 @@ _Natija:_ Aytilgan oy qoladi, qolgani yopiladi.
 
 **9. 🔐 Hamma do'konni yopish**  
 _Namuna:_ «Hamma do'konlar qarzini yop»  
-_Natija:_ Summalarni ko'rib tasdiqlaysiz.
+_Natija:_ Bitta kartada summalar va jami chiqadi, tasdiqlaysiz.
 
 **10. 📑 Oylik qarz PDF**  
 _Namuna:_ «Noyabr oyi qarz hisobotini Bossga yubor»  
@@ -556,7 +580,7 @@ _Natija:_ «💳 Qarzga», so'ng kimga yozilishini tanlaysiz.
 
 **3. ✅ To'langan kirim**  
 _Namuna:_ «10 ta samorez keldi, 80 ming»  
-_Natija:_ «✅ To'langan», so'ng Karta yoki Naqd va kim to'lagani.
+_Natija:_ «✅ To'langan», Karta yoki Naqd, kim to'lagani. Jurnalda 🟢 Оплачено.
 
 **4. ➕ Yangi do'kon**  
 _Namuna:_ «Anvar Dekordan 5 ta petlya keldi, 100 ming»  
@@ -622,7 +646,7 @@ _Natija:_ «💳 Qarzga», so'ng kimga yozilishini tanlaysiz.
 
 **3. ✅ To'langan kirim**  
 _Namuna:_ «10 ta samorez keldi, 80 ming»  
-_Natija:_ «✅ To'langan», so'ng Karta yoki Naqd va kim to'lagani.
+_Natija:_ «✅ To'langan», Karta yoki Naqd, kim to'lagani. Jurnalda 🟢 Оплачено.
 
 **4. ➕ Yangi do'kon**  
 _Namuna:_ «Anvar Dekordan 5 ta petlya keldi, 100 ming»  
@@ -766,19 +790,31 @@ _Natija:_ Jami va turlari bo'yicha chiqadi.
 
 ### 📊 Hisobotlar
 
-**1. 💵 Naqdga olinganlar**  
+**1. 📅 Kunlik kirim**  
+_Namuna:_ «29-dekabr kirimlarini ko'rsat»  
+_Natija:_ Har qatorda Qarzga, Naqdga yoki Kartaga deb yoziladi.
+
+**2. 📌 Kun bo'yicha qarz**  
+_Namuna:_ «29-dekabr qarzga olinganlar»  
+_Natija:_ O'sha kunda qarzga olingan mollar chiqadi.
+
+**3. ❓ Qanday olingan**  
+_Namuna:_ «29-dekabr naqdga olinganmi?»  
+_Natija:_ Bazadagi aniq javob: naqd, karta yoki qarz.
+
+**4. 💵 Naqdga olinganlar**  
 _Namuna:_ «1-dekabrdan 28-dekabrgacha naqdga olinganlarni ko'rsat»  
 _Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**2. 💳 Karta to'lovlari**  
+**5. 💳 Karta to'lovlari**  
 _Namuna:_ «Bu oydagi karta to'lovlari»  
 _Natija:_ Jamlanma va «📄 PDF yuklab olish» tugmasi chiqadi.
 
-**3. 📌 Qarzga yozilganlar**  
+**6. 📌 Qarzga yozilganlar**  
 _Namuna:_ «Asilga yozilgan qarzlar»  
 _Natija:_ Shu odamga yozilgan qarzlar chiqadi.
 
-**4. 👤 Odam bo'yicha**  
+**7. 👤 Odam bo'yicha**  
 _Namuna:_ «ZZM naqdga olgan narsalar»  
 _Natija:_ Shu odam pul bergan xaridlar chiqadi.
 

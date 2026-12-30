@@ -34,7 +34,7 @@ from app.keyboards import pay as PAY
 from app.keyboards.callbacks import AiBatchCb, AiCb, AiPayCb, AiPickCb, AiStCb, RowCb
 from app.locales.texts import get_texts
 from app.models import User
-from app.utils.formatting import format_qty
+from app.utils.formatting import format_qty, format_uzs
 from app.services import cache_bus, payment_actors as PA, purchase_card as PC
 from app.services.drafts import DRAFTS, Draft
 from app.services.warehouse import (ADJ_IN_NOTE, ADJ_OUT_NOTE, RECIPIENT, DuplicateError, InflowItem,
@@ -87,10 +87,11 @@ class DraftFailed(Exception):
         self.text = text
 
 
-def confirm_kb(t: Dict[str, str], draft_id: str, notify_boss: bool = True) -> InlineKeyboardMarkup:
+def confirm_kb(t: Dict[str, str], draft_id: str, notify_boss: bool = True,
+               ok_key: str = "ai_btn_ok") -> InlineKeyboardMarkup:
     """[✅ Tasdiqlash] [❌ Bekor qilish] + [🔕 Bossga yuborilmasin] / [🔔 Bossga yuborilsin]."""
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t["ai_btn_ok"], callback_data=AiCb(a="ok", d=draft_id).pack()),
+        [InlineKeyboardButton(text=t[ok_key], callback_data=AiCb(a="ok", d=draft_id).pack()),
          InlineKeyboardButton(text=t["ai_btn_no"], callback_data=AiCb(a="no", d=draft_id).pack())],
         [InlineKeyboardButton(text=t["ai_btn_mute"] if notify_boss else t["ai_btn_unmute"],
                               callback_data=AiCb(a="nb", d=draft_id).pack())]])
@@ -191,7 +192,8 @@ def draft_kb(t: Dict[str, str], draft: Draft) -> InlineKeyboardMarkup:
         return future_kb(t, draft, today_tashkent())
     if PC.is_purchase(draft):
         return purchase_kb(t, draft)
-    return confirm_kb(t, draft.id, draft.payload.get("notify_boss", True) is not False)
+    return confirm_kb(t, draft.id, draft.payload.get("notify_boss", True) is not False,
+                      "debt_all_btn_ok" if draft.kind == "debt_settle_all" else "ai_btn_ok")
 
 
 def _question(t: Dict[str, str], draft: Draft) -> str:
@@ -352,6 +354,21 @@ async def _debt_alert(bot, repo, key: str, user: User, store: str, desc: str, am
         return
     try:
         await send_to_bosses(bot, repo, build)               # Boss + Admin nusxasi
+    except Exception:
+        logger.exception("Qarz xabarini yuborib bo'lmadi")
+
+
+async def _debt_all_alert(bot, repo, user: User, done, total: float, day: date) -> None:
+    from app.services.boss_reports import send_to_bosses
+
+    def build(bt: Dict[str, str], lang: str) -> str:
+        lines = "\n".join(f"🏪 {escape(store)} — {format_uzs(amount)}" for store, amount in done)
+        return bt["debt_alert_all"].format(lines=lines, total=_n(total), date=day.strftime("%d.%m.%Y"),
+                                           who=escape(user.full_name))
+    if bot is None or repo is None:
+        return
+    try:
+        await send_to_bosses(bot, repo, build)
     except Exception:
         logger.exception("Qarz xabarini yuborib bo'lmadi")
 
@@ -839,14 +856,14 @@ async def execute(draft: Draft, t: Dict[str, str], user: User, warehouse, flows,
             bal = await debts.pay(day, p["store"], amount, user.full_name)
             await _debt_alert(bot, repo, "debt_alert_paid", user, bal.store, "", amount, day, bal.debt)
             return t["ai_done_debt_pay"].format(debt=_n(bal.debt))
-        n = 0
-        for store, _old in p["stores"]:
-            cur = await debts.balance(store)
-            if cur.debt > 0:
-                bal = await debts.pay(day, store, cur.debt, user.full_name)
-                await _debt_alert(bot, repo, "debt_alert_paid", user, bal.store, "", cur.debt, day, bal.debt)
-                n += 1
-        return t["ai_done_debt_all"].format(n=n)
+        open_ = {b.store.casefold(): b.debt for b in await debts.balances()}
+        want = {str(store).casefold(): float(amount) for store, amount in p["stores"]}
+        if set(open_) != set(want) or any(abs(open_[k] - v) > 0.5 for k, v in want.items()):
+            raise DraftFailed(t["debt_all_moved"])          # kartadan keyin qarz o'zgargan — qaytadan ko'rsatiladi
+        done = await debts.close_all(day, user.full_name)
+        total = sum(amount for _store, amount in done)
+        await _debt_all_alert(bot, repo, user, done, total, day)
+        return t["ai_done_debt_all"].format(n=len(done), total=_n(total))
     if kind == "shop_send":                         # 📤 🥗 tugmadagi «Bossga yuborish» bilan bir xil
         from app.services import boss_ledger
         from app.services.boss_reports import format_shop_daily, send_to_bosses
@@ -1138,8 +1155,13 @@ async def run_confirmed(draft: Draft, t: Dict[str, str], user: User, warehouse=N
         with mute_boss(quiet), audit_trail.quiet(), boss_ledger.tx_scope(tx_key(draft)):
             async with undo.operation(draft.id, draft.kind, user.id) as op:
             # 🔕 Boss xabarlari; 🧾 audit — pastda bitta yozuv; 🔁 amal ichidagi xabarlar takrorlanmaydi
-                detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
-                                       attendance=attendance, att_store=att_store, debts=debts)
+                try:
+                    detail = await execute(draft, t, user, warehouse, flows, shop, pending, settings, bot, repo,
+                                           attendance=attendance, att_store=att_store, debts=debts)
+                except BaseException:
+                    if draft.kind == "debt_settle_all":
+                        await undo.rollback(op)             # yo hamma do'kon yopiladi, yo hech biri
+                    raise
             draft.undo = op if draft.kind in UNDO_KINDS else None
         if deferred:
             result = t["ai_done"].format(detail=detail) + f"\n{t['ai_deferred_done']}"

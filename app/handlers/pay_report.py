@@ -77,14 +77,16 @@ async def _build(f: Dict[str, str], debts: Any, warehouse: Any, actors) -> PR.Re
     # tugmadagi kalit 16 belgigacha qisqartirilgan — to'liq kalit ro'yxatdan tiklanadi
     key = next((PR.actor_key(n) for n in actors if f["a"] and PR.actor_key(n).startswith(f["a"])), f["a"])
     return await PR.collect(debts, warehouse, date.fromisoformat(f["s"]), date.fromisoformat(f["e"]), f["m"], key,
-                            actors)
+                            actors, text=f.get("q", ""), store=f.get("st", ""),
+                            unmarked=bool(f.get("u")))
 
 
 async def show(message: Any, t: Dict[str, str], user: User, f: Dict[str, str], debts: Any, warehouse: Any,
                edit: bool = False) -> None:
     actors = await PR.actor_names(debts)
     rep = await _build(f, debts, warehouse, actors)
-    text, kb = PR.render(t, rep)[:4000], keyboard(t, f, actors, user.role)
+    text = PR.render(t, rep)[:4000]
+    kb = None if f["m"] == "chiqim" else keyboard(t, f, actors, user.role)    # ➖ chiqimda to'lov filtri yo'q
     if edit:
         try:
             await message.edit_text(text, reply_markup=kb)

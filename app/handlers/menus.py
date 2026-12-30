@@ -206,20 +206,23 @@ async def debts_menu(message: Message, t: Dict[str, str], user: User, debts=None
         await message.answer(t["debts_menu_empty"],
                              reply_markup=InlineKeyboardMarkup(inline_keyboard=manage + [[up(t, "debts")]]))
         return
-    total = sum(b.debt for b in bals if b.debt > 0)
-    lines = [t["debts_menu_title"].format(total=_n(total), n=sum(1 for b in bals if b.debt > 0)), ""]
-    for b in bals[:30]:
-        if b.debt > 0.009:
-            lines.append(t["debts_menu_line"].format(store=escape(b.store), debt=_n(b.debt),
-                                                     paid=_n(b.cycle_paid), bought=_n(b.cycle_purchased)))
-        else:
-            lines.append(t["debts_menu_closed"].format(store=escape(b.store), date=_d(b.last_closed)))
+    owed = [(i, b) for i, b in enumerate(bals) if b.debt > 0.009][:30]     # faqat qarzi borlar
+    total = sum(b.debt for b in bals if b.debt > 0.009)
+    if owed:
+        lines = [t["debts_menu_title"].format(total=_n(total), n=len(owed)), ""]
+        lines += [t["debts_menu_line"].format(store=escape(b.store), debt=_n(b.debt), paid=_n(b.cycle_paid),
+                                              bought=_n(b.cycle_purchased)) for _i, b in owed]
+        lines += ["", t["debts_menu_hint"]]
+    else:
+        lines = [t["debts_all_closed"]]
     rows = [[InlineKeyboardButton(text=f"📄 {b.store}"[:60], callback_data=MnCb(a="st", i=i).pack())]
-            for i, b in enumerate(bals[:30])]
+            for i, b in owed]
+    every = ([[InlineKeyboardButton(text=t["debt_all_btn"], callback_data=MnCb(a="dca").pack())]]
+             if owed and has_permission(user.role, Permission.MANAGE_DEBTS) else [])
     overall = [[InlineKeyboardButton(text=t["btn_overall_report"], callback_data=MnCb(a="ov").pack())],
                [InlineKeyboardButton(text=t["btn_all_period"], callback_data=SpCb(s=-1, a="m").pack())]]
-    await message.answer("\n".join(lines) + "\n\n" + t["debts_menu_hint"],
-                         reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + overall
+    await message.answer("\n".join(lines),
+                         reply_markup=InlineKeyboardMarkup(inline_keyboard=_debt_ops_row(t, user) + every + overall
                                                            + _manage_rows(t, user) + rows + [[up(t, "debts")]]))
 
 
@@ -259,6 +262,16 @@ async def _send_drafts(message: Message, t: Dict[str, str], user: User, ai_agent
         return
     for d in ctx.drafts:
         await message.answer(card_text(t, d), reply_markup=draft_kb(t, d))
+
+
+@router.callback_query(MnCb.filter(F.a == "dca"))
+async def debt_close_all(callback: CallbackQuery, t: Dict[str, str], user: User, ai_agent=None) -> None:
+    """💳 Hamma qarzni yopish: bitta tasdiqlash kartasi (ovozli buyruq bilan bir xil)."""
+    if not has_permission(user.role, Permission.MANAGE_DEBTS):
+        await callback.answer(t["no_permission"], show_alert=True)
+        return
+    await callback.answer()
+    await _send_drafts(callback.message, t, user, ai_agent, "draft_settle_all_debts", {})
 
 
 @router.callback_query(MnCb.filter(F.a.in_({"dp", "dc"})))

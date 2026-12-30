@@ -362,7 +362,7 @@ class SheetDates(unittest.TestCase):
             self.assertEqual(cols, {1, 4, 6})                              # B:D — «#,##0 "uzs"», E/G — sana
             g = summary(debts).grid[row - 1][6]
             self.assertEqual(parse_sheet_date(g), "16.12.2026")
-            self.assertIn('IF(MAXIFS(', summary(debts).grid[row - 1][4])        # bo'sh do'kon -> «», 1899 emas
+            self.assertIn('IF(MAX(MAXIFS(', summary(debts).grid[row - 1][4])        # bo'sh do'kon -> «», 1899 emas
 
 
 # ============================== 4) hisobotlar: tugmalar + AI ==============================

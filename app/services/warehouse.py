@@ -1440,10 +1440,39 @@ class WarehouseService:
         rows = await self._sheets.run(self._inflow_sync, items, iso, past)
         self.invalidate()
         await self._saved("in", items, rows, iso, [i.supplier for i in items])
+        await self._paid_log([iso], [[iso, i.name, float(i.qty)] for i in items if party_is_cash(i.supplier)])
         from app.services import audit_trail
         await audit_trail.log("inflow", ", ".join(i.name for i in items)[:200], {"date": iso, "items": [
             {"name": i.name, "qty": i.qty, "unit": i.unit, "price": i.price, "supplier": i.supplier} for i in items]})
         return rows
+
+    async def _paid_log(self, days: Sequence[Any], fresh: Sequence[Sequence[Any]] = ()) -> None:
+        """🟢 «Долги магазинам» dagi to'langan xaridlar izi «Приход» ga moslanadi (qarz va balans o'zgarmaydi).
+        Xato kirimni bekor qilmaydi."""
+        debts = getattr(self, "debts", None)
+        if debts is None or not hasattr(debts, "sync_paid"):
+            return
+        from app.services.pay_report import payment_of
+        from app.services.supplier_debts import paid_desc
+        base = getattr(self, "inflow_base", None)
+        for year in sorted({int(str(d)[:4]) for d in days if d} or {self.today().year}):
+            try:
+                title = self.year_title(base, year) if base else None
+                entries = await self._sheets.run(self._entries_sync, "in", title)
+                live = []
+                for e in entries:
+                    paid = payment_of(e.party)
+                    if paid is None or e.day is None or e.day.year != year:
+                        continue
+                    method, payer, store = paid
+                    store = "" if is_no_store(store) else store
+                    label = "Karta" if method == "karta" else "Naqd"
+                    amount = round(float(e.total or (e.qty or 0) * (e.price or 0)), 2)
+                    live.append([e.day.isoformat(), store, paid_desc(e.name, e.qty, e.unit), amount,
+                                 f"{label} · {payer}" if payer else label, e.name, float(e.qty or 0)])
+                await debts.sync_paid(year, live, [list(f) for f in fresh if int(str(f[0])[:4]) == year])
+            except Exception:
+                logger.warning("🟢 To'langan xaridlar jurnalini yangilab bo'lmadi (%s)", year, exc_info=True)
 
     async def save_outflow(self, items: List[OutflowItem], day: Optional[date] = None) -> List[int]:
         past = self._past(day)
@@ -1550,6 +1579,7 @@ class WarehouseService:
         """Narxi keyin kiritilgan qatorga narx yoziladi, jami summa yangilanadi, sariq belgi olinadi."""
         total = await self._sheets.run(self._set_price_sync, row, name, price)
         self.invalidate()
+        await self._paid_log([self.today()])
         return total
 
     # ---------- kun bo'yicha yozuvlar ----------
@@ -2352,6 +2382,8 @@ class WarehouseService:
         self.invalidate()
         from app.services import audit_trail
         await audit_trail.log(f"del_{e.kind}", e.name, {"date": e.day, "qty": e.qty, "party": e.party})
+        if e.kind == "in" and party_is_cash(e.party):
+            await self._paid_log([e.day])
         return e
 
     def _update_entry_sync(self, expect: Dict[str, Any], fields: Dict[str, Any]) -> FlowEntry:
@@ -2393,6 +2425,11 @@ class WarehouseService:
         self.invalidate()
         from app.services import audit_trail
         await audit_trail.log(f"edit_{e.kind}", e.name, {"date": e.day, "old_qty": e.qty, "fields": fields})
+        party = fields.get("party", e.party)
+        if e.kind == "in" and (party_is_cash(e.party) or party_is_cash(party)):
+            iso = str(fields.get("iso") or (e.day.isoformat() if e.day else ""))
+            moved = [[iso, e.name, float(fields.get("qty", e.qty))]] if iso else []
+            await self._paid_log([e.day, iso], moved)
         return e
 
     def _settle_cash_sync(self, debt_id: int) -> List[FlowEntry]:
@@ -2410,6 +2447,8 @@ class WarehouseService:
         """Qarzga yozilgan kirim aslida naqd bo'lgan: «Приход» qatori qoladi, faqat qarz belgisi almashadi."""
         hits = await self._sheets.run(self._settle_cash_sync, debt_id)
         self.invalidate()
+        await self._paid_log([e.day for e in hits],
+                             [[e.day.isoformat(), e.name, float(e.qty)] for e in hits if e.day])
         return hits
 
     async def delete_product(self, name: str) -> int:
