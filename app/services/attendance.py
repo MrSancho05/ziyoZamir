@@ -465,9 +465,10 @@ class AttendanceService:
         self._paint_once(ws, block, year, month, reset=False)
         return ws, values, block
 
-    def _create_year_ws(self, year: int, month: int):
-        """Yangi yil: oldingi yil varag'ining oxirgi oy bloki qoladi, qolgani o'chiriladi."""
-        name = self.tab_name(year)
+    def _create_year_ws(self, year: int, month: int, title: str | None = None):
+        """Yangi yil: oldingi yil varag'ining NUSXASIDA oxirgi oy bloki (faol ishchilar, oylik) qoladi, qolgani
+        o'chiriladi va belgilar tozalanadi. Manba varaqqa tegilmaydi. `title` — vaqtinchalik nom."""
+        name = title or self.tab_name(year)
         template = None
         for back in range(1, 6):
             template = self._find_ws(year - back)
@@ -490,11 +491,31 @@ class AttendanceService:
         values = new_ws.get_all_values()
         block = find_blocks(values)[0]
         span = self._reset_block(new_ws, block, year, month)
-        block = find_block(new_ws.get_all_values(), month)
+        values = new_ws.get_all_values()
+        block = find_block(values, month)
+        self._scrub_copy(new_ws, values, block)
+        self._painted.discard((year, month))
         self._paint_once(new_ws, block, year, month, reset=True, span=span)
         self._safe_write_payable(new_ws, year, month)
         logger.info("Yangi yil varag'i yaratildi: %s", name)
         return new_ws
+
+    def _scrub_copy(self, ws, values, block: Block) -> None:
+        """Yangi yil nusxasida o'tgan yildan hech narsa qolmasin: to'lanadigan maosh qiymatlari (formula emas),
+        blokdan pastdagi yozuvlar va katak izohlari."""
+        ranges = []
+        _salary, payable = self._money_cols(values, block)
+        if payable is not None and block.grid.rows:
+            formulas = ws.col_values(payable + 1, value_render_option="FORMULA")
+            ranges += [cell_ref(r.row, payable) for r in self._workers(block)
+                       if r.row - 1 < len(formulas) and str(formulas[r.row - 1]) and not _is_formula(formulas[r.row - 1])]
+        width = max(int(getattr(ws, "col_count", 0) or 0), 1)
+        if len(values) > block.last_row:
+            ranges.append(f"{cell_ref(block.last_row + 1, 0)}:{cell_ref(len(values), width - 1)}")
+        if ranges:
+            ws.batch_clear(ranges)
+        self._sheets.spreadsheet.batch_update({"requests": [{"updateCells": {
+            "range": {"sheetId": ws.id}, "fields": "note"}}]})
 
     def _append_month_block(self, ws, values, year: int, month: int):
         """Oxirgi blokning nusxasini (format, ishchilar, oylik ustuni bilan) pastga qo'yadi."""

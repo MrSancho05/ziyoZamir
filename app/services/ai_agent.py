@@ -544,7 +544,39 @@ def _strip_case(word: str) -> str:
 
 _MARK = re.compile(r"^(?P<w>[^\d]+?)\s+(?P<s>keldi|kelgan|kelmadi|kelmagan|келди|келган|келмади|келмаган|"
                    r"не приш[её]л|не пришла|приш[её]л|пришла)$", re.I)
-_OFF = re.compile(r"(?<![\w'])(?:dam|дам|bayram|байрам|выходн\w*)(?:\s+(?:olish\s+)?(?:kun\w*|олиш|кун\w*|дн\w*|день))?$", re.I)
+# 📅 «... dam / dam olish (kuni) (e'lon qil / bekor qil)» — gap oxirida; keyin faqat «..., 4-yanvardan ish» bo'lishi mumkin
+_OFF_WORD = r"(?<![\w'])(?:dam|дам|bayram|байрам|выходн\w*)"
+_OFF = re.compile(_OFF_WORD + r"(?![\w'])(?:\s+(?:olish|олиш))?(?:\s+(?:kun\w*|кун\w*|дн\w*|день))?"
+                  r"(?:\s+(?:e'lon\s+qil\w*|эълон\s+қил\w*|qil\w*|қил\w*|bo'ladi|бўлади|bering|belgila\w*|"
+                  r"bekor\s+qil\w*|бекор\s+қил\w*|o'chir\w*|ўчир\w*|olib\s+tashla\w*|отмен\w+))?"
+                  r"(?:\s*[,.;]\s*.*(?<![\w'])(?:ish|иш|работ|выход).*)?$", re.I)
+_OFF_LEAD = re.compile(r"^(?:dam\s+olish\s+kun\w*|дам\s+олиш\s+кун\w*|выходные|выходной)\s*[:—–-]?\s+(?=\d|с\s)", re.I)
+_OFF_ASK = re.compile(r"\?|ro'yxat|рўйхат|qaysi|қайси|qachon|қачон|ko'rsat|кўрсат|necha|bormi|борми|список|когда|"
+                      r"покажи|какие", re.I)
+_OFF_CANCEL = re.compile(r"bekor|бекор|o'chir|ўчир|olib\s+tashla|олиб\s+ташла|отмен|удал|убер", re.I)
+_OFF_OTHER = re.compile(r"\b(?:ming|mln|uzs|so'm|сум|минг|млн)\b|berdim|oldim|keldi|kelmadi|келди|келмади", re.I)
+
+
+def holiday_command(raw: str, today: date) -> Optional[Dict[str, str]]:
+    """«31-dekabrdan 4-yanvargacha dam olish» -> draft_holidays argumentlari (oxirgi dam kuni bilan)."""
+    from app.utils.date_text import parse_holiday_range
+    s = " ".join(raw.replace("‘", "'").replace("’", "'").replace("ʻ", "'").split()).strip(" .!")
+    if len(s.split()) > 12 or _OFF_ASK.search(s) or _OFF_OTHER.search(s) or not (_OFF.search(s) or _OFF_LEAD.search(s)):
+        return None
+    rng = parse_holiday_range(s, today)
+    if rng is None:
+        return None
+    args = {"start_date": rng[0].isoformat(), "end_date": rng[1].isoformat()}
+    if _OFF_CANCEL.search(s):
+        args["action"] = "remove"
+    return args
+
+
+def asks_holidays(text: str) -> bool:
+    """«Dam olish kunlari ro'yxati», «qachon dam?», «когда выходные» — ko'rish savoli."""
+    s = str(text or "").lower().replace("‘", "'").replace("’", "'").replace("ʻ", "'")
+    return (len(s.split()) <= 8 and bool(re.search(_OFF_WORD, s)) and bool(_OFF_ASK.search(s))
+            and not _OFF_CANCEL.search(s) and not re.search(r"\d", s))
 
 
 def _split_store(args: Dict[str, Any], stores: Sequence[str]) -> Tuple[str, Dict[str, Any]]:
@@ -570,17 +602,15 @@ def parse_short(text: str, today: Optional[date] = None,
                 stores: Sequence[str] = ()) -> Optional[Tuple[str, Dict[str, Any]]]:
     """⚡ 1–6 so'zli telegraf uslubidagi buyruq -> (vosita, argumentlar). Mos kelmasa — None (model o'zi hal qiladi).
     To'ldiruvchi so'zlar («iltimos», «yozib qo'y») e'tiborsiz; sana («20-dekabrda», «kecha») ajratib olinadi."""
-    from app.utils.date_text import mentioned_day, parse_range, strip_day
+    from app.utils.date_text import mentioned_day, strip_day
     from app.utils.dates import today_tashkent
     raw = strip_fillers(text)
     if not raw or len(raw.split()) > 14:
         return None
     today = today or today_tashkent()
-    off = _OFF.search(raw.strip(" .!"))
-    if off is not None and len(raw.split()) <= 9:                   # 📅 «28.12 - 31.12 dam»
-        rng = parse_range(raw[:off.start()], today)
-        if rng is not None:
-            return "draft_holidays", {"start_date": rng[0].isoformat(), "end_date": rng[1].isoformat()}
+    off = holiday_command(raw, today)                               # 📅 «28.12 - 31.12 dam»
+    if off is not None:
+        return "draft_holidays", off
     full = _rules(_norm_short(raw))
     if full is not None and full[0] == "draft_attendance":
         return full
@@ -644,6 +674,11 @@ def _non_admin(*perms: Permission) -> Callable[[Optional[Role]], bool]:
 def _writer(*perms: Permission) -> Callable[[Optional[Role]], bool]:
     """Yozuvchi vosita: rol AI ga ruxsatli va berilgan ruxsatlardan kamida bittasi bor."""
     return lambda role: ai_allowed(role) and any(has_permission(role, p) for p in perms)
+
+
+def _sees_holidays(role: Optional[Role]) -> bool:
+    return (ai_allowed(role) and role not in (Role.MASTER, Role.WORKER)
+            and any(has_permission(role, p) for p in (Permission.VIEW_ATTENDANCE, Permission.MARK_ATTENDANCE)))
 
 
 # 🎙 Ovozli xabar: audio baytlari bilan birga BITTA ko'rsatma (alohida transkripsiya chaqiruvi yo'q)
@@ -1181,12 +1216,17 @@ class AIAgent:
                   "status": {"type": S, "description": "+ (keldi) yoki - (kelmadi)"}},
                  ["worker", "status"], _writer(Permission.MARK_ATTENDANCE), self._w_worker_mark, True),
             Tool("draft_holidays", "📅 Rasmiy dam kuni / dam kunlari (bayram, «ishlamaymiz»): bitta sana yoki oraliq, "
-                 "o'tgan va KELASI sanalar ham mumkin. «28-dekabrdan 31-dekabrgacha dam kunlari» -> start_date, "
-                 "end_date. Ustunlar qizil bo'ladi, belgilar tozalanadi, ushlanma bo'lmaydi.",
-                 {"start_date": {"type": S, "description": "Boshlanish sanasi YYYY-MM-DD"},
-                  "end_date": {"type": S, "description": "Tugash sanasi YYYY-MM-DD (bitta kun bo'lsa bo'sh)"},
+                 "o'tgan va KELASI sanalar ham mumkin, yildan yilga o'tishi ham. «Y-gacha», «до Y» yoki «Y-dan ish» — "
+                 "Y ISH kuni: resume_date=Y, end_date bo'sh («31-dekabrdan 4-yanvargacha» -> start_date=31.12, "
+                 "resume_date=04.01). «Y-gacha (shu jumladan)», «28–31 dekabr», «по Y» — end_date=Y. Ustunlar qizil "
+                 "bo'ladi, belgilar tozalanadi, ushlanma bo'lmaydi, dam kunlari bot xabar yubormaydi.",
+                 {"start_date": {"type": S, "description": "Birinchi dam kuni YYYY-MM-DD"},
+                  "end_date": {"type": S, "description": "OXIRGI dam kuni YYYY-MM-DD (bitta kun bo'lsa bo'sh)"},
+                  "resume_date": {"type": S, "description": "Ish boshlanadigan kun YYYY-MM-DD («Y-gacha», «Y-dan ish»)"},
                   "action": {"type": S, "description": "add (odatiy) yoki remove (dam kunini bekor qilish)"}},
                  ["start_date"], _writer(Permission.MARK_ATTENDANCE), self._w_holidays, True),
+            Tool("list_holidays", "📅 E'lon qilingan dam olish kunlari ro'yxati va ishga chiqish sanasi («dam olish "
+                 "kunlari ro'yxati», «qachon dam?»).", {}, [], _sees_holidays, self._t_holidays),
             Tool("draft_worker_salary", "💰 Ishchining «Oylik maosh»ini o'zgartirish (faqat JORIY oy). «Behruzning "
                  "oyligini 2 500 000 qilib qo'y», «Olmoshning maoshini 2 mln dan 2.5 mln ga o'zgartir» -> "
                  "new_salary=yangi summa (eskisi emas).",
@@ -1703,6 +1743,14 @@ class AIAgent:
                 return None                              # sof do'kon savoli — do'kon hisoboti (model)
             found["st"] = next((x for x in stores if PR.mentions_store(text, [x])), "")
         return found
+
+    async def _direct_holidays(self, ctx: Ctx, text: str) -> Optional[AgentReply]:
+        """📅 «Dam olish kunlari ro'yxati» — Gemini'siz, SQLite dan."""
+        tool = self._tools.get("list_holidays")
+        if tool is None or self._att is None or not tool.allow(ctx.role) or not asks_holidays(text):
+            return None
+        await self._t_holidays(ctx)
+        return AgentReply(ctx.notice)
 
     async def _direct_settle_all(self, ctx: Ctx, text: str) -> Optional[AgentReply]:
         tool = self._tools.get("draft_settle_all_debts")
@@ -2750,15 +2798,24 @@ class AIAgent:
         return self._draft(ctx, "worker_mark", {"iso": day.isoformat(), "row": row, "name": name, "mark": mark},
                            worker_ops.mark_card(t, name, row, day, mark))
 
-    async def _w_holidays(self, ctx: Ctx, start_date: str = "", end_date: str = "", action: str = "") -> Any:
+    async def _w_holidays(self, ctx: Ctx, start_date: str = "", end_date: str = "", action: str = "",
+                          resume_date: str = "") -> Any:
         """📅 Rasmiy dam kunlari (o'tgan yoki kelasi sanalar): e'lon qilish / bekor qilish."""
         from app.services import worker_ops
-        from app.utils.date_text import parse_range
+        from app.utils.date_text import parse_holiday_range, parse_range
         if self._att is None:
             return {"error": "attendance not configured"}
         t, today = get_texts(ctx.lang), self.today()
         text = f"{start_date} {end_date}" if str(end_date or "").strip() else str(start_date or "")
-        r = parse_range(text, today)
+        r = parse_holiday_range(text, today)
+        back = parse_range(str(resume_date or ""), today) if str(resume_date or "").strip() else None
+        if back is not None:                                # «Y-gacha» / «Y-dan ish»: Y — ish kuni
+            first = parse_range(str(start_date or ""), today)
+            start, end = (first[0] if first else today), back[0] - timedelta(days=1)
+            r = (start, end) if start <= end else None
+        said = holiday_command(ctx.text, today) if ctx.text else None
+        if said is not None:                                # yozilgan gapdagi aniq ma'no — model taxminidan ustun
+            r = (date.fromisoformat(said["start_date"]), date.fromisoformat(said["end_date"]))
         problem = worker_ops.holiday_problem(t, r)
         if problem:
             return {"error": "bad dates", "message": _plain(problem)}
@@ -2769,7 +2826,17 @@ class AIAgent:
                 return {"error": "these days are not declared holidays",
                         "holidays": [d.isoformat() for d in await self._att.holidays()][-40:]}
             payload["remove"] = True
-        return self._draft(ctx, "holidays", payload, worker_ops.holiday_card(t, r[0], r[1], remove))
+        return self._draft(ctx, "holidays", payload,
+                           worker_ops.holiday_card(t, r[0], r[1], remove, await self._att.holidays()))
+
+    async def _t_holidays(self, ctx: Ctx) -> Any:
+        """📅 E'lon qilingan dam kunlari (ko'rish)."""
+        from app.services import worker_ops
+        if self._att is None:
+            return {"error": "attendance not configured"}
+        t, off = get_texts(ctx.lang), await self._att.holidays()
+        ctx.notice = t["wk_hol_view"].format(list=worker_ops.holiday_lines(t, off, self.today() - timedelta(days=30)))
+        return {"status": "shown", "note": "The list is shown to the user. Do not add any text."}
 
     async def _w_worker_salary(self, ctx: Ctx, worker: str = "", new_salary: Any = None) -> Any:
         """💰 Oylik maosh — faqat JORIY oy blokidagi bitta qator."""
@@ -4074,6 +4141,9 @@ class AIAgent:
         from google.genai import types
         from app.services import sheet_sync, sheets_reconcile
         if text and not audio and not image:                # 📦 / 📊 aniq so'rov — Gemini'siz, SQLite dan
+            days_off = await self._direct_holidays(Ctx(user_id, role, lang, name), text)
+            if days_off is not None:
+                return days_off
             card = await self._direct_card(Ctx(user_id, role, lang, name), text)
             if card is not None:
                 history = self._history_for(user_id)

@@ -182,11 +182,17 @@ Bot **jonli rejimda**. «✅ Tasdiqlash» bosilgan har bir amal haqiqiy jadvalga
 
 ### Ishchilar
 
-- [ ] A-59 | Hammasi keldi | «Bugun hamma keldi, faqat Sardor kelmadi» | Ro'yxat tasdiqlanadi, `Davomat 2026`ga yoziladi.
+- [ ] A-59 | Hammasi keldi | «Bugun hamma keldi, faqat Sardor kelmadi» | Ro'yxat tasdiqlanadi, joriy yil `Davomat` varag'iga yoziladi.
 
 - [ ] A-60 | Bitta ishchi | «Behruz 21-dekabrda keldi» | Belgi yoziladi.
 
-- [ ] A-61 | Dam kunlari | «28-dekabrdan 31-dekabrgacha dam» | Tasdiqlash kartasi.
+- [ ] A-61 | Dam kunlari (yildan yilga) | Dekabr oxirida: «31-dekabrdan 4-yanvargacha dam olish kuni» | Kartada 31.12, 01.01, 02.01, 03.01 va «Ishga chiqish: 04.01». «❌».
+
+- [ ] A-79 | Dam kunlari ro'yxati | «Dam olish kunlari ro'yxati» | Belgilangan oraliqlar va ishga chiqish sanasi.
+
+- [ ] A-80 | Dam kunini bekor qilish | «2-yanvar dam kunini bekor qil» | Bekor qilish kartasi. «❌».
+
+- [ ] A-81 | Dam kunida jimlik | Dam kuni va yakshanba 10:00, 11:30, 14:30, 18:30 da kuzating | Botdan hech kimga eslatma, ogohlantirish yoki hisobot kelmaydi.
 
 - [ ] A-62 | Ishchi qo'shish / oylik / o'chirish | «Yangi ishchi Test Ishchi, oyligi 2 mln», «Test Ishchi oyligini 2 500 000 qil», «Test Ishchini ro'yxatdan o'chir» | Joriy oy jadvali yangilanadi.
 
@@ -227,6 +233,8 @@ Bot **jonli rejimda**. «✅ Tasdiqlash» bosilgan har bir amal haqiqiy jadvalga
 - [ ] B-03 | Usul va odam filtri | «Bu oydagi karta to'lovlari», «Asilga yozilgan qarzlar» | Filtrlangan ro'yxat.
 
 - [ ] B-04 | Qarzlar | «Do'konlarga qancha qarzimiz bor?», «Furnimaks qarzi qancha?» | Summalar.
+
+- [ ] B-26 | Dam kunlari | «Dam olish kunlari ro'yxati», dam kunida 11:30 va 18:30 | Ro'yxat chiqadi; dam kuni eslatma kelmaydi.
 
 - [ ] B-05 | To'lov | «Test Dekorga 1000 so'm to'landi» | Karta chiqadi. «❌».
 
@@ -296,7 +304,9 @@ Bot **jonli rejimda**. «✅ Tasdiqlash» bosilgan har bir amal haqiqiy jadvalga
 
 - [ ] S-12 | Xarajat jami | «Shu oy oziq-ovqat qancha?», «Shu oy boshqa xarajatlar qancha?» | Summalar.
 
-- [ ] S-13 | Yo'qlama | «Bugun hamma keldi, faqat Sardor kelmadi», «28-dekabrdan 31-dekabrgacha dam» | Tasdiqlash kartalari.
+- [ ] S-13 | Yo'qlama | «Bugun hamma keldi, faqat Sardor kelmadi», «31-dekabrdan 4-yanvargacha dam olish kuni» | Tasdiqlash kartalari (oxirgi dam kuni 03.01).
+
+- [ ] S-28 | Dam kunlari ro'yxati va bekor qilish | «Dam olish kunlari ro'yxati», «2-yanvar dam kunini bekor qil» | Ro'yxat; bekor qilish kartasi. «❌».
 
 - [ ] S-14 | Ishchi | «Yangi ishchi Test Ishchi, oyligi 2 mln» | Karta.
 

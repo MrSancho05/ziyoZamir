@@ -356,6 +356,9 @@ class FoodLedger:
         from app.services.notify import boss_muted
         if boss_muted():
             return
+        from app.services.workdays import quiet_today
+        if not actor.current().user_id and await quiet_today():   # 📅 dam kuni: fonda topilgan o'zgarish — jim
+            return
         try:
             from app.core.permissions import Role
             u = await self.repo.get(actor.current().user_id) if actor.current().user_id else None

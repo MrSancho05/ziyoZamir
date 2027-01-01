@@ -49,18 +49,18 @@ CARDS: Dict[Role, Tuple[Tuple[str, Tuple[str, ...]], ...]] = {
     Role.ADMIN: (
         ("in", _IN), ("out", _OUT), ("stock", _STOCK), ("products", _PRODUCTS),
         ("food", ("food", "food_list", "food_change", "food_send", "other")), ("debt", _DEBT), ("rep", _REP),
-        ("att", ("att_all", "att", "hol", "worker_add", "worker_del", "sal_set", "payroll")),
+        ("att", ("att_all", "att", "hol", "hol_list", "hol_del", "worker_add", "worker_del", "sal_set", "payroll")),
         ("edit", ("edit_entry", "del_entry", "debt_edit", "debt_del")),
         ("ops", ("lang", "guide", "users", "year", "sync"))),
     Role.BOSS: (
         ("rep", _REP), ("debt", _DEBT), ("stock", _STOCK),
         ("food", ("food", "food_list", "food_change", "food_send", "food_period", "other_period")),
-        ("att", ("att_view", "payroll", "worker_add", "worker_del", "sal_set")),
+        ("att", ("att_view", "hol_list", "payroll", "worker_add", "worker_del", "sal_set")),
         ("in", _IN), ("out", _OUT), ("edit", ("debt_edit", "debt_del")), ("ops", ("lang", "guide"))),
     Role.STOREKEEPER: (
         ("in", _IN), ("out", _OUT), ("stock", _STOCK), ("products", _PRODUCTS),
         ("food", ("food", "food_list", "food_change", "food_send", "other", "food_period", "other_period")),
-        ("rep", _PAY), ("att", ("att_all", "att", "hol", "worker_add", "worker_del", "sal_set")),
+        ("rep", _PAY), ("att", ("att_all", "att", "hol", "hol_list", "hol_del", "worker_add", "worker_del", "sal_set")),
         ("edit", ("edit_entry", "del_entry")), ("ops", ("lang", "guide"))),
     Role.MASTER: (
         ("out", ("m_take", "m_many")), ("stock", ("find", "low", "cat_list")), ("ops", ("lang", "guide"))),
@@ -96,7 +96,8 @@ CARD_TOOLS: Dict[str, Tuple[str, ...]] = {
     "debt_edit": ("search_supplier_debt_entries", "edit_supplier_debt_entry"),
     "debt_del": ("search_supplier_debt_entries", "delete_supplier_debt_entry"),
     "att_all": ("draft_attendance",), "att": ("draft_worker_mark",), "att_view": ("attendance_summary",),
-    "hol": ("draft_holidays",), "worker_add": ("draft_worker",), "worker_del": ("draft_worker",),
+    "hol": ("draft_holidays",), "hol_list": ("list_holidays",), "hol_del": ("draft_holidays",),
+    "worker_add": ("draft_worker",), "worker_del": ("draft_worker",),
     "sal_set": ("draft_worker_salary",), "payroll": ("payroll_summary",), "lang": ("change_language",),
     "guide": ("show_voice_guide",), "users": ("draft_manage_user",), "year": ("draft_year_rollover",),
     "sync": ("draft_debt_sync",),

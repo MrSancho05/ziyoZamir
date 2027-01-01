@@ -132,6 +132,42 @@ def parse_range(text: str, today: date) -> Optional[Tuple[date, date]]:
     return (start, end) if start <= end else None
 
 
+# ---------------- 📅 dam olish oralig'i: «gacha» / «dan ish» — o'sha kun ISH kuni ----------------
+_UNTIL = re.compile(r"(?:gacha|гача)$|^\s*-?\s*(?:gacha|гача)\b")
+_BEFORE_UNTIL = re.compile(r"\bдо\s+$")
+_INCLUSIVE = re.compile(r"\b(?:shu\s+(?:kun\w*\s+)?jumladan|шу\s+(?:кун\w*\s+)?жумладан|ham|ҳам|qo'shib|қўшиб)\b|"
+                        r"включительно")
+_RESUME_AFTER = re.compile(r"^\s*(?:-?\s*(?:dan|дан|da|да)\b)?\s*(?:boshlab\s+|бошлаб\s+)?(?:ishga|ишга|ishlay|ишлай|"
+                           r"(?:ish|иш)\b)(?!\s*(?:kuni\s+emas|куни\s+эмас|bo'lma|бўлма|yo'q|йўқ|emas|эмас))")
+_RESUME_BEFORE = re.compile(r"(?:ishga\s+(?:chiq\w*|qayt\w*)|ишга\s+(?:чиқ\w*|қайт\w*)|на\s+работу|выходим)"
+                            r"(?:\s+(?:kuni|sanasi|куни|санаси))?\s*[:—–-]?\s*$")
+
+
+def parse_holiday_range(text: str, today: date) -> Optional[Tuple[date, date]]:
+    """Dam olish kunlari: (birinchi dam kuni, OXIRGI dam kuni). «31-dekabrdan 4-yanvargacha» va «4-yanvardan ish» —
+    4-yanvar ish kuni (oxirgi dam 3-yanvar); «3-yanvargacha (shu jumladan)», «28–31 dekabr», «по 3 января» —
+    oxirgi sana ham dam. Bitta sana «...gacha» bilan bo'lsa, bugundan boshlanadi."""
+    r = parse_range(text, today)
+    if r is None:
+        return None
+    s = _norm(text, today)
+    found = [m for m in _ONE.finditer(s) if _dates(m.group(0), today)]
+    if not found:
+        return r
+    last = found[-1]
+    head, tail = s[:last.start()], s[last.end():]
+    resume = _RESUME_AFTER.match(tail) or _RESUME_BEFORE.search(head)
+    until = (_UNTIL.search(last.group(0)) or _UNTIL.match(tail) or _BEFORE_UNTIL.search(head)) \
+        and not _INCLUSIVE.search(s)
+    start, end = r
+    if not (resume or until):
+        return r
+    if start == end and len(found) == 1:
+        start = today
+    end -= timedelta(days=1)
+    return (start, end) if start <= end else None
+
+
 def parse_day(text: str, today: date, entry: bool = False) -> Optional[date]:
     """entry=True — yozuv sanasi: yilsiz «5-may» dekabrda aytilsa — kelasi emas, O'TGAN may (bo'lib o'tgan ish)."""
     r = parse_range(text, today)

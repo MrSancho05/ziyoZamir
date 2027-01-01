@@ -82,4 +82,7 @@ except Exception:                                                  # aiogram yo'
 
 def drop_zero_skipped(template: str, skipped: int) -> str:
     """Narxsiz tovar bo'lmasa «⛔ ... 0 ta» qatori umuman chiqmaydi."""
-    return template if skipped else "\n".join(ln for ln in template.split("\n") if not ln.startswith("⛔"))
+    if skipped:
+        return template
+    # UzsText saqlanadi — aks holda «{value:uzs}» formatlanmaydi (ValueError)
+    return type(template)("\n".join(ln for ln in template.split("\n") if not ln.startswith("⛔")))

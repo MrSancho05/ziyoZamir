@@ -321,22 +321,30 @@ _Namuna:_ «Behruz 21-dekabrda keldi»
 _Natija:_ «✅ Tasdiqlash» dan so'ng belgisi yoziladi.
 
 **3. 🌴 Dam kunlari**  
-_Namuna:_ «28-dekabrdan 31-dekabrgacha dam»  
-_Natija:_ Shu kunlar uchun ushlanma bo'lmaydi.
+_Namuna:_ «31-dekabrdan 4-yanvargacha dam olish kuni»  
+_Natija:_ 31.12 – 03.01 dam, 04.01 ish. Bot jim turadi, ushlanma yo'q.
 
-**4. ➕ Yangi ishchi**  
+**4. 📅 Dam kunlari ro'yxati**  
+_Namuna:_ «Dam olish kunlari ro'yxati»  
+_Natija:_ Belgilangan kunlar va ishga chiqish sanasi.
+
+**5. 🗑 Dam kunini bekor qilish**  
+_Namuna:_ «2-yanvar dam kunini bekor qil»  
+_Natija:_ «✅ Tasdiqlash» bosilsa, o'sha kun ish kuni bo'ladi.
+
+**6. ➕ Yangi ishchi**  
 _Namuna:_ «Yangi ishchi Behruz, oyligi 2 mln»  
 _Natija:_ Joriy oy jadvaliga qo'shiladi.
 
-**5. ➖ Ishchini chiqarish**  
+**7. ➖ Ishchini chiqarish**  
 _Namuna:_ «Sardorni ro'yxatdan o'chir»  
 _Natija:_ Joriy oydan chiqadi, eski oylar qoladi.
 
-**6. ✏️ Oylik maosh**  
+**8. ✏️ Oylik maosh**  
 _Namuna:_ «Behruz oyligini 2 500 000 qil»  
 _Natija:_ Joriy oy maoshi o'zgaradi.
 
-**7. 💵 Maosh hisobi**  
+**9. 💵 Maosh hisobi**  
 _Namuna:_ «Shu oy maosh hisobi»  
 _Natija:_ Kimga qancha berilishi chiqadi.
 
@@ -576,19 +584,23 @@ _Natija:_ Jami va turlari bo'yicha chiqadi.
 _Namuna:_ «Bugungi yo'qlamani ko'rsat»  
 _Natija:_ Kim keldi, kim kelmadi chiqadi.
 
-**2. 💵 Maosh hisobi**  
+**2. 📅 Dam kunlari ro'yxati**  
+_Namuna:_ «Dam olish kunlari ro'yxati»  
+_Natija:_ Belgilangan kunlar va ishga chiqish sanasi.
+
+**3. 💵 Maosh hisobi**  
 _Namuna:_ «Shu oy maosh hisobi»  
 _Natija:_ Kimga qancha berilishi chiqadi.
 
-**3. ➕ Yangi ishchi**  
+**4. ➕ Yangi ishchi**  
 _Namuna:_ «Yangi ishchi Behruz, oyligi 2 mln»  
 _Natija:_ Joriy oy jadvaliga qo'shiladi.
 
-**4. ➖ Ishchini chiqarish**  
+**5. ➖ Ishchini chiqarish**  
 _Namuna:_ «Sardorni ro'yxatdan o'chir»  
 _Natija:_ Joriy oydan chiqadi, eski oylar qoladi.
 
-**5. ✏️ Oylik maosh**  
+**6. ✏️ Oylik maosh**  
 _Namuna:_ «Behruz oyligini 2 500 000 qil»  
 _Natija:_ Joriy oy maoshi o'zgaradi.
 
@@ -865,18 +877,26 @@ _Namuna:_ «Behruz 21-dekabrda keldi»
 _Natija:_ «✅ Tasdiqlash» dan so'ng belgisi yoziladi.
 
 **3. 🌴 Dam kunlari**  
-_Namuna:_ «28-dekabrdan 31-dekabrgacha dam»  
-_Natija:_ Shu kunlar uchun ushlanma bo'lmaydi.
+_Namuna:_ «31-dekabrdan 4-yanvargacha dam olish kuni»  
+_Natija:_ 31.12 – 03.01 dam, 04.01 ish. Bot jim turadi, ushlanma yo'q.
 
-**4. ➕ Yangi ishchi**  
+**4. 📅 Dam kunlari ro'yxati**  
+_Namuna:_ «Dam olish kunlari ro'yxati»  
+_Natija:_ Belgilangan kunlar va ishga chiqish sanasi.
+
+**5. 🗑 Dam kunini bekor qilish**  
+_Namuna:_ «2-yanvar dam kunini bekor qil»  
+_Natija:_ «✅ Tasdiqlash» bosilsa, o'sha kun ish kuni bo'ladi.
+
+**6. ➕ Yangi ishchi**  
 _Namuna:_ «Yangi ishchi Behruz, oyligi 2 mln»  
 _Natija:_ Joriy oy jadvaliga qo'shiladi.
 
-**5. ➖ Ishchini chiqarish**  
+**7. ➖ Ishchini chiqarish**  
 _Namuna:_ «Sardorni ro'yxatdan o'chir»  
 _Natija:_ Joriy oydan chiqadi, eski oylar qoladi.
 
-**6. ✏️ Oylik maosh**  
+**8. ✏️ Oylik maosh**  
 _Namuna:_ «Behruz oyligini 2 500 000 qil»  
 _Natija:_ Joriy oy maoshi o'zgaradi.
 

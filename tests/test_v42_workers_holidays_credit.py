@@ -327,7 +327,7 @@ class Holidays(Base):
             self.row(r)[28], self.row(r)[29], self.row(r)[30], self.row(r)[31] = "-", "+", "-", "-"
             self.row(r)[16] = "-"                                                # 16-dekabr — oddiy kun
         a, c = self.agent(), W.actx(Role.STOREKEEPER)
-        run(a._w_holidays(c, start_date="28-dekabrdan 31-dekabrgacha dam kunlari"))
+        run(a._w_holidays(c, start_date="28-dekabrdan 31-dekabrgacha (shu jumladan) dam kunlari"))
         d = c.drafts[-1]
         self.assertEqual((d.kind, d.payload), ("holidays", {"start": "2026-12-28", "end": "2026-12-31"}))
         before = self.copy()

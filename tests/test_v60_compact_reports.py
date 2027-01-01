@@ -2,6 +2,7 @@
 import re
 import sys
 import unittest
+from unittest import mock
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +24,9 @@ class Base(MirrorWorld):
     def setUp(self):
         super().setUp()
         self.wh.today = self.agent.today = lambda: TODAY
+        today = mock.patch("app.handlers.pay_report._today", lambda settings=None: TODAY)   # sahifa / filtr tugmalari
+        today.start()
+        self.addCleanup(today.stop)
         self.t = get_texts("uz")
         self.agent._client = VA.FakeGemini()
         self.users = 200

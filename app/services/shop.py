@@ -171,8 +171,10 @@ class ShopService:
         self._sync_colors(ws, block, year, month)
         return ws, values, block
 
-    def _create_year_ws(self, year: int, month: int):
-        name = self.tab_name(year)
+    def _create_year_ws(self, year: int, month: int, title: str | None = None):
+        """Yangi yil: oldingi yil varag'ining NUSXASIDA oxirgi oy bloki (sarlavha, format, «Итог» formulasi) qoladi,
+        summalar va izohlar bo'sh. Manba varaqqa tegilmaydi. `title` — vaqtinchalik nom."""
+        name = title or self.tab_name(year)
         template = None
         for back in range(1, 6):
             template = self._find_ws(year - back)
@@ -191,10 +193,28 @@ class ShopService:
             new_ws.delete_rows(1, last.title_row - 1)       # oxirgi blokdan yuqoridagi hamma narsa
         block = find_shop_blocks(new_ws.get_all_values())[0]
         self._reset_block(new_ws, block, year, month)
-        block = find_shop_block(new_ws.get_all_values(), month)
+        values = new_ws.get_all_values()
+        block = find_shop_block(values, month)
+        self._scrub_copy(new_ws, values, block)
+        self._painted.discard((year, month))
+        self._marks.pop((year, month), None)
         self._paint_once(new_ws, block, year, month, reset=True)
         logger.info("Do'kon: yangi yil varag'i yaratildi: %s", name)
         return new_ws
+
+    def _scrub_copy(self, ws, values, block: ShopBlock) -> None:
+        """Yangi yil nusxasida o'tgan yil xarajatidan hech narsa qolmasin: kun qatorlaridagi qo'shimcha yozuvlar
+        (formula emas), «Итог» dan pastdagi qatorlar va katak izohlari."""
+        width = max(int(getattr(ws, "col_count", 0) or 0), 1)
+        ranges = [cell_ref(row, c) for row in block.day_rows.values()
+                  for c, v in enumerate(values[row - 1]) if c not in (0, block.amount_col) and str(v).strip()
+                  and not str(ws.row_values(row, value_render_option="FORMULA")[c]).startswith("=")]
+        if len(values) > block.total_row:
+            ranges.append(f"{cell_ref(block.total_row + 1, 0)}:{cell_ref(len(values), width - 1)}")
+        if ranges:
+            ws.batch_clear(ranges)
+        self._sheets.spreadsheet.batch_update({"requests": [{"updateCells": {
+            "range": {"sheetId": ws.id}, "fields": "note"}}]})
 
     def _append_month_block(self, ws, values, year: int, month: int):
         template = find_shop_blocks(values)[-1]

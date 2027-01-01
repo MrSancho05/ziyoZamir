@@ -32,6 +32,7 @@ from app.locales.texts import get_texts
 from app.models import DeficitItem
 from app.services.i18n_names import localize_product_name, localize_unit
 from app.services.notify import boss_muted
+from app.services.workdays import quiet_today
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +149,7 @@ class StockAlerts:
         low = {" ".join(p.name.split()).casefold() for p in catalog if p.is_low}
         recent = time.monotonic() - max(self._debounce * 2, 600.0)
         still = [p for p, _m in items if _key(p.name) in low and self._alerted.get(_key(p.name), -1e18) < recent]
-        if not still:
+        if not still or await quiet_today():       # 📅 dam kuni: tanqislar keyingi ish kuni hisobotida ko'rinadi
             return
         from app.services.notify import mute_boss
         with mute_boss(all(m for _p, m in items)):
@@ -219,7 +220,7 @@ class StockAlerts:
         hidden_n = sum(1 for p in catalog if is_critical(p) and _key(p.name) in hidden)
         catalog = [p for p in catalog if _key(p.name) not in hidden]
         affected = [p for p in catalog if _key(p.name) in wanted and is_critical(p)]
-        if not affected or test_muted():
+        if not affected or test_muted() or await quiet_today():     # 📅 dam kuni: PDF yuborilmaydi
             return 0
         now = time.monotonic()
         for p in affected:

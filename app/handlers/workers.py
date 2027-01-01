@@ -32,7 +32,7 @@ from app.services.attendance import LayoutError, TemplateMissingError
 from app.services.attendance_grid import MINUS, PLUS, is_markable_day
 from app.services.textfix import esc as escape
 from app.services.workers import Roster, WorkerError, clean_worker_name, similar_workers, suggest_salary
-from app.utils.date_text import parse_day, parse_range
+from app.utils.date_text import parse_day, parse_holiday_range
 from app.utils.dates import validate_not_future_date
 from app.utils.formatting import format_uzs
 
@@ -659,8 +659,9 @@ async def holidays_menu(callback: CallbackQuery, t: Dict[str, str], user: User, 
         return
     await callback.answer()
     await state.clear()
-    groups = ops.group_days(await attendance.holidays())[-10:]
-    lines = "\n".join(f"🔴 {ops.range_text(g[0], g[-1])}" for g in groups) or t["wk_hol_none"]
+    off = await attendance.holidays()
+    groups = ops.group_days(off)[-10:]
+    lines = ops.holiday_lines(t, off)
     rows = [[_b(f"🗑 {ops.range_text(g[0], g[-1])}", "holx", int(g[0].strftime("%Y%m%d")))] for g in groups]
     await _show(callback.message, t["wk_hol_menu"].format(list=lines),
                 _kb([_b(t["wk_btn_hol_add"], "holadd")], *rows, [up(t, "hol")]), True)
@@ -679,20 +680,21 @@ async def ask_holiday(callback: CallbackQuery, t: Dict[str, str], user: User, st
 
 @router.message(WkSt.holiday, F.text)
 async def take_holiday(message: Message, t: Dict[str, str], user: User, state: FSMContext,
-                       settings: Any = None) -> None:
+                       settings: Any = None, attendance: Any = None) -> None:
     if not can_mark(user):
         await state.clear()
         await _deny(message, t, "wk_att_denied")
         return
-    r = parse_range(message.text, _today(settings))
+    r = parse_holiday_range(message.text, _today(settings))
     problem = ops.holiday_problem(t, r)
     if problem:
         await message.answer(problem, reply_markup=_kb(_cancel_row(t)))
         return
     await state.clear()
     start, end = r
+    known = await attendance.holidays() if attendance is not None else []
     await _send_draft(message, t, user, "holidays", {"start": start.isoformat(), "end": end.isoformat()},
-                      ops.holiday_card(t, start, end))
+                      ops.holiday_card(t, start, end, known=known))
 
 
 @router.callback_query(WkCb.filter(F.a == "holx"))

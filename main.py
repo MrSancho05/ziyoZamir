@@ -11,7 +11,7 @@ from app.handlers import router
 from app.middlewares.access import AccessMiddleware
 from app.services import sheets_reconcile
 from app.services.access import check_admins_reachable
-from app.services import cache_bus
+from app.services import cache_bus, workdays
 from app.services.ai_agent import AIAgent
 from app.services.stock_alerts import DeficitTracker, StockAlerts
 from app.services.supplier_debts import SupplierDebtService
@@ -60,6 +60,8 @@ async def main() -> None:
     store = UserStore()
     attendance = AttendanceService(sheets, settings.attendance_tab_format, settings.deduct_excused,
                                    holidays=HolidayStore(db))
+    workdays.install(attendance, settings.timezone)        # 📅 dam kuni: fon xabarlari yuborilmaydi
+    deferred: set = set()                                  # ish kunigacha kutayotgan xabarlar
     report_log = ReportLog(db)
     pending = PendingReports(db)
     att_store = AttendanceStore(db)
@@ -261,6 +263,8 @@ async def main() -> None:
     async def _backup(now) -> None:                    # 💾 data/ — .gitignore da; faqat Admin chatiga
         from app.services import backup
         chats = [settings.backup_chat_id] if settings.backup_chat_id else sorted(settings.admin_ids)
+        if await workdays.is_non_working_day(now.date(), attendance):
+            chats = []                                 # 📅 dam kuni: nusxa olinadi, xabar yuborilmaydi
         await backup.run(bot, db, chats, settings.db_path.parent / "backups", now, settings.backup_keep)
 
     ops = OpsScheduler(
@@ -304,7 +308,15 @@ async def main() -> None:
 
     async def _sync_failed(text: str) -> None:
         from app.services.sync_health import alert_admins
-        await alert_admins(bot, repo, settings.admin_ids, text)
+
+        async def later() -> None:
+            while await workdays.quiet_today():              # 📅 dam kuni: ish kuni boshlanguncha kutiladi
+                await asyncio.sleep(900)
+            await alert_admins(bot, repo, settings.admin_ids, text)
+        if await workdays.quiet_today():
+            deferred.add(asyncio.create_task(later()))
+        else:
+            await later()
     mirror.on_failure = _sync_failed                   # 🔴 faqat Admin
 
     async def _catalog_then_sync() -> None:
@@ -313,6 +325,9 @@ async def main() -> None:
         await SheetSync(warehouse).run()
 
     async def _structure_jobs() -> None:
+        # 📅 «Davomat {yil}» / «Магазин {yil}»: yo'q bo'lsa yaratiladi, o'tgan yilniki yashiriladi (xato — logda)
+        from app.services import rollover
+        await rollover.ensure_year_books(attendance, shop, datetime.now(settings.timezone).year)
         try:                                         # 📦 kanonik 66 mahsulot (bir marta, kv bayrog'i)
             await migrate_catalog(warehouse, warehouse.registry, KV(db))
         except Exception:

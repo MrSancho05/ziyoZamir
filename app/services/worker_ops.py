@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from app.locales.texts import month_name
 from app.services.attendance_grid import EXCUSED, MINUS, PLUS
 from app.services.textfix import esc
+from app.services.workdays import return_day
 from app.services.workers import HolidayResult, MarkResult, Roster, SalaryResult
 from app.utils.formatting import format_uzs
 
@@ -95,9 +96,22 @@ def holiday_problem(t: Dict[str, str], r: Any) -> Optional[str]:
     return None
 
 
-def holiday_card(t: Dict[str, str], start: date, end: date, remove: bool = False) -> str:
+def holiday_card(t: Dict[str, str], start: date, end: date, remove: bool = False,
+                 known: Sequence[date] = ()) -> str:
     key = "wk_hol_card_rm" if remove else "wk_hol_card"
-    return t[key].format(range=range_text(start, end), n=(end - start).days + 1)
+    days = day_list(start, end)
+    shown = " · ".join(dmy(d) for d in days) if len(days) <= 14 else range_text(start, end)
+    return t[key].format(range=range_text(start, end), n=len(days), days=shown,
+                         back=dmy(return_day(end, set(known))))
+
+
+def holiday_lines(t: Dict[str, str], holidays: Sequence[date], since: Optional[date] = None,
+                  limit: int = 10) -> str:
+    """«🔴 31.12.2026 – 03.01.2027 · ishga: 04.01.2027» — e'lon qilingan oraliqlar (oxirgilari)."""
+    off = set(holidays)
+    groups = [g for g in group_days(holidays) if since is None or g[-1] >= since][-limit:]
+    return "\n".join(t["wk_hol_line"].format(range=range_text(g[0], g[-1]), back=dmy(return_day(g[-1], off)))
+                     for g in groups) or t["wk_hol_none"]
 
 
 async def apply_holidays(t: Dict[str, str], attendance, att_store, start: date, end: date, by: Optional[int],
@@ -112,7 +126,8 @@ async def apply_holidays(t: Dict[str, str], attendance, att_store, start: date, 
             await att_store.clear_days(res.days)
         except Exception:
             logger.exception("Dam kunlari belgilarini bazadan tozalab bo'lmadi")
-    out = t["wk_hol_done"].format(range=range_text(start, end), cleared=res.cleared)
+    out = t["wk_hol_done"].format(range=range_text(start, end), cleared=res.cleared,
+                                  back=dmy(return_day(end, set(await attendance.holidays()))))
     if res.pending:
         lang = t.get("lang_code", "uz")
         out += "\n" + t["wk_hol_pending"].format(months=", ".join(f"{month_name(lang, m)} {y}" for y, m in res.pending))

@@ -9,6 +9,7 @@ from app.keyboards.inline import attendance_start_kb
 from app.services.attendance import AttendanceService
 from app.services.attendance_grid import is_workday
 from app.services.notify import deliver_once, staff_recipients
+from app.services.workdays import is_non_working_day
 from app.storage.report_log import ReportLog
 from app.storage.users import UserRepository
 
@@ -18,7 +19,7 @@ RETRY_AFTER = timedelta(minutes=10)
 
 
 class ReportScheduler:
-    """Yo'qlama eslatmasi: har ish kuni (dushanba–juma; yakshanba dam olish) soat `reminder_at` da (13:30)
+    """Yo'qlama eslatmasi: har ish kuni (dushanba–juma; yakshanba va 📅 rasmiy dam kunlari — jim) soat `reminder_at` da (13:30)
     BARCHA admin va sklad nazoratchilariga, agar bugungi yo'qlama hali olinmagan bo'lsa. Xabarda Bossga
     hisobot ketadigan muddat (`deadline_at`, 14:30) aniq yoziladi. Eslatma muddatgacha yuboriladi; kimgadir
     yetib bormasa, faqat shu odamga qayta uriniladi.
@@ -49,7 +50,7 @@ class ReportScheduler:
             await asyncio.sleep(60)
 
     async def _reminder(self, now: datetime) -> None:
-        if now.weekday() == 6 or not is_workday(now.date()):       # yakshanba — dam olish
+        if not is_workday(now.date()):                             # shanba / yakshanba
             return
         if not (self._reminder_at <= now.time() < self._deadline_at):
             return
@@ -60,7 +61,7 @@ class ReportScheduler:
             return
 
         try:
-            if await self._attendance.is_holiday(now.date()):          # 📅 rasmiy dam kuni
+            if await is_non_working_day(now.date(), self._attendance):  # 📅 rasmiy dam kuni
                 return
             recorded = await self._attendance.is_day_recorded(now.date())
         except Exception:

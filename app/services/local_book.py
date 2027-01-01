@@ -535,9 +535,13 @@ class LocalBook:
         self.tabs[int(p["sheetId"])] = Tab(self, p["sheetId"], p["title"], g.get("rowCount", 1000), g.get("columnCount", 26))
         self.engine.reset()
 
+    def _rq_deleteSheet(self, b: Dict[str, Any]) -> None:
+        self.tabs.pop(self._tab(b.get("sheetId")).id, None)
+        self.engine.reset()
+
     def _rq_duplicateSheet(self, b: Dict[str, Any]) -> None:
         t = self._tab(b["sourceSheetId"]).clone(self)
-        t.id, t.title, t.tables, t.hidden = int(b["newSheetId"]), b["newSheetName"], [], False
+        t.id, t.title, t.tables, t.hidden = int(b.get("newSheetId") or self._free_id()), b["newSheetName"], [], False
         self.tabs[t.id] = t
         self.engine.reset()
 

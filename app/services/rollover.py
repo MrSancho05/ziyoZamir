@@ -443,6 +443,98 @@ def _carry_debts_sync(debts, new: int, balances: Sequence[Any]) -> int:
         debts._year_override = None
 
 
+async def send_annual_report(wh, year: int, bot, repo, flows=None, shop=None) -> int:
+    """📄 {year-1} yillik hisoboti Boss ga (Admin nusxasi bilan) — bir marta (varaqdagi belgi)."""
+    old, step = year - 1, STEP.format(year=year, step="report")
+    if bot is None or repo is None or step in await wh._sheets.run(_meta_keys, wh):
+        return 0
+    try:
+        s = await year_summary(wh, old, flows=flows, shop=shop, debts=getattr(wh, "debts", None),
+                               today=date(old, 12, 31))
+        from app.services.boss_reports import send_to_bosses
+        from app.services.notify import report_scope
+        with report_scope():                        # 📄 yillik hisobot — 🔕 Test rejimida ham
+            sent = await send_to_bosses(
+                bot, repo, lambda t, lang: t["yr_caption"].format(year=old),
+                document=lambda t, lang: (annual_pdf(t, s, getattr(wh, "_tz", None)),
+                                          t["yr_file"].format(year=old), ""))
+        await wh._sheets.run(_mark, wh, step)
+        return sent
+    except Exception:
+        logger.exception("Yillik hisobotni yuborib bo'lmadi")
+        return 0
+
+
+# ---------------- 📅 «Davomat {yil}» va «Магазин {yil}» ----------------
+def _find(ss, title: str):
+    try:
+        return ss.worksheet(title)
+    except WorksheetNotFound:
+        return None
+
+
+def _roll_book_sync(book, sheets, year: int) -> None:
+    """Bitta kitob (yo'qlama yoki do'kon): yangi yil varag'i yaratiladi (ishchilar / tuzilma saqlanadi, belgilar va
+    summalar bo'sh), o'tgan yilniki FAQAT yashiriladi. Takror ishga tushirish xavfsiz: varaq vaqtinchalik nom bilan
+    tayyorlanib, oxirida qayta nomlanadi; yashirish bir marta (qo'lda ochib qo'yilsa, qayta yashirilmaydi)."""
+    ss = sheets.spreadsheet
+    name, old = book.tab_name(year), book.tab_name(year - 1)
+    if name == old:
+        return                                              # varaq nomida yil yo'q — almashtiriladigan narsa yo'q
+    if _find(ss, name) is None:
+        if not any(_find(ss, book.tab_name(year - back)) for back in range(1, 6)):
+            return
+        draft = f"{name} (tayyorlanmoqda)"
+        leftover = _find(ss, draft)
+        if leftover is not None:                            # oldingi urinishdan qolgan chala nusxa (o'zimizniki)
+            ss.batch_update({"requests": [{"deleteSheet": {"sheetId": leftover.id}}]})
+            sheets.forget_titles()
+        ws = book._create_year_ws(year, 1, title=draft)
+        ss.batch_update({"requests": [{"updateSheetProperties": {
+            "properties": {"sheetId": ws.id, "title": name, "hidden": False}, "fields": "title,hidden"}}]})
+        sheets.forget_titles()
+        logger.info("📅 «%s» yaratildi", name)
+    marker = f"zz_rollover_books_{year}_{ss.worksheet(name).id}"
+    meta = ss.fetch_sheet_metadata(params={"fields": "developerMetadata(metadataKey)"})
+    if marker in {m.get("metadataKey") for m in meta.get("developerMetadata", []) or []}:
+        return
+    previous = _find(ss, old)
+    if previous is None:
+        return
+    ss.batch_update({"requests": [
+        {"updateSheetProperties": {"properties": {"sheetId": previous.id, "hidden": True}, "fields": "hidden"}},
+        {"createDeveloperMetadata": {"developerMetadata": {
+            "metadataKey": marker, "metadataValue": date.today().isoformat(), "location": {"spreadsheet": True},
+            "visibility": "DOCUMENT"}}}]})
+    sheets.forget_titles()
+    logger.info("📅 «%s» yashirildi (ma'lumot saqlandi)", old)
+
+
+async def ensure_year_books(attendance, shop, year: int) -> bool:
+    """Yo'qlama va do'kon varaqlarini {year} yilga o'tkazadi. Xato (Google API) — logga, False (qayta uriniladi)."""
+    import contextlib
+    books = [b for b in (attendance, shop) if hasattr(b, "_create_year_ws")]
+    if not books:
+        return True
+    sheets = books[0]._sheets
+    ok = True
+    try:
+        async with (sheets.direct() if hasattr(sheets, "direct") else contextlib.nullcontext()):
+            for book in books:
+                try:
+                    run = getattr(book, "_run", None) or book._sheets.run       # yo'qlama: dam kunlari yuklanadi
+                    await run(_roll_book_sync, book, book._sheets, year)
+                except Exception:
+                    ok = False
+                    logger.exception("📅 «%s» ni yaratib / eskisini yashirib bo'lmadi", book.tab_name(year))
+    except Exception:
+        ok = False
+        logger.exception("📅 Yangi yil varaqlari: Google Sheets bilan ishlab bo'lmadi")
+    from app.services import cache_bus
+    cache_bus.invalidate_all()
+    return ok
+
+
 async def rollover_new_year(wh, year: int, bot=None, repo=None, flows=None, shop=None) -> RolloverPlan:
     """Asosiy kirish nuqtasi (jobs.py — 1-yanvar 00:05; Admin — tasdiqlash kartasi orqali). Yangi varaqlar Google
     Sheets ning o'zida ochiladi (SQLite navbati avval bo'shatiladi), oxirida lokal nusxa to'liq yangilanadi."""
@@ -462,22 +554,10 @@ async def _rollover(wh, year: int, bot=None, repo=None, flows=None, shop=None) -
     keys = await wh._sheets.run(_meta_keys, wh)
     debts = getattr(wh, "debts", None)
     # 1) 📄 yillik hisobot — varaqlar o'zgarishidan OLDIN (eski yil to'liq)
-    step = STEP.format(year=new, step="report")
-    if bot is not None and repo is not None and step not in keys:
-        try:
-            s = await year_summary(wh, old, flows=flows, shop=shop, debts=debts, today=date(old, 12, 31))
-            from app.services.boss_reports import send_to_bosses
-            from app.services.notify import report_scope
-            with report_scope():                    # 📄 yillik hisobot — 🔕 Test rejimida ham
-                p.report_sent = await send_to_bosses(
-                    bot, repo, lambda t, lang: t["yr_caption"].format(year=old),
-                    document=lambda t, lang: (annual_pdf(t, s, getattr(wh, "_tz", None)),
-                                              t["yr_file"].format(year=old), ""))
-            await wh._sheets.run(_mark, wh, step)
-        except Exception:
-            logger.exception("Yillik hisobotni yuborib bo'lmadi")
+    sent = await send_annual_report(wh, new, bot, repo, flows, shop)
     # 2-3) varaqlar
     p = await wh._sheets.run(_apply_sheets_sync, wh, new)
+    p.report_sent = sent
     # 4) qarzlar
     step = STEP.format(year=new, step="debts")
     if debts is not None and step not in keys:

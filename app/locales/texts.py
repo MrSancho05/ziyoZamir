@@ -3198,16 +3198,22 @@ _V42_TEXTS = {
         "wk_hol_none": "Hozircha e'lon qilingan dam kuni yo'q.",
         "wk_btn_hol_add": "➕ Dam kuni qo'shish",
         "wk_hol_ask": ("📅 Sana yoki oraliqni yozing:\n• <code>28.12.2026</code>\n• <code>28.12.2026 - 31.12.2026</code>\n"
-                       "• «28-dekabrdan 31-dekabrgacha»"),
+                       "• «31-dekabrdan 4-yanvargacha» (4-yanvar — ish kuni)"),
         "wk_hol_bad": ("⚠️ Sanani tushunmadim. Masalan: <code>28.12.2026</code> yoki "
                        "<code>28.12.2026 - 31.12.2026</code> (ko'pi bilan {max} kun)."),
         "wk_hol_sunday": "⚠️ {range} — faqat yakshanba, u shundoq ham dam olish kuni.",
-        "wk_hol_card": ("📅 <b>Rasmiy dam kunlari</b>\n\nSana: <b>{range}</b> ({n} kun)\n\n"
+        "wk_hol_line": "🔴 {range} · ishga: {back}",
+        "wk_hol_view": ("📅 <b>Dam kunlari</b>\n\n{list}\n\n"
+                        "🔕 Dam kunlari va yakshanba bot o'zidan hech kimga xabar yubormaydi."),
+        "wk_hol_card": ("📅 <b>Rasmiy dam kunlari</b>\n\nSana: <b>{range}</b> ({n} kun)\n{days}\n"
+                        "🏢 Ishga chiqish: <b>{back}</b>\n\n"
                         "• jadvaldagi shu kun ustunlari qizil bo'ladi\n• shu kunlardagi + / - / S belgilar tozalanadi\n"
-                        "• hech kimning oyligidan ushlanmaydi"),
+                        "• hech kimning oyligidan ushlanmaydi\n"
+                        "• 🔕 shu kunlari bot o'zidan hech kimga xabar yubormaydi"),
         "wk_hol_card_rm": ("📅 <b>Dam kunini bekor qilish</b>\n\nSana: <b>{range}</b>\n\nBu kunlar yana ish kuni bo'ladi. "
                            "Oldin tozalangan belgilar qaytmaydi — yo'qlamani qayta belgilang."),
-        "wk_hol_done": ("📅 Dam kunlari belgilandi: <b>{range}</b>\n🧹 Tozalangan belgilar: {cleared} ta. "
+        "wk_hol_done": ("📅 Dam kunlari belgilandi: <b>{range}</b>\n🏢 Ishga chiqish: <b>{back}</b>\n"
+                        "🔕 Dam kunlari eslatma va hisobot yuborilmaydi.\n🧹 Tozalangan belgilar: {cleared} ta. "
                         "Bu kunlar uchun oylikdan ushlanmaydi."),
         "wk_hol_pending": "🗓 {months} jadvali hali ochilmagan — ochilganda bu kunlar o'zi qizil bo'ladi.",
         "wk_hol_removed": "📅 Dam kunlari bekor qilindi: <b>{range}</b> ({n} kun).",
@@ -3264,16 +3270,22 @@ _V42_TEXTS = {
         "wk_hol_none": "Объявленных выходных пока нет.",
         "wk_btn_hol_add": "➕ Добавить выходной",
         "wk_hol_ask": ("📅 Напишите дату или период:\n• <code>28.12.2026</code>\n• <code>28.12.2026 - 31.12.2026</code>\n"
-                       "• «с 28 по 31 декабря»"),
+                       "• «с 31 декабря по 3 января» (4 января — на работу)"),
         "wk_hol_bad": ("⚠️ Не понял дату. Например: <code>28.12.2026</code> или "
                        "<code>28.12.2026 - 31.12.2026</code> (не более {max} дней)."),
         "wk_hol_sunday": "⚠️ {range} — только воскресенье, это и так выходной.",
-        "wk_hol_card": ("📅 <b>Официальные выходные</b>\n\nДата: <b>{range}</b> ({n} дн.)\n\n"
+        "wk_hol_line": "🔴 {range} · на работу: {back}",
+        "wk_hol_view": ("📅 <b>Выходные дни</b>\n\n{list}\n\n"
+                        "🔕 В выходные и по воскресеньям бот сам никому не пишет."),
+        "wk_hol_card": ("📅 <b>Официальные выходные</b>\n\nДата: <b>{range}</b> ({n} дн.)\n{days}\n"
+                        "🏢 На работу: <b>{back}</b>\n\n"
                         "• столбцы этих дней станут красными\n• отметки + / - / S за эти дни будут очищены\n"
-                        "• удержаний из оклада не будет"),
+                        "• удержаний из оклада не будет"
+                        "\n• 🔕 в эти дни бот сам никому не пишет"),
         "wk_hol_card_rm": ("📅 <b>Отменить выходной</b>\n\nДата: <b>{range}</b>\n\nЭти дни снова станут рабочими. "
                            "Ранее очищенные отметки не вернутся — отметьте посещаемость заново."),
-        "wk_hol_done": ("📅 Выходные отмечены: <b>{range}</b>\n🧹 Очищено отметок: {cleared}. "
+        "wk_hol_done": ("📅 Выходные отмечены: <b>{range}</b>\n🏢 На работу: <b>{back}</b>\n"
+                        "🔕 В выходные напоминания и отчёты не отправляются.\n🧹 Очищено отметок: {cleared}. "
                         "За эти дни удержаний не будет."),
         "wk_hol_pending": "🗓 {months}: таблица ещё не создана — при создании эти дни станут красными автоматически.",
         "wk_hol_removed": "📅 Выходные отменены: <b>{range}</b> ({n} дн.).",

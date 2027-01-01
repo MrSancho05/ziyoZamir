@@ -392,13 +392,13 @@ class AddWorker(unittest.TestCase):
 
     def test_full_button_flow(self):
         svc, ws = service()
-        boss, st = user(Role.BOSS), fsm()
-        m = Msg(T["btn_workers"])
-        run(wk.open_menu(m, T, boss, st, attendance=svc, settings=settings(), lang="uz"))
-        self.assertIn("Бехруз", m.answers[-1].text)
-        labels = [b.text for b in buttons(m.answers[-1].kb)]
-        self.assertEqual(labels[:2], [T["wk_btn_add"], T["wk_btn_remove"]])
         with FixedToday():
+            boss, st = user(Role.BOSS), fsm()
+            m = Msg(T["btn_workers"])
+            run(wk.open_menu(m, T, boss, st, attendance=svc, settings=settings(), lang="uz"))
+            self.assertIn("Бехруз", m.answers[-1].text)
+            labels = [b.text for b in buttons(m.answers[-1].kb)]
+            self.assertEqual(labels[:2], [T["wk_btn_add"], T["wk_btn_remove"]])
             cb = Cb()
             run(wk.start_add(cb, T, boss, st))
             self.assertEqual(cb.message.answers[-1].text, T["wk_ask_name"])
@@ -441,27 +441,28 @@ class Similar(unittest.TestCase):
         self.assertEqual(similar_workers("Olim", names), [])
 
     def test_handler_asks_confirmation(self):
-        svc, ws = service()
-        boss = user(Role.STOREKEEPER)
-        for raw, existing in (("Behruz", "Бехруз"), ("ali", "Ali"), ("Sanjar", "Санжар")):
+        with FixedToday():
+            svc, ws = service()
+            boss = user(Role.STOREKEEPER)
+            for raw, existing in (("Behruz", "Бехруз"), ("ali", "Ali"), ("Sanjar", "Санжар")):
+                st = fsm()
+                run(st.set_state(wk.WkSt.name))
+                m = Msg(raw)
+                run(wk.take_name(m, T, boss, st, attendance=svc, settings=settings()))
+                self.assertEqual(m.answers[-1].text, T["wk_similar"].format(existing_name=existing))
+                self.assertEqual([b.text for b in buttons(m.answers[-1].kb)],
+                                 [T["wk_btn_same"], T["wk_btn_force"], T["wk_btn_cancel"]])
+                self.assertEqual(run(st.get_state()), wk.WkSt.similar.state)
+            cb = Cb()                                                    # ✅ Ha, bu eski ishchi — bekor
+            run(wk.same_worker(cb, T, st))
+            self.assertIsNone(run(st.get_state()))
             st = fsm()
             run(st.set_state(wk.WkSt.name))
-            m = Msg(raw)
-            run(wk.take_name(m, T, boss, st, attendance=svc, settings=settings()))
-            self.assertEqual(m.answers[-1].text, T["wk_similar"].format(existing_name=existing))
-            self.assertEqual([b.text for b in buttons(m.answers[-1].kb)],
-                             [T["wk_btn_same"], T["wk_btn_force"], T["wk_btn_cancel"]])
-            self.assertEqual(run(st.get_state()), wk.WkSt.similar.state)
-        cb = Cb()                                                    # ✅ Ha, bu eski ishchi — bekor
-        run(wk.same_worker(cb, T, st))
-        self.assertIsNone(run(st.get_state()))
-        st = fsm()
-        run(st.set_state(wk.WkSt.name))
-        run(wk.take_name(Msg("Behruz"), T, boss, st, attendance=svc, settings=settings()))
-        cb = Cb()                                                    # ➕ baribir — maosh bosqichiga
-        run(wk.force_new(cb, T, boss, st))
-        self.assertEqual(run(st.get_state()), wk.WkSt.salary.state)
-        self.assertEqual(len(ws.cells), 14)                          # hali hech narsa yozilmadi
+            run(wk.take_name(Msg("Behruz"), T, boss, st, attendance=svc, settings=settings()))
+            cb = Cb()                                                    # ➕ baribir — maosh bosqichiga
+            run(wk.force_new(cb, T, boss, st))
+            self.assertEqual(run(st.get_state()), wk.WkSt.salary.state)
+            self.assertEqual(len(ws.cells), 14)                          # hali hech narsa yozilmadi
 
     def test_ai_similar_requires_force(self):
         svc, _ = service()

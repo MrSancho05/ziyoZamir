@@ -275,6 +275,7 @@ class T3Hints(V42.Base):
     def ask(self, text, *steps, role=Role.ADMIN, lang="uz"):
         agent = AA.AIAgent("", "fake", ZoneInfo("Asia/Tashkent"), client=Gem(*steps), attendance=self.svc)
         AA.COOLDOWN = 0
+        agent.today = lambda: V42.W.TODAY             # test dekabr varag'ida — haqiqiy kalendarga bog'liq emas
         return run(agent.ask(1, role, lang, text=text))
 
     def test_clear_command_has_no_coaching(self):

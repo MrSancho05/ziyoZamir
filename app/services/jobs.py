@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import logging
 from datetime import date, datetime, time, timedelta
 from typing import Any, Awaitable, Callable
@@ -14,7 +15,6 @@ from app.keyboards.warehouse import flows_reminder_kb, unpriced_reminder_kb
 from app.locales.texts import TEXTS, get_texts, month_name
 from app.services.access import safe_send
 from app.services.attendance import AttendanceService
-from app.services.attendance_grid import is_markable_day
 from app.services.boss_reports import (
     attendance_day_text,
     format_flows_daily,
@@ -45,6 +45,7 @@ from app.services.notify import deliver_once, staff_recipients
 from app.services.reports.pdf import build_text_pdf
 from app.services.shop import ShopService
 from app.services.warehouse import WarehouseService
+from app.services.workdays import is_non_working_day
 from app.services.worker_notify import notify_workers
 from app.storage.attendance_store import AttendanceStore
 from app.storage.pending import PendingReport, PendingReports
@@ -58,6 +59,16 @@ logger = logging.getLogger(__name__)
 FOOD_REPORT_AT = time(21, 0)          # 🥗 oylik oziq-ovqat PDF (oy oxirgi kuni, Asia/Tashkent)
 RETRY_AFTER = timedelta(minutes=10)
 _CMP_LABEL = {"weekly": "cmp_label_week", "monthly": "cmp_label_month", "yearly": "cmp_label_year"}
+
+
+def workdays_only(job):
+    """📅 Dam olish kuni (yakshanba yoki rasmiy dam) vazifa umuman ishlamaydi: hech kimga xabar ketmaydi."""
+    @functools.wraps(job)
+    async def guarded(self, now: datetime) -> None:
+        if await is_non_working_day(now.date(), self._attendance):
+            return
+        await job(self, now)
+    return guarded
 
 
 class OpsScheduler:
@@ -77,7 +88,8 @@ class OpsScheduler:
     - 20:00 (dushanba–shanba): kunlik ijroiya xulosasi — do'kon + davomat + ombor (📄 Batafsil, 📊 Dashboard);
     - shanba 20:30: BITTA haftalik yig'ma hisobot (do'kon + ombor + davomat), oy oxiri 20:30: oylik (+ PDF);
     - yillik hisobotlar (do'kon xarajati, kirim/chiqim) oldingi yil bilan taqqoslanadi;
-    - yakshanba: hech qanday eslatma, muddat yoki "kiritilmagan" ogohlantirishi yuborilmaydi.
+    - yakshanba va 📅 rasmiy dam kunlari: HECH KIMGA hech qanday avtomatik xabar yuborilmaydi (`workdays_only`);
+      haftalik / oylik hisobot va yillik xabar birinchi ish kunida boradi.
 
     Har daqiqa tekshiradi. Bajarilganlar bazada (ReportLog) belgilanadi: qayta ishga tushirishda
     ikki marta yuborilmaydi, kechikkan vazifa ish vaqti ichida keyinroq bajariladi."""
@@ -153,6 +165,7 @@ class OpsScheduler:
         if done is not False:
             await self._log.mark_sent(kind, key)
 
+    @workdays_only
     async def _evening_checkin(self, now: datetime) -> None:
         """🕕 18:00: FAQAT sklad nazoratchilariga bitta savol (yakshanba va 📅 dam kunlarida — yo'q)."""
         if self._checkin_at is None:
@@ -160,8 +173,6 @@ class OpsScheduler:
 
         async def job() -> bool:
             today = now.date()
-            if today.weekday() == 6 or await self._attendance.is_holiday(today):
-                return True
             from app.handlers.quick import checkin_kb, checkin_text
             n = sum(await self._wh.day_counts(today))
             keepers = [u for u in await self._repo.list_by_role(Role.STOREKEEPER) if getattr(u, "is_active", True)]
@@ -184,6 +195,7 @@ class OpsScheduler:
                                     lambda t, lang: t[key].format(date=day.strftime("%d.%m.%Y")))
 
     # ---------------- 30 daqiqalik avto-yuborish ----------------
+    @workdays_only
     async def _auto_send(self, now: datetime) -> None:
         cutoff = int(now.timestamp()) - self._auto_minutes * 60
         for item in await self._pending.due(cutoff, kinds=("shop",)):
@@ -225,13 +237,12 @@ class OpsScheduler:
                                                          date=day))
 
     # ---------------- yo'qlama: belgilangan vaqtda BIR martalik avto-yuborish ----------------
+    @workdays_only
     async def _attendance_auto_send(self, now: datetime) -> None:
         """Mas'ul xodim yo'qlamani bossga yubormagan bo'lsa, belgilangan vaqtda kuniga bir marta yuboradi.
         Qo'lda yoki avtomatik yuborilgan bo'lsa, qayta yubormaydi. Keyingi tahrirlar ham yuborilmaydi."""
         async def job() -> bool:
             day = now.date()
-            if not is_markable_day(day):                       # yakshanba
-                return True
             data = await self._attendance.peek_day(day)
             if data is None or all(m is None for m in data[1]):
                 return True                                     # yo'qlama olinmagan: 14:30 ogohlantirishi bor
@@ -258,10 +269,11 @@ class OpsScheduler:
         await self._daily("att_auto_send", now, self._att_send_at, job)
 
     # ---------------- do'kon xarajati: eslatma va ogohlantirish ----------------
+    @workdays_only
     async def _shop_reminder(self, now: datetime) -> None:
         async def job() -> bool:
             today = now.date()
-            if today.weekday() == 6 or await self._shop.is_entered(today):
+            if await self._shop.is_entered(today):
                 return True
             return await deliver_once(
                 self._bot, self._log, await self._staff(), "shop_reminder_to", today.isoformat(),
@@ -270,10 +282,11 @@ class OpsScheduler:
                 markup=shop_enter_kb)
         await self._daily("shop_reminder", now, self._shop_reminder_at, job, end=self._shop_deadline_at)
 
+    @workdays_only
     async def _shop_deadline(self, now: datetime) -> None:
         async def job() -> bool:
             today = now.date()
-            if today.weekday() == 6 or await self._shop.is_entered(today):
+            if await self._shop.is_entered(today):
                 return True
             key = today.isoformat()
             if not await self._log.was_sent("shop_deadline_boss", key):
@@ -287,11 +300,11 @@ class OpsScheduler:
         await self._daily("shop_deadline", now, self._shop_deadline_at, job)
 
     # ---------------- yo'qlama: 14:30 ogohlantirish ----------------
+    @workdays_only
     async def _attendance_deadline(self, now: datetime) -> None:
         async def job() -> bool:
             today = now.date()
-            if (today.weekday() >= 5 or await self._attendance.is_holiday(today)       # shanba ixtiyoriy, 📅 dam kuni
-                    or await self._attendance.is_day_recorded(today)):
+            if today.weekday() == 5 or await self._attendance.is_day_recorded(today):    # shanba ixtiyoriy
                 return True
             key = today.isoformat()
             if not await self._log.was_sent("att_deadline_boss", key):
@@ -305,13 +318,12 @@ class OpsScheduler:
         await self._daily("att_deadline", now, self._att_deadline_at, job)
 
     # ---------------- kirim / chiqim ----------------
+    @workdays_only
     async def _flows_reminder(self, now: datetime) -> None:
-        """17:30 (dushanba–shanba): bugun kirim/chiqim yo'q YOKI narxi kiritilmagan tovar bo'lsa — eslatma.
+        """17:30 (ish kunlari): bugun kirim/chiqim yo'q YOKI narxi kiritilmagan tovar bo'lsa — eslatma.
         Hammasi joyida bo'lsa, ortiqcha xabar yuborilmaydi."""
         async def job() -> bool:
             today = now.date()
-            if today.weekday() == 6:
-                return True
             n_in, n_out = await self._wh.day_counts(today)
             unpriced = len(await self._wh.unpriced())
             if n_in + n_out > 0 and unpriced == 0:
@@ -346,11 +358,10 @@ class OpsScheduler:
                                     markup=lambda t, lang: report_toggle_kb(t, "fd", key),
                                     dedup_key=f"flows_daily:{key}", via="scheduler")
 
+    @workdays_only
     async def _flows_daily(self, now: datetime) -> None:
         async def job() -> bool:
             today = now.date()
-            if today.weekday() == 6:
-                return True
             deltas = await self._flows.preview(today)
             await self._warn_missing_sheets(deltas)
             found = [d for d in deltas.values() if d.sheet_found]
@@ -374,11 +385,10 @@ class OpsScheduler:
             return True
         await self._daily("flows_daily", now, self._flows_at, job, end=self._activity_at)
 
+    @workdays_only
     async def _activity_check(self, now: datetime) -> None:
         async def job() -> bool:
             today = now.date()
-            if today.weekday() == 6:
-                return True
             deltas = await self._flows.commit(today)           # kunni yopadi
             found = [d for d in deltas.values() if d.sheet_found]
             if not found or not any(d.baseline for d in found):
@@ -434,28 +444,44 @@ class OpsScheduler:
             return t[f"{prefix}_monthly_title"].format(month=month_name(lang, p.end.month), year=p.end.year)
         return t[f"{prefix}_yearly_title"].format(year=p.end.year)
 
+    async def _off_days_before(self, day: date) -> list[date]:
+        """`day` dan oldingi ketma-ket dam kunlari (eskisi birinchi)."""
+        out: list[date] = []
+        prev = day - timedelta(days=1)
+        while len(out) < 62 and await is_non_working_day(prev, self._attendance):
+            out.append(prev)
+            prev -= timedelta(days=1)
+        return out[::-1]
+
     # ---------------- 🥗 oy oxirgi kuni 21:00 — oylik oziq-ovqat qarzi PDF Bossga ----------------
+    @workdays_only
     async def _food_monthly(self, now: datetime) -> None:
         from app.services.food_report import is_last_day
         from app.services.store_report import send_month_report
         debts = getattr(self._wh, "debts", None)
-        if debts is None or not is_last_day(now.date()):
+        if debts is None:
             return
+        today = now.date()
+        due = today if is_last_day(today) else today.replace(day=1) - timedelta(days=1)
+        if due != today and ((today - due).days > 15 or await self._log.was_sent("food_month", due.isoformat())
+                             or not await is_non_working_day(due, self._attendance)):
+            return                               # faqat oy oxiri dam kuniga to'g'ri kelgan hisobot kechiktiriladi
 
         async def job() -> bool:                 # 📑 har bir do'kon + 🥗 Oziq-ovqat — bitta PDF
-            await send_month_report(self._bot, self._repo, debts, now.year, now.month, self._tz)
+            await send_month_report(self._bot, self._repo, debts, due.year, due.month, self._tz)
+            if due != today:
+                await self._log.mark_sent("food_month", due.isoformat())
             return True
-        await self._daily("food_month", now, FOOD_REPORT_AT, job)
+        await self._daily("food_month" if due == today else "food_month_late", now, FOOD_REPORT_AT, job)
 
     # ---------------- 📋 20:00 kunlik ijroiya xulosasi (dushanba–shanba) ----------------
+    @workdays_only
     async def _exec_summary(self, now: datetime) -> None:
         async def job() -> bool:
             from app.keyboards.inline import exec_report_kb
             from app.services import boss_ledger
             today = now.date()
             key = today.isoformat()
-            if today.weekday() == 6 and not await boss_ledger.pending(key):   # yakshanba — faqat yozuv bo'lsa
-                return True
             data = await self._collect_exec_day(today)
             if len(data.errors) >= 3 and not data.ledger:
                 raise RuntimeError("ijroiya xulosasi: hech bir bo'limni o'qib bo'lmadi")   # 10 daqiqadan keyin qayta
@@ -470,6 +496,8 @@ class OpsScheduler:
                                              dedup_key=f"evening:{key}", via="scheduler")
             if delivered:
                 closed = await boss_ledger.close_day(key, via="evening")
+                for off in await self._off_days_before(today):
+                    closed += await boss_ledger.close_day(off.isoformat(), via="evening")
                 logger.info("Kechki hisobot yuborildi (%s), bosslar: %d, yozuvlar: %d (yangi: %d)",
                             key, delivered, n, closed)
             elif await boss_ledger.was_sent(f"evening:{key}"):
@@ -524,8 +552,10 @@ class OpsScheduler:
         await self._collect_extras(d, day, day)
         try:                                               # 📒 bot yozuvlari (🔕 «Bossga yuborilmasin» — chiqmaydi)
             from app.services import boss_ledger
-            d.ledger = [e for e in await boss_ledger.entries(day.isoformat())
-                        if e.get("status") in (boss_ledger.STATUS_PENDING, boss_ledger.STATUS_SENT)]
+            d.ledger = [e for off in await self._off_days_before(day)      # dam kunlari yozilib, yuborilmaganlari
+                        for e in await boss_ledger.pending(off.isoformat())]
+            d.ledger += [e for e in await boss_ledger.entries(day.isoformat())
+                         if e.get("status") in (boss_ledger.STATUS_PENDING, boss_ledger.STATUS_SENT)]
         except Exception:
             logger.exception("Kechki hisobot: yozuvlar daftarini o'qib bo'lmadi")
         return d
@@ -563,9 +593,10 @@ class OpsScheduler:
                 logger.exception("Hisobot: narxsiz kirimlar nazoratini o'qib bo'lmadi")
 
     # ---------------- 💰 narxsiz kirimlar: 1-eslatma, 11:00 ogohlantirish, 12:00 Boss nazorati ----------------
+    @workdays_only
     async def _unpriced_watch(self, now: datetime) -> None:
         store = getattr(self._wh, "unpriced_store", None)
-        if store is None or now.weekday() == 6:              # yakshanba — dam olish
+        if store is None:
             return
         if self._unp_synced is None or now - self._unp_synced >= timedelta(minutes=10):
             # haqiqiy manba — Приход varag'i (qo'lda yozilgan narxlar ham hisobga olinadi)
@@ -624,30 +655,53 @@ class OpsScheduler:
 
     # ---------------- 📅 yangi yilga o'tish: 1-yanvar 00:05 ----------------
     async def _year_rollover(self, now: datetime) -> None:
-        if now.month != 1 or now.day > 7 or now.time() < time(0, 5):
+        """Varaqlar dam kunida ham almashadi (jim); hisobot va Admin xabari birinchi ish kunida boradi."""
+        if now.month != 1 or now.time() < time(0, 5):
             return
         key = str(now.year)
-        if await self._log.was_sent("year_rollover", key) or now < self._retry_at.get("year_rollover", now):
+        quiet = await is_non_working_day(now.date(), self._attendance)
+        if now < self._retry_at.get("year_rollover", now):
             return
-        from app.services.rollover import rollover_new_year
-        try:
-            res = await rollover_new_year(self._wh, now.year, bot=self._bot, repo=self._repo, flows=self._flows,
-                                          shop=self._shop)
-        except Exception:
-            logger.exception("Yangi yilga o'tib bo'lmadi — 30 daqiqadan keyin qayta uriniladi")
-            self._retry_at["year_rollover"] = now + timedelta(minutes=30)
+        from app.services import rollover
+        if not await self._log.was_sent("year_books", key):           # «Davomat» va «Магазин»
+            if await rollover.ensure_year_books(self._attendance, self._shop, now.year):
+                await self._log.mark_sent("year_books", key)
+            else:
+                self._retry_at["year_rollover"] = now + timedelta(minutes=30)
+        if not await self._log.was_sent("year_rollover", key):
+            if now.day > 20:
+                return
+            try:
+                res = await rollover.rollover_new_year(
+                    self._wh, now.year, bot=None if quiet else self._bot, repo=self._repo, flows=self._flows,
+                    shop=self._shop)
+            except Exception:
+                logger.exception("Yangi yilga o'tib bo'lmadi — 30 daqiqadan keyin qayta uriniladi")
+                self._retry_at["year_rollover"] = now + timedelta(minutes=30)
+                return
+            await self._log.mark_sent("year_rollover", key)
+            if res.nothing:
+                return
+            for lang in TEXTS:
+                text = drop_zero_skipped(get_texts(lang)["ro_done"], len(res.skipped_no_price)).format(
+                    year=now.year, n=len(res.carried), value=f"{round(res.carried_value):,}".replace(",", " "),
+                    skipped=len(res.skipped_no_price), old=now.year - 1)
+                await self._cache.save("ro", key, lang, {"text": text})
+        if quiet or now.day > 20 or await self._log.was_sent("year_notice", key):
             return
-        await self._log.mark_sent("year_rollover", key)
-        if res.nothing:
+        saved = {lang: await self._cache.get("ro", key, lang) for lang in TEXTS}
+        if not any(saved.values()):
             return
+        await rollover.send_annual_report(self._wh, now.year, self._bot, self._repo, flows=self._flows,
+                                          shop=self._shop)          # dam kunida o'tilgan bo'lsa — endi yuboriladi
         for user in await self._repo.list_by_role(Role.ADMIN):
-            t = get_texts(user.lang)
-            await safe_send(self._bot, user.id, drop_zero_skipped(t["ro_done"], len(res.skipped_no_price)).format(
-                year=now.year, n=len(res.carried), value=f"{round(res.carried_value):,}".replace(",", " "),
-                skipped=len(res.skipped_no_price), old=now.year - 1))
+            cached = saved.get(user.lang) or next(v for v in saved.values() if v)
+            await safe_send(self._bot, user.id, cached["text"])
+        await self._log.mark_sent("year_notice", key)
 
 
     # ---------------- 📊 yig'ma hisobotlar: shanba 20:30 va oy oxiri 20:30 ----------------
+    @workdays_only
     async def _digests(self, now: datetime) -> None:
         w_due = last_saturday_due(now, self._digest_at).date()           # shanba
         w_start = w_due - timedelta(days=5)                                # dushanba
@@ -721,6 +775,7 @@ class OpsScheduler:
         logger.info("Yig'ma hisobot yuborildi (%s %s), bosslar: %d", kind, key, delivered)
         return delivered
 
+    @workdays_only
     async def _shop_reports(self, now: datetime) -> None:
         # haftalik va oylik — yig'ma hisobot ichida; alohida faqat yillik
         for p in [x for x in periods(now, self._hour) if x.kind == "yearly"]:
@@ -733,6 +788,7 @@ class OpsScheduler:
 
             await self._once_period(f"shop_{p.kind}", p.key, now, fetch, render)
 
+    @workdays_only
     async def _flows_reports(self, now: datetime) -> None:
         for p in [x for x in periods(now, self._hour) if x.kind == "yearly"]:
             async def fetch(p: Period = p):

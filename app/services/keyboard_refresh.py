@@ -23,6 +23,7 @@ from aiogram.types import Message, ReplyKeyboardMarkup, TelegramObject
 
 from app.core.permissions import Role
 from app.locales.texts import get_texts
+from app.services.workdays import quiet_today
 
 logger = logging.getLogger(__name__)
 
@@ -85,8 +86,8 @@ def _current_url() -> str:
 async def refresh_keyboards(bot, repo, webapp_url: Optional[str] = None) -> int:
     """Imzosi eskirgan har bir faol foydalanuvchiga bitta jim xabar. Yuborilganlar soni qaytariladi.
     Bloklagan / yetib bo'lmaydigan foydalanuvchi sikl to'xtatmaydi (imzo yozilmaydi — keyingi safar urinadi)."""
-    if not hasattr(repo, "set_kb_sig"):
-        return 0
+    if not hasattr(repo, "set_kb_sig") or await quiet_today():
+        return 0                  # 📅 dam kuni: o'zidan xabar yo'q — keyingi bosishida (middleware) yangilanadi
     url = _current_url() if webapp_url is None else webapp_url
     sent = 0
     for user in await repo.list_active():
