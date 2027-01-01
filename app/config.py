@@ -1,4 +1,5 @@
 import os
+import re
 from dataclasses import dataclass
 from datetime import time
 from pathlib import Path
@@ -76,6 +77,13 @@ def _parse_hm(name: str, default: str) -> time:
         raise RuntimeError(f".env dagi {name} SS:DD ko'rinishida bo'lishi kerak (masalan 11:30)") from None
 
 
+def year_tab_format(value: str) -> str:
+    """«Davomat 2026» -> «Davomat {year}»: sozlamaga qattiq yozilgan yil yillik almashishni to'xtatib qo'ymasin."""
+    if "{year}" in value:
+        return value
+    return re.sub(r"(?<!\d)20\d\d(?!\d)", "{year}", value)
+
+
 def load_settings() -> Settings:
     token = os.getenv("BOT_TOKEN")
     if not token:
@@ -100,13 +108,13 @@ def load_settings() -> Settings:
         db_path=BASE_DIR / os.getenv("DB_PATH", "data/bot.db"),
         timezone=ZoneInfo(os.getenv("TIMEZONE", "Asia/Tashkent")),
         # Yillik yo'qlama varag'i nomi. Masalan: "Davomat 2026". Oylar shu varaqda blok-blok joylashadi
-        attendance_tab_format=os.getenv("ATTENDANCE_TAB_FORMAT", "Davomat {year}"),
+        attendance_tab_format=year_tab_format(os.getenv("ATTENDANCE_TAB_FORMAT", "Davomat {year}")),
         report_hour=int(os.getenv("REPORT_HOUR", "9")),
         reminder_hour=int(os.getenv("REMINDER_HOUR", "10")),
         # 0 (standart): sababli kelmagan kunlar maoshdan ushlanmaydi; 1: ushlanadi
         deduct_excused=os.getenv("DEDUCT_EXCUSED", "0").strip().lower() in ("1", "true", "yes", "ha"),
         # Do'kon xarajatlari varag'i (yillik): oylar blok bo'lib joylashadi. Masalan "Магазин 2026"
-        shop_tab_format=os.getenv("SHOP_TAB_FORMAT", "Магазин {year}"),
+        shop_tab_format=year_tab_format(os.getenv("SHOP_TAB_FORMAT", "Магазин {year}")),
         inflow_tab=os.getenv("INFLOW_TAB", "Приход"),
         outflow_tab=os.getenv("OUTFLOW_TAB", "Расход"),
         # Do'konlar (Поставщики) va oluvchilar (Ответственные) ro'yxati

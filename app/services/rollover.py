@@ -480,7 +480,8 @@ def _roll_book_sync(book, sheets, year: int) -> None:
     ss = sheets.spreadsheet
     name, old = book.tab_name(year), book.tab_name(year - 1)
     if name == old:
-        return                                              # varaq nomida yil yo'q — almashtiriladigan narsa yo'q
+        logger.warning("📅 «%s»: varaq nomi formatida yil yo'q — yillik almashtirilmaydi", name)
+        return
     if _find(ss, name) is None:
         if not any(_find(ss, book.tab_name(year - back)) for back in range(1, 6)):
             return

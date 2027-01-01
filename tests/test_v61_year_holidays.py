@@ -252,6 +252,15 @@ class YearNotice(unittest.TestCase):
             self.assertNotIn("⛔", text)
 
 
+class TabFormat(unittest.TestCase):
+    def test_year_written_into_the_setting_still_rolls_over(self):
+        from app.config import year_tab_format
+        self.assertEqual(year_tab_format("Davomat 2026"), "Davomat {year}")
+        self.assertEqual(year_tab_format("Магазин 2026"), "Магазин {year}")
+        self.assertEqual(year_tab_format("Davomat {year}"), "Davomat {year}")
+        self.assertEqual(year_tab_format("Davomat"), "Davomat")
+
+
 class Guide(unittest.TestCase):
     def test_cards_explain_holidays_without_leaks(self):
         from app.locales.texts import get_texts
